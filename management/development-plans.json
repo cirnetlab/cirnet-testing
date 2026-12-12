@@ -520,6 +520,61 @@
           }
         ]
       }
+    },
+    {
+      "planId": "development-management-cutover",
+      "revisionNumber": 1,
+      "recordedAt": "2026-12-12T20:16:25.2045031Z",
+      "evidenceBasis": {
+        "mapping": "668fd8be6f5f200fd8edee4cd8d47a3736a5ce089dda7556047cba7ee2451230",
+        "routing": "0df8f2df847583ccfd40c361dc99f58f6c8469b96adc6a6c734b378d93215574",
+        "windows": "0ee6e602cad7023e2018f66e0559cd595f48eeab8c4f46a2effcc97b8cf3e8cd",
+        "published": "59ab97adf5f2cf389b86bd7881f19c5e2f3efd1a4b4d236cf8713f297002f75e"
+      },
+      "entry": {
+        "id": "authority-cutover-readback-2026-12-13",
+        "summary": "Verified the active Development Management authority at the published activation revision.",
+        "status": "verified",
+        "checkpointKey": "independent-operation",
+        "repositoryRevision": "7dd97179d07910b6370ccb73891ae41c70fdf796",
+        "changes": [
+          "Read the pinned master ledger from a fresh Git checkout with the canonical CLI and through an authorized GitHub connection. Read back the legacy NV-005 record and the 2026-12-06 archived changelog."
+        ],
+        "decisions": [
+          "Retain the source archive and any previously saved task acceptance states. The verification covers the tested consumer; separately configured Chat projects were not exercised."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "mapping",
+            "observation": "CLI resolved three pinned original task files and preserved the previous deleted roadmap revision history. Import validation passed for 27 records, 46 files and 176 links.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "routing",
+            "observation": "Development planning and synchronization suites passed, including the committed ledger gate, owner confirmation, stale-basis rejection and scoped publication.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "windows",
+            "observation": "An isolated Windows installation verified the old package, upgraded to the candidate, launched with packaged Qt, read six independent ledger records and restored the original package by receipt.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "published",
+            "observation": "The fresh checkout and authorized GitHub connection returned the planning ledger, NV-005 and the dated archive at 7dd97179d07910b6370ccb73891ae41c70fdf796. GitHub returned the same ledger and archive Git blobs as the checkout.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
