@@ -6,9 +6,13 @@ Import-Module (Join-Path $PSScriptRoot '../shared/ControlledProcess.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Checkpoint.psm1')
 
-function Get-ReferenceRoots($Repository, $References, [hashtable]$RelatedRoot) {
+function Get-ReferenceRoots($Repository, $References, [hashtable]$RelatedRoot, [switch]$RecoverImportedContext) {
     $roots = @{ primary = $Repository }
     foreach ($related in $References.relatedRepositories) {
+        if ($RecoverImportedContext -and $related.id -ceq 'cirnet-context' -and $related.access -ceq 'read' -and
+            !$RelatedRoot.ContainsKey($related.id) -and ($References.documents | Where-Object repository -CEQ $related.id)) {
+            continue
+        }
         if (-not $RelatedRoot.ContainsKey($related.id) -or $RelatedRoot[$related.id] -isnot [string]) {
             throw "Supply the currently authorized -RelatedRoot for '$($related.id)'."
         }
@@ -87,11 +91,45 @@ function New-ContinuityReferences($Repository, [string]$Store, [string]$Path, [h
     [ordered]@{ documents = $documents; relatedRepositories = $config.relatedRepositories }
 }
 
+function Test-ImportedContextReference($Repository, $Related, $Document) {
+    if ($Document.path -cnotmatch '^decisions/dec-[0-9]{3}\.md\z' -or $Related.revision -cne $Document.revision) { return $false }
+
+    # The local import seal is also enforced by the native Task Engine.
+    $manifestPath = 'management/context/migration-manifest.json'
+    $recoveryPath = "management/recovery/context/$($Document.path)"
+    if (Test-ContinuityReferenceConflict $Repository @($manifestPath, $recoveryPath)) { return $false }
+    $head = Get-ContinuityHead $Repository
+    $blob = '{0}:{1}' -f $head, $manifestPath
+    $manifestBytes = (Invoke-ContinuityGit $Repository.root @('cat-file', 'blob', $blob) -RawOutput).Bytes
+    if ((Get-CirnetPayloadHash $manifestBytes) -cne 'f90a61c9882930741c5948176ea977a6bf982e1f5d98fdb092911f58cc4ac334') { return $false }
+    $manifest = ConvertFrom-ContinuityJson $manifestBytes -UniqueProperties
+    if ($manifest.source.repository -cne 'https://github.com/cirnetlab/cirnet-context' -or
+        $manifest.source.revision -cne $Document.revision -or !$manifest.files.Contains($Document.path)) { return $false }
+
+    $file = Resolve-ContinuityFile $Repository.root $recoveryPath
+    $bytes = Read-ContinuityBytes $file 64KB
+    $digest = Get-CirnetPayloadHash $bytes
+    if ($digest -cne $manifest.files[$Document.path].sourceSha256) { return $false }
+    if ($digest -ceq $Document.sha256) { return $true }
+
+    # Existing Windows checkpoints hash the checked-out CRLF bytes, not the Git blob.
+    $encoding = [Text.UTF8Encoding]::new($false, $true)
+    $windowsBytes = $encoding.GetBytes(($encoding.GetString($bytes) -creplace '(?<!\r)\n', ([string][char]13 + [char]10)))
+    (Get-CirnetPayloadHash $windowsBytes) -ceq $Document.sha256
+}
+
 function Get-ContinuityReferenceProblems($Repository, [string]$Store, $References, [hashtable]$RelatedRoot) {
-    try { $roots = Get-ReferenceRoots $Repository $References $RelatedRoot }
+    try { $roots = Get-ReferenceRoots $Repository $References $RelatedRoot -RecoverImportedContext }
     catch { return $_.Exception.Message }
     foreach ($doc in $References.documents) {
         try {
+            if (!$roots.ContainsKey($doc.repository)) {
+                $related = $References.relatedRepositories | Where-Object id -CEQ $doc.repository
+                if (!(Test-ImportedContextReference $Repository $related $doc)) {
+                    "$($doc.kind) reference '$($doc.path)' cannot be verified from the sealed local Context recovery."
+                }
+                continue
+            }
             $sha = Get-DocumentDigest $roots[$doc.repository] $doc.path $Store
             if ($sha -cne $doc.sha256) { "$($doc.kind) reference changed in '$($doc.repository)'." }
         }

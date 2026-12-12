@@ -22,18 +22,17 @@ Continue the task that is still in progress
 Hãy tiếp tục tác vụ đang dang dở bằng CIRNET Task Continuity. Dùng `scripts/task-continuity.ps1 bootstrap` từ checkout `cirnet-testing` đã duyệt theo `en/docs/distribution.md`. Xác minh checkpoint, đối chiếu Git và quyền hiện hành. Giữ thay đổi có sẵn và lưu checkpoint mới ở mốc tiếp theo.
 ```
 
-## Hướng dẫn Project Instructions đề xuất
+## Hướng dẫn Project Instructions
 
 Dùng bản tiếng Anh hoặc tiếng Việt để cấu hình từng client được phép.
-Chủ dự án phê duyệt kiểm chứng chỉ đọc trước khi kích hoạt và cho phép
-sử dụng chính thức sau khi nghiệm thu chuyển giao.
+Chủ dự án đã cho phép chuyển quyền quản lý phát triển sang CIRNET Testing.
 
 ### English
 
 At the first substantive request, use the authorized GitHub connection to
 resolve `refs/heads/master` in `cirnetlab/cirnet-testing`. Pin its exact
 commit. Read `AGENTS.md`, `README.md` and `en/docs/development-management.md`
-at that commit. Read `management/development-plans.json` at the same commit
+at that commit. Use `management/development-plans.json` at the same commit as the sole live planning source
 for the roadmap, milestones, plans, revision history and dated progress
 entries that form the planning changelog. If the authorized ref or file is
 unavailable, report the gap. For historical Context, read
@@ -56,7 +55,7 @@ governance changes.
 Ở yêu cầu thực chất đầu tiên, dùng kết nối GitHub được cấp quyền để xác định
 `refs/heads/master` trong `cirnetlab/cirnet-testing` và ghim commit chính xác.
 Đọc `AGENTS.md`, `README.md` và `en/docs/development-management.md` tại commit
-đó. Đọc `management/development-plans.json` tại cùng commit để lấy lộ trình,
+đó. Dùng `management/development-plans.json` tại cùng commit làm nguồn kế hoạch hiện hành duy nhất cho lộ trình,
 mốc, kế hoạch, lịch sử phiên bản và tiến độ theo ngày tạo thành changelog.
 Nếu ref hoặc tệp được phép chưa truy cập được, báo rõ. Khi cần Context lịch
 sử, đọc `management/context/project-state.md`, lộ trình và hồ sơ nhiệm vụ,

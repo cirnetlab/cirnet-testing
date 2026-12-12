@@ -303,7 +303,6 @@ function Find-DashboardCheckpointRoot {
 function Read-Continuity {
     $root = Find-DashboardCheckpointRoot
     $arguments = @{ Repository=$Repository; CheckpointRoot=$root }
-    if ($options['contextRepository']) { $arguments.RelatedRoot = @{'cirnet-context'=(Read-LocalPath $options['contextRepository'])} }
     $entrypoint = Join-Path $scripts 'task-continuity.ps1'
     $families = @('codex','claude-code')
     $family = 'codex'
@@ -451,27 +450,13 @@ try {
             if (!$FixtureMode) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
         }
         'Repositories' {
-            Get-EngineSection 'Bindings' @('bindings')
-            if (!$FixtureMode) {
+            if ($FixtureMode) { Get-EngineSection 'Bindings' @('bindings') }
+            else {
                 Get-Section 'Selected Rules worktree' {
                     $local = Read-Repository $Repository
                     $local.requestedRevision = $Revision
                     $local.pinnedAtHead = $local.head -ceq $Revision
                     $local
-                }
-                if ($options['contextRepository']) {
-                    Get-Section 'Selected Context worktree' {
-                        $local = Read-Repository $options['contextRepository']
-                        $local.importedFrom = (Read-Import).source
-                        $local.pinnedAtHead = $local.head -ceq $local.importedFrom.revision
-                        $expectedOrigin = $local.importedFrom.repository -replace '\.git\z',''
-                        $origins = @($local.origin | ForEach-Object {
-                            ($_ -replace '^git@github\.com:','https://github.com/') -replace '\.git\z',''
-                        })
-                        $local.originMatches = $origins.Count -eq 1 -and $origins[0] -ceq $expectedOrigin
-                        $local.status = if ($local.pinnedAtHead -and $local.originMatches) { 'matched' } else { 'binding-mismatch' }
-                        $local
-                    }
                 }
             }
         }

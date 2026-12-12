@@ -313,7 +313,7 @@ fn execution_context(
             Value::text(if catalog.fixture {
                 "Stop on a missing binding, authorization, dependency, or unexpected source revision. Fixture scope is synthetic."
             } else {
-                "Use existing Context authority. Staged output does not authorize implementation or publication."
+                "This historical snapshot carries no implementation or publication authority."
             }),
         ),
     ])

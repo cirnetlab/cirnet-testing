@@ -589,7 +589,7 @@ function Get-PlanState($Repository) {
     }
     @{
         path = $path; basis = $basis; exists = $exists; ledger = $ledger; references = $references
-        authority = 'staged-authoring'; publishedRevision = $null; sync = $refs; baseLedger = $baseLedger; delta = $delta
+        authority = 'working-ledger'; publishedRevision = $null; sync = $refs; baseLedger = $baseLedger; delta = $delta
     }
 }
 
@@ -606,13 +606,13 @@ function Assert-PlanWriteScope($Repository, [bool]$Isolated) {
         if ($origins.Count -ne 1 -or $origins[0] -notmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-testing(?:\.git)?/?\z') {
             Stop-PlanOperation 'Writes require the verified CIRNET Testing Git origin or an explicit isolated worktree.' 'BLOCKED'
         }
-        $marker = Invoke-ContinuityGit $Repository.root @('ls-tree', '-z', 'HEAD', '--', 'management/context/migration-manifest.json')
-        if ($marker.Text -cnotmatch '^100644 blob [a-f0-9]+\tmanagement/context/migration-manifest\.json\x00\z') {
-            Stop-PlanOperation 'The selected checkout lacks the committed staged Context manifest.' 'BLOCKED'
+        $ledgerEntry = Invoke-ContinuityGit $Repository.root @('ls-tree', '-z', 'HEAD', '--', $ledgerPath)
+        if ($ledgerEntry.Text -cnotmatch '^100644 blob [a-f0-9]+\tmanagement/development-plans\.json\x00\z') {
+            Stop-PlanOperation 'The selected checkout lacks the committed Development Management ledger.' 'BLOCKED'
         }
     }
     $ignored = Invoke-ContinuityGit $Repository.root @('check-ignore', '--no-index', '--quiet', '--', "./$ledgerPath") @(0, 1)
-    if ($ignored.Code -eq 0) { Stop-PlanOperation 'The staged planning ledger must remain Git-trackable.' 'BLOCKED' }
+    if ($ignored.Code -eq 0) { Stop-PlanOperation 'The planning ledger must remain Git-trackable.' 'BLOCKED' }
 }
 
 function Lock-PlanWorktree([string]$Root) {

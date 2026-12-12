@@ -1860,7 +1860,7 @@ void Dashboard::updateChrome()
         }
     }
     const auto source = connection_.fixture ? label("ISOLATED FIXTURE", "FIXTURE CÔ LẬP")
-                                            : label("Committed Context · staged read-only", "Context đã commit · chỉ đọc");
+                                            : label("Historical snapshot · read-only", "Snapshot lịch sử · chỉ đọc");
     if (showWorking)
         source_->setText(label("Working plans and local verification", "Kế hoạch đang làm và kiểm chứng cục bộ")
                          + "   /   " + revision.left(12));

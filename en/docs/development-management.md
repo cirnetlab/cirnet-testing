@@ -50,8 +50,8 @@ to requirements, independent acceptance and publication each require authorizati
 
 For rehearsal, pass `-Isolated` with a disposable Git worktree that has a
 local commit and no origin. The Dashboard launch option `--isolated-authoring`
-enables that same scope. Keep imported Context records staged and follow the
-[governance gates](#phase-7-pilot-and-governance-gates).
+enables that same scope. Imported Context records are read-only. See
+[Development Management authority](#development-management-authority).
 
 ### Archive, delete and restore planning records
 
@@ -233,13 +233,13 @@ the selected check needs one. For Playwright select the reviewed local browser
 cache with browserRoot. Discovery may report missing prerequisites. Keep the
 CMake/CTest and RTL paths with the existing owner verification engines.
 
-## Staged Context and retained engineering interfaces
+## Historical Context and retained engineering interfaces
 
-The [staged Context store](../../management/context/project-state.md) is a
-read-only projection for review. Existing clients continue to use original
-Context and its [governance](https://github.com/cirnetlab/cirnet-context/blob/bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf/AGENTS.md).
-DEC-001, DEC-003 and DEC-008 remain effective there until the owner authorizes
-their replacement.
+The [imported Context snapshot](../../management/context/project-state.md) is
+read-only history. Testing reads this snapshot from its own checkout for
+historical queries. The original [governance record](https://github.com/cirnetlab/cirnet-context/blob/bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf/AGENTS.md)
+records the authority in effect at import. A change to adoption or ownership
+requires explicit owner authorization. The current authority is recorded below.
 
 ### Migration manifest and proposed record ownership
 
@@ -255,8 +255,8 @@ match the original except for the 103 link rewrites listed in the manifest.
 
 | Record | Retained mapping and owner after authorized cutover |
 | --- | --- |
-| Live roadmap, milestones, plans, progress and revision history | Testing's `management/development-plans.json` is the sole live planning ledger. At the reviewed baseline the file was absent and `List` returned zero records and progress entries. The [imported roadmap](../../management/context/roadmap.md) and [State](../../management/context/project-state.md) preserve legacy priorities, requirements, dependencies and blockers. |
-| Open legacy tasks | Stable IDs `NV-003` and `NV-004` remain `IN_REVIEW`, and `NV-005` remains `APPROVED`. Testing retains these records in [tasks](../../management/context/tasks/README.md). An approved successor plan can reference the legacy path and take over future planning and progress. Preserve the original approval, status and evidence and keep one authority for subsequent updates. |
+| Live roadmap, milestones, plans, progress and revision history | Testing's `management/development-plans.json` is the sole live planning ledger. The [imported roadmap](../../management/context/roadmap.md) and [State](../../management/context/project-state.md) preserve legacy priorities, requirements, dependencies and blockers. |
+| Open legacy tasks | Stable IDs `NV-003` and `NV-004` remain `IN_REVIEW`, and `NV-005` remains `APPROVED`. Testing retains these records in [tasks](../../management/context/tasks/README.md). The corresponding ledger IDs are `nv-003`, `nv-004` and `nv-005`. The review cases remain non-executable and NV-005 retains its existing approved scope. The sealed task files retain original status, approval and evidence. |
 | Decisions and issues | Testing retains `DEC-001` through `DEC-011` and open `ISSUE-001`, `ISSUE-004` and `ISSUE-005` in the [decision index](../../management/context/decisions.md) and [issue index](../../management/context/known-issues.md). The adopted governance records must document any authorized replacement and preserve the previous decision history. |
 | Archived records | `NV-001`, `NV-002`, `NV-006`, `NV-007`, `NV-008`, `NV-009`, `NV-010` and `NV-011`, resolved `ISSUE-002` and `ISSUE-003`, and [dated history](../../management/context/archive/changelog.md) stay in the sealed archive. Keep original IDs, statuses, approval references, evidence links and the verified bundle. |
 | Execution, Rules and evidence | [Task Continuity](task-continuity.md) in each owning worktree holds checkpoints, Task Keys and repository bindings. Technical Rules, Skills and [architecture sources](../policies/architecture.md) retain their existing owners. Verification engines and product owners retain their evidence. Preserve exact revisions and report access limits for local evidence. |
@@ -283,7 +283,7 @@ python -I -B management/records.py validate
 python -I -B management/records.py validate --verify-import
 ```
 
-Lookup resolves exactly one record per ID. Validation checks lifecycle placement, local links and sealed archive digests. The import option also compares initial operational file digests. These checks run on the local tree. The original Context CLI verifies its own committed snapshot.
+Lookup resolves exactly one record per ID. Validation checks lifecycle placement, local links and sealed archive digests. The import option also compares initial operational file digests. These checks run on the local tree. Use the retained migration bundle for the original source tree and recovery objects.
 
 ## Task Engine boundary
 
@@ -312,7 +312,7 @@ cargo run --offline --locked --manifest-path $engine -- @source next
 
 Place `--json` first for deterministic `schemaVersion: 1` output with `revision`, `authority` and `result`. Omit it for human-readable output. Exit code `0` indicates success, including a `null` result from `next` when no task is eligible. Exit code `2` reports an error on stderr.
 
-For a structured repository record, put `--bind ID PATH` after `--rev FULL_COMMIT` and before the query to check a local binding. The path must be a Git worktree root with the recorded HTTPS origin and exact HEAD revision. The check uses local Git metadata and leaves approval and unresolved imported mappings under the existing Context authority.
+For a structured repository record, put `--bind ID PATH` after `--rev FULL_COMMIT` and before the query to check a local binding. The path must be a Git worktree root with the recorded HTTPS origin and exact HEAD revision. The check uses local Git metadata. A historical binding is provenance and cannot authorize current work.
 
 | Command | Result |
 | --- | --- |
@@ -320,7 +320,7 @@ For a structured repository record, put `--bind ID PATH` after `--rev FULL_COMMI
 | `tasks [--state STATE]`, `task ID`, `record ID`, `ready`, `blocked`, `in-review` | List or inspect current and historical work. The state filter also accepts `continuity`, `accepted`, `cancelled` and `completion-unverified`. |
 | `explain ID`, `next`, `context ID`, `validate` | See dependencies and blockers, select work, retrieve execution references or validate the store. |
 
-Inspect `plan ID`, select with `next`, and retrieve `context ID`. Each reference gives a revision, a store-relative path, a SHA-256 and any relevant section names. Use `git show "<revision>:management/context/<source.path>"` for a committed record or open `generations/<revision>/files/<source.path>` within the fixture. Verify the record digest and read the named sections for full requirements, constraints, exclusions, technical references, acceptance criteria and applicable Rules and Skills. Check the repository bindings, writable scope, approvals, evidence, stop conditions and any Task Continuity checkpoint before starting authorized work. The committed import has unresolved mappings and reports no eligible task. Its `staged-read-only` results direct agents to the existing Context authority.
+Inspect `plan ID`, select with `next`, and retrieve `context ID`. Each reference gives a revision, a store-relative path, a SHA-256 and any relevant section names. Use `git show "<revision>:management/context/<source.path>"` for a committed record or open `generations/<revision>/files/<source.path>` within the fixture. Verify the record digest and read the named sections for full requirements, constraints, exclusions, technical references, acceptance criteria and applicable Rules and Skills. Check the repository bindings, writable scope, approvals, evidence, stop conditions and any Task Continuity checkpoint before starting authorized work. The committed import has unresolved mappings and reports no eligible task. The `staged-read-only` status identifies the historical wire format. Obtain live planning context with `scripts/development-plan.ps1 -Action Context` for the exact owner-approved plan.
 
 ### Synthetic fixture transactions
 
@@ -430,7 +430,7 @@ checkout's build separate. Build once and run the launcher again to open the app
 
 ### Manual build and launch
 
-The Dashboard reads staged Context records from an exact source commit and refreshes planning records from the selected management worktree.
+The Dashboard reads historical records from an exact Testing commit and refreshes working plans from the local Development Management ledger.
 Use a trusted CIRNET Testing checkout, an existing build of cirnet-task, and
 PowerShell 7.2 or later. Build with Qt 6.5+ Widgets, C++20 and CMake 3.22+.
 Enable testing when the Qt Test component is available.
@@ -468,8 +468,9 @@ marks the retained observation as stale.
 
 An optional version 1 local JSON profile selected with --profile supplies:
 
-- contextRepository, checkpointRoot and checkpointTask for local binding and
-  read-only Continuity discovery and verification.
+- checkpointRoot and checkpointTask for read-only Continuity discovery
+  and verification. Existing profiles may drop the obsolete Context checkout
+  binding. Dashboard repository inspection uses the selected Testing checkout.
 - qualityRepository, qualityBaseline and qualityCandidate for the existing
   quality plan and report. The Rules checkout and selected snapshot are
   defaults for the quality repository and candidate. Pinned Requirements and
@@ -486,8 +487,9 @@ An optional version 1 local JSON profile selected with --profile supplies:
 
 Keep profile files in approved local storage. The read-only bridge accepts a
 fixed query list and returns versioned JSON with repository, revision, mode,
-record and observation time. The Task Engine owns planning, dependencies,
-eligibility and staged records. Task Continuity owns checkpoint status.
+record and observation time. The Task Engine reads historical records and evaluates
+synthetic fixture eligibility. Development Management owns the working ledger.
+Task Continuity owns checkpoint status.
 The execution and quality entrypoints own provider probes and evidence
 interpretation. Publication, owner acceptance, applicability, verification and
 execution progress remain separate source fields. The dashboard stores only
@@ -496,6 +498,18 @@ local UI preferences and connection settings.
 The historical Qt shell at commit 52c163e638578bc8f8afe03b3d7bf7e2c0d21b8c
 informed the sidebar, content pane and appearance controls. The implementation
 and assets in desktop were independently authored for this checkout.
+
+### Recover pinned checkpoint references
+
+The originals for [DEC-001](../../management/recovery/context/decisions/dec-001.md),
+[DEC-003](../../management/recovery/context/decisions/dec-003.md) and
+[DEC-008](../../management/recovery/context/decisions/dec-008.md) come from the
+manifest-verified Git bundle. Task Continuity uses them to verify pinned
+read-only references to the imported revision without the original checkout.
+The checkpoint digest must match the exact original bytes or the legacy
+Windows CRLF representation. Checkpoints retain their identity, revision and
+seal. Recover other unavailable references from the recorded offline backup.
+Original worktree Git and authorization checks still apply.
 
 ## Phase 7 pilot and governance gates
 
@@ -511,47 +525,37 @@ Use the name and path of the verified local checkout. Checkpoint and artifact
 discovery accepts either origin and uses the original namespace. Historical
 records keep their original repository IDs and references.
 
-### Reversible Context cutover
+### Development Management authority
 
-Local readiness checks passed. Official cutover is **BLOCKED** pending owner
-authorization. Retrieval through an authorized fresh Chat session is
-**NOT_RUN**. Reuse the Phase 7 recovery rehearsal and the verified rename
-compatibility. A repository alias preserves the existing checkpoint and
-artifact namespace. A worktree must still match its checkpoint binding.
+The CIRNETLAB owner authorized the transfer and publication on 2026-12-13.
+The cutover takes effect at the first published master commit containing the
+ledger plan `development-management-cutover` and this decision. Its parent
+source baseline is 2006baa3957b400553af09c083ebae7a9d0c1f54. The frozen
+Context import remains pinned at bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf.
+Its migration manifest pins the original Git tree and backup bundle.
 
-1. **Reconcile the final freeze revision.** With owner authorization, pause
-   original Context writers, record the exact commit/tree and wait for
-   in-flight writes. Check actual drift against the manifest and the current
-   planning ledger. Review mappings without changing IDs or approval status.
-   Back up refs, client settings, checkpoint seals and bindings, and artifact
-   references. Verify checksums and restore the backup in isolation.
-2. **Review governance and publish.** Obtain approval for the replacement
-   decisions, sole writer and exact publication scope. Disable routine writes
-   while publishing the reviewed commit and any separately approved
-   ledger state. Verify the repository identity, revision and record bytes.
-3. **Update approved consumers.** Point applicable Dashboard, CLI and Chat
-   consumers to the reviewed Testing checkout or published revisions. Apply
-   the [proposed Project Instructions](../../agent-chat.md) in each authorized
-   client and retain pinned historical sources. Preserve checkpoint and
-   artifact locations and their original bindings. If a rename or relocation
-   is required, verify the destination and request separate authorization.
-4. **Verify fresh sessions and activate.** For each intended account, verify
-   the authorized revision, published roadmap, plans, progress and changelog.
-   Retrieve a legacy active ID and a dated archived changelog entry. Confirm writes require explicit
-   owner authorization. Report absent published data and keep activation
-   pending while required records are unavailable. After the owner accepts
-   the checks and authorizes activation, enable Testing as the
-   sole writer and record the activation revision. Independently review the
-   first authorized update.
-5. **Retire original Context read-only.** After owner acceptance and separate
-   retirement authorization, preserve the frozen original repository, exact
-   historical URLs, bundle and recovery evidence.
+Testing is the sole authority for new development-management events. This
+decision supersedes the original Context write routing for those events and
+preserves explicit owner authorization for each write, approved scope,
+evidence, and independent acceptance. The CLI accepts normal writes only
+in the canonical Testing master worktree with a committed ledger. Local
+work uses the working ledger. Shared consumers read the exact published
+master revision. Historical task IDs, decisions and archive entries remain
+readable from the committed import. The original repository stays available
+for provenance and recovery.
 
-Before activation, rollback restores the prior consumer configuration and
-reopens the original writer after confirming no candidate writes occurred.
-After activation, pause both writers. Preserve the Testing revisions and
-approved events, reconcile them under owner review, then reopen only the
-approved authority and recheck consumer access and checkpoint recovery.
+The ledger maps NV-003 and NV-004 to review-only plans in draft status and
+preserves NV-005 as approved for its pinned measure-first scope. The legacy
+specifications retain their original lifecycle, acceptance and evidence.
+Review the [current Project Instructions](../../agent-chat.md) when pointing
+an authorized client to Testing. A fresh session should resolve the exact
+published revision, read the roadmap, plan and progress, and retrieve a
+legacy ID and a dated archive entry.
+
+For rollback, pause routine planning writes and preserve all Testing
+revisions and authorized events. Reconcile any post-cutover changes with
+the owner before reopening an authority. Revalidate pinned reads,
+checkpoint and bundle recovery, and consumer configuration.
 
 ## Roadmap
 

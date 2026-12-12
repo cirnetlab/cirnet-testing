@@ -148,3 +148,26 @@ finally {
     }
     if ([IO.Directory]::Exists($resolved)) { Remove-Item -LiteralPath $resolved -Recurse -Force }
 }
+
+# These are the exact read-only pins found in the Phase 2–7 Windows checkpoints.
+Import-Module (Join-Path $PSScriptRoot '../../scripts/continuity/Verification.psm1')
+$testing = Get-ContinuityRepository (Resolve-Path "$PSScriptRoot/../..").ProviderPath
+$revision = 'bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf'
+$legacy = @{id='cirnet-context';revision=$revision;access='read'}
+$legacyDigests = @{
+    'decisions/dec-001.md' = '2050405150f8e025a7492486bdab49786397bab4319aa7be412e959354c9bc32'
+    'decisions/dec-003.md' = 'bcd74797f1bf8dc5f750f818d702fa8c9b06bfc3a44ca686912a0964bec1223f'
+    'decisions/dec-008.md' = 'e85e63555f2773d27d4bbad6b209c61d529817d19c63266f041b1fe3dfc13192'
+}
+$pins = @{ documents=@(foreach ($path in $legacyDigests.Keys) {
+    @{repository=$legacy.id; kind='spec'; path=$path; revision=$revision; sha256=$legacyDigests[$path]}
+}); relatedRepositories=@($legacy) }
+$problems = @(Get-ContinuityReferenceProblems $testing $root $pins @{})
+Assert-True (!$problems.Count) "Local Context recovery failed: $problems"
+$originalDigest = $pins.documents[0].sha256
+$pins.documents[0].sha256 = '0' * 64
+Assert-True (@(Get-ContinuityReferenceProblems $testing $root $pins @{}).Count -eq 1) 'Recovery accepted a different document digest.'
+$pins.documents[0].sha256 = $originalDigest
+$legacy.access = 'edit'
+Assert-True (@(Get-ContinuityReferenceProblems $testing $root $pins @{}).Count -eq 1) 'Historical recovery satisfied an edit binding.'
+Write-Host 'PASS: Exact offline legacy references and rejection of changed digests or edit scope'

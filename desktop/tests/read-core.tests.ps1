@@ -56,6 +56,24 @@ if ($Profile) {
         throw 'The verification preview lost its selected task, revision, or external acceptance gate.'
     }
 }
+$legacyProfile = [IO.Path]::GetTempFileName()
+try {
+    @{ schemaVersion = 1; contextRepository = 'unused-relative-context-path' } | ConvertTo-Json |
+        Set-Content -LiteralPath $legacyProfile
+    foreach ($query in @('Repositories', 'Continuity')) {
+        $probe = @('-NoProfile', '-NonInteractive', '-File', $bridge, '-Repository', $Repository, '-Engine', $Engine,
+            '-Revision', $revision, '-Query', $query, '-Profile', $legacyProfile)
+        $response = & $pwsh @probe | ConvertFrom-Json -AsHashtable -Depth 48
+        if ($LASTEXITCODE -ne 0 -or !$response.sections -or @($response.sections | Where-Object status -CNE 'PASS').Count) {
+            throw "An obsolete Context profile path affected $query."
+        }
+        if ($query -ceq 'Repositories' -and ($response.sections.Count -ne 1 -or
+            $response.sections[0].id -cne 'Selected Rules worktree' -or $response.sections[0].data.path -cne $Repository)) {
+            throw 'Repository inspection did not resolve only the Testing checkout.'
+        }
+    }
+}
+finally { [IO.File]::Delete($legacyProfile) }
 $archive = Read-Dashboard Archive
 if (!($archive.data | Where-Object path -CEQ 'decisions/dec-008.md')) { throw 'Imported decision missing.' }
 $unknown = Read-Dashboard Task NV-999

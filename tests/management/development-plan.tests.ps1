@@ -86,7 +86,7 @@ try {
     $empty = (Invoke-Plan List $null).result
     Assert-True ($empty.records.Count -eq 0 -and $empty.progress.Count -eq 0) 'The new store is empty.'
     Assert-True (-not [IO.Directory]::Exists((Split-Path -Parent $ledger))) 'List created the store.'
-    Assert-True ($empty.authority -ceq 'staged-authoring') 'The authoritative Context must remain separate.'
+    Assert-True ($empty.authority -ceq 'working-ledger') 'The planning authority must resolve to the working ledger.'
 
     $roadmap = [ordered]@{ id = 'fixture-roadmap'; kind = 'roadmap'; title = 'Organization roadmap'; status = 'approved'; order = 10 }
     Invoke-Plan Save @{ basis = $empty.basis; record = $roadmap } BLOCKED | Out-Null
@@ -234,6 +234,18 @@ try {
     Invoke-FixtureGit @('add', 'management/development-plans.json')
     [IO.File]::Delete($ledger)
     Invoke-Plan List $null BLOCKED | Out-Null
+
+    Invoke-FixtureGit @('restore', '--worktree', '--', 'management/development-plans.json')
+    Invoke-FixtureGit @('branch', '-m', 'master')
+    Invoke-FixtureGit @('remote', 'add', 'origin', 'https://github.com/cirnetlab/cirnet-testing.git')
+    $normal = (Invoke-Plan List $null -Normal).result
+    $newRoadmap = @{ id = 'canonical-roadmap'; kind = 'roadmap'; title = 'Canonical working ledger' }
+    Invoke-Plan Save @{ basis = $normal.basis; confirmOwner = $true; record = $newRoadmap } BLOCKED -Normal | Out-Null
+    Invoke-FixtureGit @('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'Commit canonical ledger')
+    $normal = (Invoke-Plan List $null -Normal).result
+    Invoke-Plan Save @{ basis = $normal.basis; record = $newRoadmap } BLOCKED -Normal | Out-Null
+    Invoke-Plan Save @{ basis = $normal.basis; confirmOwner = $true; record = $newRoadmap } -Normal | Out-Null
+    Assert-True ('canonical-roadmap' -cin (Invoke-Plan List $null -Normal).result.records.id) 'The committed canonical ledger must allow owner-confirmed writes without the archive manifest.'
 
 }
 finally {

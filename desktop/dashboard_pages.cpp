@@ -767,35 +767,24 @@ void worktree(QVBoxLayout *layout, const QJsonObject &source, const Copy &copy)
         unavailable(layout, copy, source);
         return;
     }
-    const auto imported = data.value("importedFrom").toObject();
     auto status = text(data, "status");
     if (status.isEmpty() && data.value("pinnedAtHead").isBool())
         status = data.value("pinnedAtHead").toBool() ? "matched" : "binding-mismatch";
     badge(layout, copy, status);
     field(layout, copy("Worktree", "Thư mục làm việc"), text(data, "path"));
-    field(layout, copy("Selected revision", "Revision đã chọn"),
-        imported.isEmpty() ? text(data, "requestedRevision") : text(imported, "revision"));
+    field(layout, copy("Selected revision", "Revision đã chọn"), text(data, "requestedRevision"));
     field(layout, copy("Observed HEAD", "HEAD quan sát"), text(data, "head"));
     field(layout, copy("Origin", "Nguồn Git"), list(data.value("origin")));
-    field(layout, copy("Imported source", "Nguồn đã nhập"), text(imported, "repository"));
-    field(layout, copy("Imported tree", "Cây Git đã nhập"), text(imported, "tree"));
 }
 
 void repositories(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy)
 {
-    const auto rules = section(response, "Selected Rules worktree");
-    const auto context = section(response, "Selected Context worktree");
     if (response.value("mode") != "fixture") {
-        auto *comparison = new ResponsivePair(layout);
-        worktree(panel(comparison->left(), copy("Rules worktree", "Thư mục Rules")), rules, copy);
-        auto *contextPanel = panel(comparison->right(), copy("Context worktree", "Thư mục Context"));
-        if (context.isEmpty())
-            note(contextPanel, copy("No Context worktree selected in the local profile.",
-                "Hồ sơ cục bộ chưa chọn thư mục Context."));
-        else
-            worktree(contextPanel, context, copy);
+        worktree(panel(layout, copy("Testing worktree", "Thư mục Testing")),
+                 section(response, "Selected Rules worktree"), copy);
+        return;
     }
-    auto *bindings = panel(layout, copy("Staged repository bindings", "Liên kết kho trong bản đã ghim"));
+    auto *bindings = panel(layout, copy("Fixture repository bindings", "Liên kết kho thử nghiệm"));
     const auto source = section(response, "Bindings");
     const auto data = read(source).toObject();
     if (!data.value("repositories").isArray()) {
