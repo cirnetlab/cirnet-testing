@@ -1585,6 +1585,129 @@
           }
         ]
       }
+    },
+    {
+      "planId": "roadmap-plans-list-first",
+      "revisionNumber": 6,
+      "recordedAt": "2026-12-13T10:06:18.6794729Z",
+      "evidenceBasis": {
+        "ac-list": "f718e1194a063c711a30b19541bd65297cc76f53455ef5cffe0cb31919efac6a",
+        "ac-detail": "586f04c51f870b9b1a2c8ae4d12f77ff6ca16a224ea8676e59e3e48ac5b830ac",
+        "ac-edit": "9237690eee20d97363b34d980e608456f57a93fb16cfd038d40ca8487566c256",
+        "ac-operations": "27dc67d52216d05695f15c69dcb56875da3dcc0161dce18c2e79c20b5c287b54",
+        "ac-visual": "5354270d238b43a760150f8a925e117d2eba568cc51c849bad955b1aa2a1c591",
+        "ac-verification": "7bfef1ec24376f56deeee0d95e5460a0419eabbae9d8ac37e7e4ef1cfdb96d34",
+        "ac-legacy-view": "579e9138c301f0d2ba448c5b00eced38088fd1de6f301ddf5c4a6db4144e54c2",
+        "ac-progress-view": "1f20a6c68153d26c978aa46cbfcf2342eab6616e932b7917902dbb258be907b9",
+        "ac-project-dates": "90beb35d05850fa376b9e57324278bfda9e4e35b2e3f82a3f670f746ae1a0ded",
+        "ac-progress-timeline": "010b1f45d312254a59d7d0aeb0d179a8b0917e34741d61ddd1bda03229a37396",
+        "ac-progress-navigation": "ffef18fb894b44d77dddd2601f9967f04fcea875325ecda9e6a9be19095f540c",
+        "ac-progress-evidence": "8046f8c60a14068c858cc0b380f3dfe269a4e588007ef2786efd6359c7f82737"
+      },
+      "entry": {
+        "id": "progress-timeline-windows",
+        "summary": "Implemented and verified the Timeline-First Progress & Changelog workspace on Windows.",
+        "status": "verified",
+        "checkpointKey": "roadmap-plans-list-first",
+        "repositoryRevision": "5d0fd3c9d9c7489d1d8415572285e05c1d29b2f0",
+        "changes": [
+          "Grouped the full-width timeline by local calendar date, sorted newest first and counted real matching records.",
+          "Opened a dedicated read-only detail with overview, expandable evidence and exact technical identifiers.",
+          "Preserved filters, selection and scroll position on Back; placed the planning time zone in filter options."
+        ],
+        "decisions": [
+          "The visual references guide layout. The ledger supplies all data and remains the sole source.",
+          "Reused applicable prior evidence for untouched Roadmap and historical workflows after comparing baseline and changed paths.",
+          "Owner visual acceptance is recorded separately from technical verification."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-list",
+            "observation": "Reuse list-first-refinement-windows and the prior native list evidence; the current diff leaves the separate Roadmap list, counts, search and navigation implementation intact.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-detail",
+            "observation": "Reuse the verified Roadmap detail evidence; the scoped diff changes only the standalone progress workspace. Native fixture confirmed authored record details can still be accessed.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-edit",
+            "observation": "Reused authoring result and confirmed the native fixture can still create, edit, retain a stale-basis draft and approve a revision.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-operations",
+            "observation": "Reused prior native lifecycle evidence for unchanged lifecycle code; native fixture confirmed the existing scoped Git preview preserves Git HEAD and ledger bytes.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-visual",
+            "observation": "Native Progress timeline and detail checked at 1080x720 and 1680x850 in EN/VI and light/dark. Prior Roadmap layouts were reused.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-verification",
+            "observation": "Affected Qt Appearance and UI/IPC suites and two native Windows test cases passed. The final Dashboard launched with SHA-256 8d7cbb156aa3e831e8b69657bef98ee93e3dae3c5691bfbe5c606a53261e07d7.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-legacy-view",
+            "observation": "Reused earlier historical task layout and provenance evidence; source review verified untouched historical rendering and the targeted IPC suite preserved historical read-only access.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-progress-view",
+            "observation": "Native Windows confirmed one vertical surface per active screen, selected card contrast, grouped detail and cached fallback after refresh failure.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-project-dates",
+            "observation": "Native fixture crossed the UTC/Ho Chi Minh date boundary, verified the saved zone and checked original timestamp bytes. Native real-data layouts validated grouping in both zones across EN/VI and light/dark.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-progress-timeline",
+            "observation": "Native tests validated genuine matching, verified and implemented counts, date grouping, newest-first ordering, search, filters, empty state, and refresh recovery with cached records preserved.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-progress-navigation",
+            "observation": "Mouse and keyboard opened dedicated read-only detail. Back restored a nonzero scroll offset, selection, input focus, search and filters. Captured both supported window sizes in EN and VI and both themes.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-progress-evidence",
+            "observation": "Native evidence expanded and preserved criterion verdict, applicability, contributor provenance, repository identity, full commit, declared artifact and SHA-256. Clipboard returned the exact SHA-256; Technical Details displayed raw UTC.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
