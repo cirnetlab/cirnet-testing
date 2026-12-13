@@ -835,7 +835,7 @@ private:
         views_->addWidget(detailPage_);
         auto *layout = new QVBoxLayout(detailPage_);
         auto *bar = new QHBoxLayout;
-        auto *back = button(bar, copy_("‹ Roadmap && Plans", "‹ Lộ trình và kế hoạch"), "planBack");
+        auto *back = button(bar, copy_("Roadmap && Plans", "Lộ trình và kế hoạch"), "planBack");
         bar->addStretch();
         edit_ = button(bar, copy_("Edit", "Chỉnh sửa"), "planEdit");
         approve_ = button(bar, copy_("Approve revision", "Duyệt phiên bản"), "planApprove");
@@ -3144,6 +3144,7 @@ private:
         for (int i = 0; i < 3; ++i) {
             auto *panel = new QFrame;
             panel->setObjectName("progressSummary");
+            panel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
             auto *col = new QVBoxLayout(panel);
             col->setContentsMargins(12, 5, 12, 6);
             col->setSpacing(1);
@@ -3211,6 +3212,7 @@ private:
 
         status_ = caption({}, "progressStatus");
         status_->setProperty("muted", true);
+        status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         layout->addWidget(status_);
         updates_ = new QListWidget;
         updates_->setObjectName("progressUpdates");
@@ -3220,6 +3222,7 @@ private:
         updates_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         updates_->setResizeMode(QListView::Adjust);
         updates_->setMouseTracking(true);
+        updates_->setFocusPolicy(Qt::NoFocus);
         layout->addWidget(updates_, 1);
 
         connect(refresh_, &QPushButton::clicked, this, &ProgressView::refresh);
@@ -3345,7 +3348,6 @@ private:
         const auto earliest = today.addDays(1 - days);
         const QLocale locale(copy_.vietnamese ? QLocale::Vietnamese : QLocale::English);
         const QSignalBlocker paused(updates_);
-        updates_->setUpdatesEnabled(false);
         updates_->clear();
         QListWidgetItem *group = nullptr, *restore = nullptr, *first = nullptr;
         QDate previous;
@@ -3392,11 +3394,11 @@ private:
         matching_ = counts[0];
         for (int i = 0; i < 3; ++i)
             counts_[i]->setText(loaded_ ? QString::number(counts.at(i)) : QStringLiteral("—"));
-        updates_->setVisible(matching_ > 0);
+        // Keep the timeline's stretch allocation while the model is empty.
+        updates_->setFocusPolicy(first ? Qt::StrongFocus : Qt::NoFocus);
         if (first) updates_->setCurrentItem(restore ? restore : first);
         updates_->doItemsLayout();
         updates_->verticalScrollBar()->setValue(scroll);
-        updates_->setUpdatesEnabled(true);
         updateStatus();
     }
 
@@ -3408,7 +3410,7 @@ private:
         auto *layout = new QVBoxLayout(details_);
         layout->setContentsMargins(0, 0, 0, 0);
         auto *bar = new QHBoxLayout;
-        auto *back = button(bar, copy_("‹ Progress && Changelog", "‹ Tiến độ và nhật ký"), "progressBack");
+        auto *back = button(bar, copy_("Progress && Changelog", "Tiến độ và nhật ký"), "progressBack");
         bar->addStretch();
         layout->addLayout(bar);
         title_ = caption({}, "panelTitle");

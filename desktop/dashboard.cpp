@@ -2201,6 +2201,10 @@ void Dashboard::applyAppearance()
         }
         QWidget#progressDetailSurface { background: @canvas@; }
         QTabBar#progressDetailTabs { background: @panel@; border-radius: 6px; }
+        QPushButton#planBack, QPushButton#progressBack {
+            qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
+            qproperty-iconSize: 16px 16px;
+        }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QLabel#progressTotalCount, QLabel#progressVerifiedCount, QLabel#progressImplementedCount {
             color: @ink@; font-size: @panelTitleSize@; font-weight: 710;

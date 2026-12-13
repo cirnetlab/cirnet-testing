@@ -11,6 +11,7 @@
 #include <QTimeZone>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -880,6 +881,45 @@ void DashboardSupportTest::nativeProgressTimeline()
                 QVERIFY(field.width() >= combo->fontMetrics().horizontalAdvance(combo->currentText()));
             }
             QVERIFY(screenshot(window, output, "timeline-" + tag + "-compact.png"));
+            const auto summaries = view->findChildren<QFrame *>("progressSummary");
+            auto *status = view->findChild<QLabel *>("progressStatus");
+            auto *verdict = view->findChild<QComboBox *>("progressStatusFilter");
+            auto *refresh = view->findChild<QPushButton *>("progressRefresh");
+            QVERIFY(summaries.size() == 3 && status && verdict && refresh);
+            const int height = summaries[0]->height();
+            const int searchTop = search->geometry().top();
+            const int originalCount = total->text().toInt();
+            for (const auto *state : {"in-progress", "blocked"}) {
+                verdict->setCurrentIndex(verdict->findData(state));
+                search->setText("no-such-progress-issue-78765");
+                QCoreApplication::processEvents();
+                QCOMPARE(total->text(), "0");
+                QCOMPARE(verified->text(), "0");
+                QCOMPARE(implemented->text(), "0");
+                QCOMPARE(updates->count(), 0);
+                for (const auto *card : summaries)
+                    QCOMPARE(card->height(), height);
+                QCOMPARE(search->geometry().top(), searchTop);
+                QVERIFY(status->isVisible());
+                QVERIFY(status->text().contains(vietnamese ? "Không có cập nhật" : "No matching development updates"));
+                QVERIFY(status->geometry().top() - verdict->geometry().bottom() < 65);
+                QVERIFY(updates->isVisible());
+                QCOMPARE(updates->verticalScrollBar()->maximum(), 0);
+                QCOMPARE(updates->horizontalScrollBar()->maximum(), 0);
+            }
+            window.resize(1610, 1000);
+            QCoreApplication::processEvents();
+            QCOMPARE(summaries[0]->height(), height);
+            QVERIFY(screenshot(window, output, "empty-" + tag + ".png"));
+            refresh->click();
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 35000);
+            QCOMPARE(total->text(), "0");
+            QCOMPARE(summaries[0]->height(), height);
+            QCOMPARE(updates->count(), 0);
+            window.resize(1080, 720);
+            verdict->setCurrentIndex(0);
+            search->clear();
+            QCOMPARE(total->text().toInt(), originalCount);
             auto *options = view->findChild<QPushButton *>("progressFilterOptions");
             auto *zone = view->findChild<QComboBox *>("progressTimeZone");
             QVERIFY(options && zone && !zone->isVisible());
@@ -919,6 +959,18 @@ void DashboardSupportTest::nativeProgressTimeline()
             const auto record = last->data(Qt::UserRole).toJsonObject();
             QTest::mouseClick(updates->viewport(), Qt::LeftButton, Qt::NoModifier, updates->visualItemRect(last).center());
             QVERIFY(detail->isVisible() && scroll->isVisible() && !updates->isVisible());
+            const auto backIcon = [light](QPushButton *control) {
+                if (!control || !control->isVisible() || control->icon().isNull()) return false;
+                const auto name = light ? ":/cirnet/icons/chevron-left-light.svg" : ":/cirnet/icons/chevron-left-dark.svg";
+                const auto size = control->iconSize();
+                const auto normal = control->icon().pixmap(size, 1.0).toImage();
+                const auto scaled = control->icon().pixmap(size, 2.0).toImage();
+                const QIcon expected(name);
+                return !normal.isNull() && !scaled.isNull()
+                    && normal == expected.pixmap(size, 1.0).toImage()
+                    && scaled == expected.pixmap(size, 2.0).toImage();
+            };
+            QVERIFY(backIcon(back));
             QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
             auto *tabs = view->findChild<QTabBar *>("progressDetailTabs");
             QVERIFY(tabs && tabs->isVisible());
@@ -951,6 +1003,18 @@ void DashboardSupportTest::nativeProgressTimeline()
             QTRY_VERIFY(criterion->height() >= criterion->sizeHint().height());
             QCoreApplication::processEvents();
             QVERIFY(screenshot(window, output, "evidence-" + tag + "-wide.png"));
+
+            window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
+            auto findPlan = [&window] { return window.findChild<QPushButton *>("planRecord-development-management-cutover"); };
+            QTRY_VERIFY_WITH_TIMEOUT(findPlan() && findPlan()->isVisible(), 30000);
+            findPlan()->click();
+            auto *roadmapBack = window.findChild<QPushButton *>("planBack");
+            QTRY_VERIFY_WITH_TIMEOUT(roadmapBack && roadmapBack->isVisible() && roadmapBack->isEnabled(), 30000);
+            QVERIFY(backIcon(roadmapBack));
+            QVERIFY(screenshot(window, output, "roadmap-back-" + tag + ".png"));
+            QTest::keyClick(roadmapBack, Qt::Key_Space);
+            QTRY_VERIFY(findPlan() && findPlan()->isVisible());
+            QVERIFY(findPlan()->hasFocus());
             QVERIFY(window.close());
         }
     }
