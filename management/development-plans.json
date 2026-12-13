@@ -780,6 +780,80 @@
           }
         ]
       }
+    },
+    {
+      "planId": "roadmap-plans-list-first",
+      "revisionNumber": 2,
+      "recordedAt": "2026-12-13T02:59:38.7354634Z",
+      "evidenceBasis": {
+        "ac-list": "860b6f27f426f12b785b62126981cb53dff24c6716302d597817ecd171f8e2e0",
+        "ac-detail": "25690b53059005687ca3fb9443fc378823ae40cbebb284f40342119034cf4dcc",
+        "ac-edit": "4f5ab91fa0bb63a07d37b477d8d9e47de29a175d69885020164ac6f4ad1cb33d",
+        "ac-operations": "031f6db9e49222fcf2bb19c1e82600321bc5ff879f0c12a4719c0965805dd0d2",
+        "ac-visual": "f19ac57ff29c03e7afa63b5389d366f85c845655203278fe5025f46133b3a0e0",
+        "ac-verification": "b7d81ecfbc55d3847ab26f7114abfbf89aa3a2c7c547a3c95ea322dea2f097f1"
+      },
+      "entry": {
+        "id": "list-first-windows-verified",
+        "summary": "Implemented and technically verified the List-First Roadmap and Plans workspace on Windows.",
+        "status": "verified",
+        "checkpointKey": "roadmap-plans-list-first",
+        "repositoryRevision": "fb6e1a7cd4981e8a2e63bb11c34a8641dcbab6c5",
+        "changes": [
+          "Full-width grouped list with summary counts, filters, sort, collapse, keyboard navigation and archived access.",
+          "Separate read-only detail and contextual editor with parent selection, confirmation and conflict protection.",
+          "Dedicated Git preview dialog and contextual lifecycle controls with existing backend calls."
+        ],
+        "decisions": [
+          "Use the reference images for visual layout. Display records and counts from the actual ledger.",
+          "Keep user approval and final visual acceptance independent from technical verification."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-list",
+            "observation": "Native Windows tested grouped rendering, collapse, ID search, filtering, sorting, keyboard navigation and empty state.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-detail",
+            "observation": "Native detail opened with a single click and exposed structured overview, criteria, dated progress and evidence.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-edit",
+            "observation": "Originless fixture verified creation of all three kinds, parent selection, draft confirmation, approval, unsaved-edit cancellation and stale-basis merge.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-operations",
+            "observation": "Native fixture verified dependency blockers, cancelled deletion, soft delete, archive, restore and unchanged Git and ledger when previewing a scoped commit. Qt IPC verified review invalidation.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-visual",
+            "observation": "Windows EN and VI, light and dark, compact and wide. Native executable SHA-256 f0b45cd49c4de5274ce648bc267097d709388dbbf9bc1016e04689c0f46c714e.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-verification",
+            "observation": "Verified Windows release launch and affected Qt appearance and IPC suites (2 of 2). Qt-only source changes preserve CLI, schema and earlier ledger history. Build manifest SHA-256 3ce3f2ded136aa5028a8d45c3038d88f5cc9ebaf95c55b040dfdfbf03651df2f.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
