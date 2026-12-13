@@ -8,6 +8,7 @@
 #include <QResizeEvent>
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QComboBox>
@@ -28,6 +29,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMap>
 #include <QMessageBox>
 #include <QMenu>
@@ -42,6 +44,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QHeaderView>
@@ -2947,17 +2950,647 @@ void retranslatePlanningWorkspace(QWidget *workspace, bool vietnamese)
         archive->setText(Copy{vietnamese}("Browse historical task records", "Xem hồ sơ nhiệm vụ lịch sử"));
 }
 
+namespace {
+constexpr int timelineDate = Qt::UserRole + 1;
+constexpr int timelineTime = Qt::UserRole + 2;
+constexpr int timelineSummary = Qt::UserRole + 3;
+constexpr int timelineMetadata = Qt::UserRole + 4;
+constexpr int timelineStatus = Qt::UserRole + 5;
+
+class ProgressRows final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const int line = option.fontMetrics.lineSpacing();
+        return {1, index.data(timelineDate).isValid() ? line + 20 : line * 3 + 26};
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const auto palette = option.widget ? option.widget->window()->palette() : option.palette;
+        const auto ink = palette.color(QPalette::Text);
+        const auto accent = palette.color(QPalette::Highlight);
+        const auto muted = palette.color(QPalette::WindowText);
+        const auto line = palette.color(QPalette::Mid);
+        const auto area = option.rect.adjusted(2, 0, -3, 0);
+        painter->save();
+        painter->setClipRect(option.rect);
+        painter->setRenderHint(QPainter::Antialiasing);
+        if (index.data(timelineDate).isValid()) {
+            auto font = option.font;
+            font.setWeight(QFont::DemiBold);
+            painter->setFont(font);
+            painter->setPen(ink);
+            painter->drawText(area.adjusted(5, 1, -4, -2), Qt::AlignVCenter | Qt::AlignLeft,
+                              index.data(Qt::DisplayRole).toString());
+            painter->restore();
+            return;
+        }
+
+        const auto row = index.data(Qt::UserRole).toJsonObject();
+        const auto state = row.value("entry").toObject().value("status").toString();
+        const bool selected = option.state.testFlag(QStyle::State_Selected);
+        const bool focused = option.state.testFlag(QStyle::State_HasFocus);
+        const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+        const auto verification = state == "verified";
+        const auto dark = palette.color(QPalette::Base).lightness() < 128;
+        const auto statusColor = verification ? QColor(dark ? "#79dcb3" : "#07634d")
+            : state == "blocked" ? QColor(dark ? "#ffb4a9" : "#a63829") : muted;
+        const QRect card = area.adjusted(24, 3, 0, -4);
+
+        painter->setPen(line);
+        painter->drawLine(area.left() + 9, area.top(), area.left() + 9, area.bottom());
+        const QPoint marker(area.left() + 9, card.top() + 14);
+        painter->setBrush(palette.base());
+        painter->setPen(QPen(statusColor, 1.3));
+        painter->drawEllipse(marker, 6, 6);
+        if (verification) {
+            const QPoint tick[] = {marker + QPoint(-3, 0), marker + QPoint(-1, 2), marker + QPoint(3, -2)};
+            painter->drawPolyline(tick, 3);
+        }
+
+        painter->setPen(QPen(focused || selected ? accent : line, focused ? 1.5 : 1.0));
+        painter->setBrush(selected || hovered ? palette.alternateBase() : palette.base());
+        painter->drawRoundedRect(card, 8, 8);
+
+        const auto &metrics = option.fontMetrics;
+        auto text = card.adjusted(12, 7, -12, -6);
+        text.setHeight(metrics.lineSpacing());
+        painter->setFont(option.font);
+        painter->setPen(muted);
+        painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, index.data(timelineTime).toString());
+        painter->setPen(statusColor);
+        painter->drawText(text, Qt::AlignRight | Qt::AlignVCenter, index.data(timelineStatus).toString());
+
+        auto title = option.font;
+        title.setWeight(QFont::DemiBold);
+        painter->setFont(title);
+        painter->setPen(ink);
+        text.translate(0, metrics.lineSpacing() + 2);
+        painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
+                          QFontMetrics(title).elidedText(index.data(timelineSummary).toString(), Qt::ElideRight, text.width()));
+        painter->setFont(option.font);
+        painter->setPen(muted);
+        text.translate(0, metrics.lineSpacing() + 2);
+        painter->drawText(text.adjusted(0, 0, -16, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                          metrics.elidedText(index.data(timelineMetadata).toString(), Qt::ElideRight, text.width() - 16));
+        const QPoint arrow(text.right() - 4, text.center().y());
+        const QPoint chevron[] = {arrow + QPoint(-2, -4), arrow + QPoint(2, 0), arrow + QPoint(-2, 4)};
+        painter->drawPolyline(chevron, 3);
+        painter->restore();
+    }
+};
+
 class ProgressView final : public QWidget {
 public:
-    using QWidget::QWidget;
-    std::function<void(bool)> retranslate;
-    std::function<void()> refresh;
+    ProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
+        : QWidget(parent), source_(connection), copy_{vietnamese, &translations_}, preferences_(preferences)
+    {
+        setObjectName("progressView");
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        pages_ = new QStackedWidget(this);
+        layout->addWidget(pages_);
+        buildTimeline();
+        buildDetail();
+        QTimer::singleShot(0, this, &ProgressView::refresh);
+    }
+
+    void retranslate(bool vietnamese)
+    {
+        if (copy_.vietnamese == vietnamese) return;
+        copy_.vietnamese = vietnamese;
+        translateControls(this, translations_, vietnamese);
+        for (auto *filter : {repository_, plan_, period_, verdict_, zone_}) {
+            const QSignalBlocker paused(filter);
+            for (int i = 0; i < filter->count(); ++i) {
+                const auto text = filter->itemText(i);
+                filter->setItemText(i, vietnamese ? translations_.value(text, text) : translations_.key(text, text));
+            }
+        }
+        for (int i = 0; i < detailTabs_->count(); ++i) {
+            const auto text = detailTabs_->tabText(i);
+            detailTabs_->setTabText(i, vietnamese ? translations_.value(text, text) : translations_.key(text, text));
+        }
+        flowFilters();
+        renderTimeline();
+        if (!detail_.isEmpty()) {
+            updateDetailHeading();
+            renderDetail();
+        }
+    }
+
+    void refresh()
+    {
+        if (reading_) return;
+        reading_ = true;
+        refresh_->setEnabled(false);
+        updateStatus();
+        invoke(this, source_, Copy{copy_.vietnamese}, Workflow::planning, "List", {}, {}, [this](const auto &reply, const auto &error) {
+            reading_ = false;
+            refresh_->setEnabled(true);
+            if (reply.value("status") != "PASS") {
+                error_ = responseMessage(reply, error);
+                updateStatus();
+                return;
+            }
+
+            loaded_ = true;
+            error_.clear();
+            rows_.clear();
+            QMap<QString, QString> repositories, plans;
+            for (const auto &value : reply.value("result").toObject().value("progress").toArray()) {
+                const auto row = value.toObject();
+                const auto name = row.value("repository").toString();
+                const auto plan = row.value("planId").toString();
+                repositories.insert(name, repositoryName(name));
+                plans.insert(plan, plan);
+                rows_.append(row);
+            }
+            // The ledger returns canonical UTC with seven fractional digits.
+            std::stable_sort(rows_.begin(), rows_.end(), [](const auto &a, const auto &b) {
+                return a.value("recordedAt").toString() > b.value("recordedAt").toString();
+            });
+            loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), repositories);
+            loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), plans);
+            flowFilters();
+            renderTimeline();
+        });
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        flowFilters();
+    }
+
+private:
+    void buildTimeline()
+    {
+        timeline_ = new QWidget;
+        timeline_->setObjectName("progressTimeline");
+        pages_->addWidget(timeline_);
+        auto *layout = new QVBoxLayout(timeline_);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(8);
+
+        auto *counts = new QHBoxLayout;
+        const QString labels[] = {copy_("Matching updates", "Cập nhật phù hợp"), copy_("Verified", "Đã kiểm chứng"),
+                                  copy_("Implemented", "Đã triển khai")};
+        const char *ids[] = {"progressTotalCount", "progressVerifiedCount", "progressImplementedCount"};
+        for (int i = 0; i < 3; ++i) {
+            auto *panel = new QFrame;
+            panel->setObjectName("progressSummary");
+            auto *col = new QVBoxLayout(panel);
+            col->setContentsMargins(12, 5, 12, 6);
+            col->setSpacing(1);
+            col->addWidget(caption(labels[i]));
+            counts_[i] = caption(QStringLiteral("—"), "panelTitle");
+            counts_[i]->setAccessibleName(labels[i]);
+            counts_[i]->setObjectName(ids[i]);
+            col->addWidget(counts_[i]);
+            counts->addWidget(panel, 1);
+        }
+        layout->addLayout(counts);
+
+        auto *toolbar = new QHBoxLayout;
+        search_ = new QLineEdit;
+        search_->setObjectName("progressSearch");
+        search_->setPlaceholderText(copy_("Search development updates", "Tìm cập nhật phát triển"));
+        search_->setAccessibleName(search_->placeholderText());
+        search_->setClearButtonEnabled(true);
+        toolbar->addWidget(search_, 1);
+        refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
+        layout->addLayout(toolbar);
+
+        filters_ = new QGridLayout;
+        filters_->setSpacing(6);
+        repository_ = makeFilter("progressRepository", copy_("Repository", "Kho mã"));
+        loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), {});
+        plan_ = makeFilter("progressPlan", copy_("Plan", "Kế hoạch"));
+        loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), {});
+        period_ = makeFilter("progressPeriod", copy_("Date", "Ngày"));
+        period_->addItem(copy_("Any date", "Mọi ngày"));
+        period_->addItem(copy_("Today", "Hôm nay"), 1);
+        period_->addItem(copy_("Last 7 days", "7 ngày qua"), 7);
+        period_->addItem(copy_("Last 30 days", "30 ngày qua"), 30);
+        verdict_ = makeFilter("progressStatusFilter", copy_("Status", "Trạng thái"));
+        verdict_->addItem(copy_("All statuses", "Mọi trạng thái"));
+        for (const auto *state : {"in-progress", "blocked", "implemented", "verified"})
+            verdict_->addItem(statusName(QString::fromLatin1(state)), QString::fromLatin1(state));
+
+        options_ = new QPushButton(copy_("Filter options", "Tùy chọn lọc"));
+        options_->setObjectName("progressFilterOptions");
+        options_->setCheckable(true);
+        setDashboardDisclosureIcon(options_, false);
+        layout->addLayout(filters_);
+        flowFilters();
+
+        auto *zoneOptions = new QWidget;
+        zoneOptions->setObjectName("progressZoneOptions");
+        auto *zoneRow = new QHBoxLayout(zoneOptions);
+        zoneRow->setContentsMargins(0, 0, 0, 0);
+        zone_ = makeFilter("progressTimeZone", copy_("Time zone", "Múi giờ"));
+        auto *zoneLabel = caption(zone_->accessibleName());
+        zoneLabel->setBuddy(zone_);
+        zoneRow->addWidget(zoneLabel);
+        zoneRow->addWidget(zone_);
+        zoneRow->addStretch();
+        zone_->addItem(QStringLiteral("Asia/Ho_Chi_Minh"), QByteArray(projectZoneId));
+        zone_->addItem(QStringLiteral("UTC"), QByteArray("UTC"));
+        zone_->addItem(copy_("System time zone", "Múi giờ hệ thống"), QByteArray("system"));
+        const auto saved = preferences_.value(planningZoneKey, projectZoneId).toByteArray();
+        if (zone_->findData(saved) < 0 && QTimeZone(saved).isValid())
+            zone_->addItem(QString::fromUtf8(saved), saved);
+        zone_->setCurrentIndex(qMax(0, zone_->findData(saved)));
+        layout->addWidget(zoneOptions);
+        zoneOptions->hide();
+
+        status_ = caption({}, "progressStatus");
+        status_->setProperty("muted", true);
+        layout->addWidget(status_);
+        updates_ = new QListWidget;
+        updates_->setObjectName("progressUpdates");
+        updates_->setAccessibleName(copy_("Development timeline", "Dòng thời gian phát triển"));
+        updates_->setItemDelegate(new ProgressRows(updates_));
+        updates_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        updates_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        updates_->setResizeMode(QListView::Adjust);
+        updates_->setMouseTracking(true);
+        layout->addWidget(updates_, 1);
+
+        connect(refresh_, &QPushButton::clicked, this, &ProgressView::refresh);
+        connect(search_, &QLineEdit::textChanged, this, &ProgressView::renderTimeline);
+        for (auto *field : {repository_, plan_, period_, verdict_})
+            connect(field, &QComboBox::currentIndexChanged, this, &ProgressView::renderTimeline);
+        connect(options_, &QPushButton::toggled, zoneOptions, [this, zoneOptions](bool open) {
+            zoneOptions->setVisible(open);
+            setDashboardDisclosureIcon(options_, open);
+        });
+        connect(zone_, &QComboBox::currentIndexChanged, this, [this] {
+            preferences_.setValue(planningZoneKey, zone_->currentData());
+            preferences_.sync();
+            renderTimeline();
+        });
+        connect(updates_, &QListWidget::itemClicked, this, &ProgressView::openDetail);
+        connect(updates_, &QListWidget::itemActivated, this, &ProgressView::openDetail);
+    }
+
+    void flowFilters()
+    {
+        const QList<QWidget *> controls{repository_, plan_, period_, verdict_, options_};
+        const auto requiredWidth = [this, &controls](int columns) {
+            QList<int> widths(columns, 0);
+            for (int i = 0; i < controls.size(); ++i)
+                widths[i % columns] = qMax(widths[i % columns], controls.at(i)->minimumSizeHint().width());
+            int total = filters_->spacing() * (columns - 1);
+            for (const int width : widths) total += width;
+            return total;
+        };
+        const int columns = width() >= requiredWidth(5) ? 5 : width() >= requiredWidth(3) ? 3 : 2;
+        if (columns == filterColumns_) return;
+        filterColumns_ = columns;
+        for (int i = 0; i < controls.size(); ++i) {
+            filters_->removeWidget(controls.at(i));
+            filters_->addWidget(controls.at(i), i / columns, i % columns);
+        }
+    }
+
+    QComboBox *makeFilter(const char *id, const QString &label)
+    {
+        auto *filter = new PlanningChoice;
+        filter->setObjectName(id);
+        filter->setAccessibleName(label);
+        filter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        filter->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        filter->setMinimumContentsLength(9);
+        return filter;
+    }
+
+    static void loadOptions(QComboBox *field, const QString &all, const QMap<QString, QString> &options)
+    {
+        const QSignalBlocker paused(field);
+        const auto selected = field->currentData();
+        field->clear();
+        field->addItem(all);
+        for (auto it = options.cbegin(); it != options.cend(); ++it)
+            field->addItem(it.value(), it.key());
+        field->setCurrentIndex(selected.isValid() ? qMax(0, field->findData(selected)) : 0);
+    }
+
+    QString statusName(const QString &state) const
+    {
+        if (state == "verified") return copy_("Verified", "Đã kiểm chứng");
+        if (state == "implemented") return copy_("Implemented", "Đã triển khai");
+        if (state == "blocked") return copy_("Blocked", "Bị chặn");
+        if (state == "in-progress") return copy_("In progress", "Đang thực hiện");
+        return state;
+    }
+
+    QString repositoryName(const QString &name) const
+    {
+        return name.isEmpty() ? copy_("Organization-wide", "Toàn tổ chức") : name;
+    }
+
+    static QString rowKey(const QJsonObject &row)
+    {
+        return row.value("planId").toString() + '/' + row.value("entry").toObject().value("id").toString();
+    }
+
+    static bool matchesText(const QJsonObject &row, const QString &query)
+    {
+        if (query.isEmpty()) return true;
+        const auto entry = row.value("entry").toObject();
+        QStringList text{row.value("planId").toString(), row.value("repository").toString(), entry.value("summary").toString()};
+        for (const auto *key : {"changes", "decisions", "blockers"})
+            for (const auto &value : entry.value(key).toArray()) text << value.toString();
+        for (const auto &value : row.value("evidence").toArray()) {
+            const auto evidence = value.toObject();
+            text << evidence.value("criterionId").toString() << evidence.value("observation").toString()
+                 << evidence.value("artifact").toString();
+        }
+        return text.join('\n').contains(query, Qt::CaseInsensitive);
+    }
+
+    void updateStatus()
+    {
+        QString message;
+        if (reading_)
+            message = copy_("Refreshing development updates…", "Đang làm mới cập nhật phát triển…");
+        else if (!error_.isEmpty())
+            message = loaded_ ? copy_("Showing previous updates · %1", "Đang hiển thị cập nhật trước đó · %1").arg(error_) : error_;
+        else if (loaded_ && matching_ == 0)
+            message = copy_("No matching development updates.", "Không có cập nhật phát triển phù hợp.");
+        else if (loaded_)
+            message = copy_("%1 updates · Newest first", "%1 cập nhật · Mới nhất trước").arg(matching_);
+        status_->setText(message);
+        status_->setVisible(!message.isEmpty());
+    }
+
+    void renderTimeline()
+    {
+        const auto *current = updates_->currentItem();
+        const auto selected = current ? rowKey(current->data(Qt::UserRole).toJsonObject()) : QString{};
+        const int scroll = updates_->verticalScrollBar()->value();
+        const auto query = search_->text().trimmed();
+        const auto repository = repository_->currentData();
+        const auto plan = plan_->currentData();
+        const auto verdict = verdict_->currentData();
+        const auto zone = planningTimeZone(preferences_);
+        const auto today = QDateTime::currentDateTimeUtc().toTimeZone(zone).date();
+        const int days = period_->currentData().toInt();
+        const auto earliest = today.addDays(1 - days);
+        const QLocale locale(copy_.vietnamese ? QLocale::Vietnamese : QLocale::English);
+        const QSignalBlocker paused(updates_);
+        updates_->setUpdatesEnabled(false);
+        updates_->clear();
+        QListWidgetItem *group = nullptr, *restore = nullptr, *first = nullptr;
+        QDate previous;
+        std::array<int, 3> counts{};
+        for (const auto &row : std::as_const(rows_)) {
+            const auto entry = row.value("entry").toObject();
+            const auto repositoryId = row.value("repository").toString();
+            const auto planId = row.value("planId").toString();
+            const auto state = entry.value("status").toString();
+            const auto raw = row.value("recordedAt").toString();
+            const auto when = planningTimestamp(raw, zone);
+            const auto day = when.date();
+            if ((repository.isValid() && repositoryId != repository.toString())
+                || (plan.isValid() && planId != plan.toString())
+                || (verdict.isValid() && state != verdict.toString())
+                || (days && (!day.isValid() || day < earliest || day > today))
+                || !matchesText(row, query))
+                continue;
+            if (!group || day != previous) {
+                const auto heading = day.isValid() ? locale.toString(day, QLocale::LongFormat)
+                    : copy_("Date unavailable", "Không có ngày");
+                group = new QListWidgetItem(heading, updates_);
+                group->setData(timelineDate, day.isValid() ? day.toString(Qt::ISODate) : QStringLiteral("unknown"));
+                group->setFlags(Qt::NoItemFlags);
+                previous = day;
+            }
+            const auto time = when.isValid() ? when.toString("HH:mm t") : raw;
+            const auto summary = entry.value("summary").toString().simplified();
+            const auto metadata = planId + "  ·  " + repositoryName(repositoryId);
+            const auto stateLabel = statusName(state);
+            auto *item = new QListWidgetItem(summary + '\n' + metadata + "  ·  " + time + "  ·  " + stateLabel, updates_);
+            item->setToolTip(item->text());
+            item->setData(Qt::UserRole, row);
+            item->setData(timelineTime, time);
+            item->setData(timelineSummary, summary);
+            item->setData(timelineMetadata, metadata);
+            item->setData(timelineStatus, stateLabel);
+            if (!first) first = item;
+            if (rowKey(row) == selected) restore = item;
+            ++counts[0];
+            if (state == "verified") ++counts[1];
+            if (state == "implemented") ++counts[2];
+        }
+        matching_ = counts[0];
+        for (int i = 0; i < 3; ++i)
+            counts_[i]->setText(loaded_ ? QString::number(counts.at(i)) : QStringLiteral("—"));
+        updates_->setVisible(matching_ > 0);
+        if (first) updates_->setCurrentItem(restore ? restore : first);
+        updates_->doItemsLayout();
+        updates_->verticalScrollBar()->setValue(scroll);
+        updates_->setUpdatesEnabled(true);
+        updateStatus();
+    }
+
+    void buildDetail()
+    {
+        details_ = new QWidget;
+        details_->setObjectName("progressDetails");
+        pages_->addWidget(details_);
+        auto *layout = new QVBoxLayout(details_);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto *bar = new QHBoxLayout;
+        auto *back = button(bar, copy_("‹ Progress && Changelog", "‹ Tiến độ và nhật ký"), "progressBack");
+        bar->addStretch();
+        layout->addLayout(bar);
+        title_ = caption({}, "panelTitle");
+        layout->addWidget(title_);
+        meta_ = caption({});
+        layout->addWidget(meta_);
+
+        detailTabs_ = new QTabBar;
+        detailTabs_->setObjectName("progressDetailTabs");
+        detailTabs_->setExpanding(false);
+        detailTabs_->addTab(copy_("Overview", "Tổng quan"));
+        detailTabs_->addTab(copy_("Evidence", "Bằng chứng"));
+        detailTabs_->addTab(copy_("Technical details", "Chi tiết kỹ thuật"));
+        layout->addWidget(detailTabs_);
+        detailScroll_ = planningScroll(details_, "progressDetailScroll");
+        detailScroll_->widget()->setObjectName("progressDetailSurface");
+        layout->addWidget(detailScroll_, 1);
+
+        connect(back, &QPushButton::clicked, this, [this] {
+            pages_->setCurrentWidget(timeline_);
+            updates_->setFocus(Qt::BacktabFocusReason);
+            updates_->doItemsLayout();
+            updates_->verticalScrollBar()->setValue(returnScroll_);
+        });
+        connect(detailTabs_, &QTabBar::currentChanged, this, &ProgressView::renderDetail);
+    }
+
+    void openDetail(QListWidgetItem *item)
+    {
+        if (pages_->currentWidget() != timeline_ || !item || !item->data(Qt::UserRole).isValid()) return;
+        returnScroll_ = updates_->verticalScrollBar()->value();
+        detail_ = item->data(Qt::UserRole).toJsonObject();
+        updateDetailHeading();
+        {
+            const QSignalBlocker paused(detailTabs_);
+            detailTabs_->setCurrentIndex(0);
+        }
+        renderDetail();
+        pages_->setCurrentWidget(details_);
+        details_->findChild<QPushButton *>("progressBack")->setFocus(Qt::OtherFocusReason);
+    }
+
+    void updateDetailHeading()
+    {
+        const auto entry = detail_.value("entry").toObject();
+        title_->setText(entry.value("summary").toString());
+        meta_->setText(statusName(entry.value("status").toString()) + "  ·  " +
+            planningDateLabel(detail_.value("recordedAt").toString(), planningTimeZone(preferences_)));
+    }
+
+    void addField(QVBoxLayout *layout, const QString &label, const QString &value, bool canCopy = false)
+    {
+        if (value.isEmpty()) return;
+        auto *row = new QHBoxLayout;
+        auto *text = new QVBoxLayout;
+        text->setSpacing(2);
+        text->addWidget(caption(label, "progressFieldLabel"));
+        auto *field = caption(value);
+        field->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        field->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        field->setToolTip(value);
+        text->addWidget(field);
+        row->addLayout(text, 1);
+        if (canCopy) {
+            auto *copy = button(row, copy_("Copy", "Sao chép"), "progressCopy");
+            copy->setAccessibleName(copy_("Copy %1", "Sao chép %1").arg(label));
+            connect(copy, &QPushButton::clicked, this, [value] { QApplication::clipboard()->setText(value); });
+        }
+        layout->addLayout(row);
+    }
+
+    QVBoxLayout *detailPanel(QVBoxLayout *layout)
+    {
+        auto *panel = new QFrame;
+        panel->setObjectName("progressDetailPanel");
+        layout->addWidget(panel);
+        auto *body = new QVBoxLayout(panel);
+        body->setContentsMargins(12, 10, 12, 10);
+        body->setSpacing(8);
+        return body;
+    }
+
+    void renderDetail()
+    {
+        if (detail_.isEmpty()) return;
+        auto *surface = new QWidget;
+        surface->setObjectName("progressDetailSurface");
+        auto *layout = new QVBoxLayout(surface);
+        layout->setContentsMargins(0, 4, 2, 4);
+        layout->setSpacing(9);
+        const auto entry = detail_.value("entry").toObject();
+        if (detailTabs_->currentIndex() == 0) {
+            auto *record = detailPanel(layout);
+            auto *summary = new QGridLayout;
+            summary->setHorizontalSpacing(16);
+            summary->setVerticalSpacing(9);
+            summary->setColumnStretch(0, 1);
+            summary->setColumnStretch(1, 1);
+            const Fields fields{
+                {copy_("Development plan", "Kế hoạch phát triển"), detail_.value("planId").toString()},
+                {copy_("Plan revision", "Phiên bản kế hoạch"), QString::number(detail_.value("revisionNumber").toInt())},
+                {copy_("Repository", "Kho mã"), repositoryName(detail_.value("repository").toString())},
+                {copy_("Reported commit", "Commit đã ghi nhận"), entry.value("repositoryRevision").toString().left(12)}};
+            for (int i = 0; i < fields.size(); ++i) {
+                auto *field = new QVBoxLayout;
+                addField(field, fields[i].first, fields[i].second);
+                summary->addLayout(field, i / 2, i % 2);
+            }
+            record->addLayout(summary);
+            for (const auto &[key, label] : Fields{{"changes", copy_("Changes", "Thay đổi")},
+                                                  {"decisions", copy_("Decisions", "Quyết định")},
+                                                  {"blockers", copy_("Blockers", "Vướng mắc")}}) {
+                layout->addWidget(caption(label, "progressSection"));
+                auto *body = detailPanel(layout);
+                const auto lines = entry.value(key).toArray();
+                if (lines.isEmpty()) body->addWidget(caption(copy_("None recorded", "Chưa ghi nhận")));
+                for (const auto &line : lines) body->addWidget(caption("•  " + line.toString()));
+            }
+        } else if (detailTabs_->currentIndex() == 1) {
+            const auto observations = detail_.value("evidence").toArray();
+            if (observations.isEmpty()) layout->addWidget(caption(copy_("No criterion evidence recorded.", "Chưa ghi nhận bằng chứng tiêu chí.")));
+            for (const auto &value : observations) {
+                const auto evidence = value.toObject();
+                const auto provenance = evidence.value("provenance").toObject();
+                auto *record = detailPanel(layout);
+                const auto id = evidence.value("criterionId").toString();
+                const auto result = evidence.value("result").toString();
+                auto *fields = disclosure(record, id + "  ·  " + result, "progressEvidenceToggle");
+                addField(fields, copy_("Observation", "Quan sát"), evidence.value("observation").toString());
+                const auto applicability = evidence.value("applicable").toBool()
+                    ? copy_("Matches current criterion basis", "Khớp cơ sở tiêu chí hiện tại")
+                    : copy_("Historical observation", "Quan sát lịch sử");
+                addField(fields, copy_("Applicability", "Khả năng áp dụng"), applicability);
+                addField(fields, copy_("Basis status", "Trạng thái cơ sở"), evidence.value("basisStatus").toString());
+                addField(fields, copy_("Evidence basis", "Cơ sở bằng chứng"), evidence.value("evidenceBasis").toString(), true);
+                addField(fields, copy_("Provenance", "Nguồn ghi nhận"),
+                         provenance.value("source") == "self-reported" ? copy_("Reported by contributor", "Do người thực hiện ghi nhận")
+                                                                       : provenance.value("source").toString());
+                addField(fields, copy_("Approved commit", "Commit đã duyệt"), provenance.value("approvedRevision").toString(), true);
+                addField(fields, copy_("Reported commit", "Commit đã ghi nhận"), provenance.value("reportedRevision").toString(), true);
+                addField(fields, copy_("Declared artifact", "Tệp bằng chứng đã khai báo"), evidence.value("artifact").toString(), true);
+                addField(fields, "SHA-256", evidence.value("sha256").toString(), true);
+                addField(fields, copy_("Artifact status", "Trạng thái tệp bằng chứng"), provenance.value("artifactStatus").toString());
+                addField(fields, copy_("Artifact availability", "Khả năng truy cập tệp"), provenance.value("artifactAvailability").toString());
+            }
+        } else {
+            auto *record = detailPanel(layout);
+            addField(record, copy_("Update ID", "ID cập nhật"), entry.value("id").toString(), true);
+            addField(record, copy_("Reported commit", "Commit đã ghi nhận"), entry.value("repositoryRevision").toString(), true);
+            addField(record, copy_("Recorded at (UTC)", "Thời điểm ghi nhận (UTC)"), detail_.value("recordedAt").toString(), true);
+            addField(record, copy_("Checkpoint", "Checkpoint"), entry.value("checkpointKey").toString(), true);
+        }
+        layout->addStretch();
+        detailScroll_->setWidget(surface);
+    }
+
+    DashboardConnection source_;
+    Copy copy_;
+    QSettings &preferences_;
+    QHash<QString, QString> translations_;
+    QList<QJsonObject> rows_;
+    QJsonObject detail_;
+    QString error_;
+    bool loaded_ = false, reading_ = false;
+    int matching_ = 0, returnScroll_ = 0, filterColumns_ = 0;
+    QStackedWidget *pages_;
+    QWidget *timeline_, *details_;
+    QGridLayout *filters_;
+    QLineEdit *search_;
+    QPushButton *refresh_, *options_;
+    QComboBox *repository_, *plan_, *period_, *verdict_, *zone_;
+    QLabel *status_, *title_, *meta_;
+    std::array<QLabel *, 3> counts_{};
+    QListWidget *updates_;
+    QTabBar *detailTabs_;
+    QScrollArea *detailScroll_;
 };
+} // namespace
 
 void retranslateProgressView(QWidget *view, bool vietnamese)
 {
-    if (auto *progress = dynamic_cast<ProgressView *>(view))
-        progress->retranslate(vietnamese);
+    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->retranslate(vietnamese);
 }
 
 void refreshProgressView(QWidget *view)
@@ -2965,335 +3598,9 @@ void refreshProgressView(QWidget *view)
     if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refresh();
 }
 
-namespace {
-constexpr int progressSummaryRole = Qt::UserRole + 1;
-constexpr int progressMetadataRole = Qt::UserRole + 2;
-
-class ProgressRows final : public QStyledItemDelegate {
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
-    {
-        return {1, option.fontMetrics.lineSpacing() * 2 + 14};
-    }
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
-    {
-        auto item = option;
-        initStyleOption(&item, index);
-        const auto *style = item.widget ? item.widget->style() : QApplication::style();
-        item.text.clear();
-        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
-        const bool selected = item.state.testFlag(QStyle::State_Selected);
-        const auto ink = item.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
-        painter->save();
-        painter->setClipRect(item.rect);
-        painter->setPen(ink);
-        auto summary = item.rect.adjusted(11, 6, -11, 0);
-        auto heading = item.font;
-        heading.setWeight(QFont::DemiBold);
-        const QFontMetrics headingMetrics(heading);
-        summary.setHeight(headingMetrics.lineSpacing());
-        painter->setFont(heading);
-        painter->drawText(summary, Qt::AlignVCenter | Qt::AlignLeft,
-            headingMetrics.elidedText(index.data(progressSummaryRole).toString(), Qt::ElideRight, summary.width()));
-        auto info = summary.translated(0, summary.height() + 2);
-        info.setHeight(item.fontMetrics.lineSpacing());
-        painter->setFont(item.font);
-        painter->drawText(info, Qt::AlignVCenter | Qt::AlignLeft,
-            item.fontMetrics.elidedText(index.data(progressMetadataRole).toString(), Qt::ElideRight, info.width()));
-        painter->restore();
-    }
-};
-} // namespace
-
 QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
 {
-    const auto copy = std::make_shared<Copy>(Copy{vietnamese});
-    auto *view = new ProgressView(parent);
-    view->setObjectName("progressView");
-    auto *root = new QVBoxLayout(view);
-    root->setContentsMargins(0, 0, 0, 0);
-    auto *body = new QVBoxLayout(card(root));
-    auto *toolbar = new QHBoxLayout;
-    auto *search = new QLineEdit;
-    search->setObjectName("progressSearch");
-    search->setPlaceholderText((*copy)("Search development updates", "Tìm cập nhật phát triển"));
-    search->setAccessibleName(search->placeholderText());
-    toolbar->addWidget(search, 1);
-    auto *refresh = button(toolbar, (*copy)("Refresh progress", "Làm mới tiến độ"), "progressRefresh");
-    body->addLayout(toolbar);
-
-    auto *filters = new QGridLayout;
-    int fieldIndex = 0;
-    const auto filter = [filters, &fieldIndex](const QString &label, const char *name) {
-        auto *field = new QComboBox;
-        field->setObjectName(name);
-        field->setAccessibleName(label);
-        field->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        field->setMinimumContentsLength(10);
-        const int column = (fieldIndex % 2) * 2;
-        const int row = fieldIndex++ / 2;
-        auto *labelWidget = caption(label, "meta");
-        labelWidget->setBuddy(field);
-        filters->addWidget(labelWidget, row, column);
-        filters->addWidget(field, row, column + 1);
-        filters->setColumnStretch(column + 1, 1);
-        return field;
-    };
-    auto *repository = filter((*copy)("Repository", "Kho mã"), "progressRepository");
-    auto *plan = filter((*copy)("Plan", "Kế hoạch"), "progressPlan");
-    auto *period = filter((*copy)("Date", "Ngày"), "progressPeriod");
-    period->addItem((*copy)("Any date", "Mọi ngày"));
-    period->addItem((*copy)("Last 7 days", "7 ngày qua"), 7);
-    period->addItem((*copy)("Last 30 days", "30 ngày qua"), 30);
-    period->addItem((*copy)("Today", "Hôm nay"), 1);
-    auto *verdict = filter((*copy)("Status", "Trạng thái"), "progressStatusFilter");
-    verdict->addItem((*copy)("All statuses", "Mọi trạng thái"));
-    const Fields states{{"in-progress", (*copy)("In progress", "Đang thực hiện")},
-        {"blocked", (*copy)("Blocked", "Bị chặn")}, {"implemented", (*copy)("Implemented", "Đã triển khai")},
-        {"verified", (*copy)("Verified", "Đã kiểm chứng")}};
-    for (const auto &[value, label] : states)
-        verdict->addItem(label, value);
-    auto *zone = filter((*copy)("Time zone", "Múi giờ"), "progressTimeZone");
-    zone->addItem(QStringLiteral("Asia/Ho_Chi_Minh"), QByteArray(projectZoneId));
-    zone->addItem(QStringLiteral("UTC"), QByteArray("UTC"));
-    zone->addItem((*copy)("System time zone", "Múi giờ hệ thống"), QByteArray("system"));
-    const auto savedZone = preferences.value(planningZoneKey, projectZoneId).toByteArray();
-    if (zone->findData(savedZone) < 0 && QTimeZone(savedZone).isValid())
-        zone->addItem(QString::fromUtf8(savedZone), savedZone);
-    zone->setCurrentIndex(qMax(0, zone->findData(savedZone)));
-    body->addLayout(filters);
-
-    auto *status = caption({});
-    status->setObjectName("progressStatus");
-    body->addWidget(status);
-    auto *updates = new QListWidget;
-    updates->setObjectName("progressUpdates");
-    updates->setAccessibleName((*copy)("Dated development updates", "Cập nhật phát triển theo ngày"));
-    updates->setItemDelegate(new ProgressRows(updates));
-    updates->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    updates->setAlternatingRowColors(true);
-    updates->setSpacing(1);
-    updates->setMinimumHeight(112);
-    updates->setMaximumHeight(230);
-    body->addWidget(updates);
-    updates->hide();
-    auto *detailFrame = new QFrame;
-    detailFrame->setObjectName("progressDetails");
-    body->addWidget(detailFrame);
-    auto *detail = new QVBoxLayout(detailFrame);
-    detail->setContentsMargins(12, 10, 12, 10);
-    detail->setSpacing(6);
-    root->addStretch();
-
-    const auto identity = [](const QJsonObject &row) {
-        return row.value("planId").toString() + '/' + row.value("entry").toObject().value("id").toString();
-    };
-    const auto showDetails = [copy, updates, detailFrame, detail] {
-        while (auto *item = detail->takeAt(0)) {
-            delete item->widget();
-            delete item;
-        }
-        const auto *selected = updates->currentItem();
-        detailFrame->setVisible(selected);
-        if (!selected)
-            return;
-        const auto row = selected->data(Qt::UserRole).toJsonObject();
-        const auto entry = row.value("entry").toObject();
-        detail->addWidget(caption(entry.value("summary").toString(), "panelTitle"));
-        detail->addWidget(caption(selected->data(progressMetadataRole).toString()));
-        const auto addValue = [detail](const QString &label, const QString &value) {
-            if (value.isEmpty()) return;
-            auto *field = caption(label + "  ·  " + value);
-            field->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            detail->addWidget(field);
-        };
-        addValue((*copy)("Plan revision", "Phiên bản kế hoạch"), QString::number(row.value("revisionNumber").toInt()));
-        addValue((*copy)("Reported commit", "Commit đã ghi nhận"), entry.value("repositoryRevision").toString());
-        addValue((*copy)("Checkpoint", "Checkpoint"), entry.value("checkpointKey").toString());
-        for (const auto &[key, label] : Fields{{"changes", (*copy)("Changes", "Thay đổi")},
-               {"decisions", (*copy)("Decisions", "Quyết định")}, {"blockers", (*copy)("Blockers", "Vướng mắc")}}) {
-            const auto values = entry.value(key).toArray();
-            if (values.isEmpty()) continue;
-            detail->addWidget(caption(label, "progressSection"));
-            for (const auto &line : values)
-                detail->addWidget(caption("•  " + line.toString()));
-        }
-        const auto observations = row.value("evidence").toArray();
-        if (!observations.isEmpty())
-            detail->addWidget(caption((*copy)("Evidence", "Bằng chứng"), "progressSection"));
-        for (const auto &observation : observations) {
-            const auto evidence = observation.toObject();
-            const auto applicability = evidence.value("applicable").toBool()
-                ? (*copy)("matches current criterion basis", "khớp cơ sở của tiêu chí hiện tại")
-                : (*copy)("historical observation", "quan sát lịch sử");
-            detail->addWidget(caption(evidence.value("criterionId").toString() + "  ·  "
-                + evidence.value("result").toString() + "  ·  " + applicability + "  ·  "
-                + (*copy)("reported by contributor", "do người thực hiện ghi nhận")));
-            detail->addWidget(caption(evidence.value("observation").toString()));
-            addValue((*copy)("Declared artifact", "Tệp bằng chứng đã khai báo"), evidence.value("artifact").toString());
-            addValue("SHA-256", evidence.value("sha256").toString());
-        }
-    };
-    QObject::connect(updates, &QListWidget::currentItemChanged, view, showDetails);
-    showDetails();
-
-    struct Observation {
-        QList<QJsonObject> rows;
-        QString notice;
-        bool loaded = false;
-    };
-    const auto observation = std::make_shared<Observation>();
-    const auto render = [copy, observation, search, repository, plan, period, verdict, status, updates, identity, showDetails, &preferences] {
-        const auto *last = updates->currentItem();
-        const auto previous = last ? identity(last->data(Qt::UserRole).toJsonObject()) : QString{};
-        const auto query = search->text().trimmed();
-        const auto repositoryFilter = repository->currentData();
-        const auto planFilter = plan->currentData();
-        const auto statusFilter = verdict->currentData();
-        const int days = period->currentData().toInt();
-        const auto timeZone = planningTimeZone(preferences);
-        const auto today = QDateTime::currentDateTimeUtc().toTimeZone(timeZone).date();
-        const auto earliest = today.addDays(1 - days);
-        const QSignalBlocker block(updates);
-        updates->clear();
-        int restore = -1;
-        for (const auto &row : observation->rows) {
-            const auto entry = row.value("entry").toObject();
-            const auto planId = row.value("planId").toString();
-            const auto repositoryName = row.value("repository").toString();
-            const auto recordedAt = row.value("recordedAt").toString();
-            const auto localDate = planningTimestamp(recordedAt, timeZone).date();
-            const auto state = entry.value("status").toString();
-            if ((repositoryFilter.isValid() && repositoryName != repositoryFilter.toString())
-                || (planFilter.isValid() && planId != planFilter.toString())
-                || (statusFilter.isValid() && state != statusFilter.toString())
-                || (days && (!localDate.isValid() || localDate < earliest || localDate > today)))
-                continue;
-            QStringList searchable{planId, repositoryName, entry.value("summary").toString()};
-            for (const auto *key : {"changes", "decisions", "blockers"})
-                for (const auto &line : entry.value(key).toArray())
-                    searchable << line.toString();
-            for (const auto &value : row.value("evidence").toArray()) {
-                const auto evidence = value.toObject();
-                searchable << evidence.value("criterionId").toString() << evidence.value("observation").toString()
-                           << evidence.value("artifact").toString();
-            }
-            if (!query.isEmpty() && !searchable.join('\n').contains(query, Qt::CaseInsensitive))
-                continue;
-            const auto summary = entry.value("summary").toString().simplified();
-            const auto stateLabel = verdict->itemText(verdict->findData(state));
-            QStringList metadata{planningDateLabel(recordedAt, timeZone), planId};
-            if (!stateLabel.isEmpty()) metadata << stateLabel;
-            if (!repositoryName.isEmpty()) metadata << repositoryName;
-            const auto subtitle = metadata.join("  ·  ");
-            auto *item = new QListWidgetItem(summary + '\n' + subtitle, updates);
-            item->setData(Qt::UserRole, row);
-            item->setData(progressSummaryRole, summary);
-            item->setData(progressMetadataRole, subtitle);
-            item->setToolTip(item->text() + '\n' + recordedAt);
-            if (identity(row) == previous)
-                restore = updates->count() - 1;
-        }
-        updates->setCurrentRow(updates->count() ? qMax(0, restore) : -1);
-        updates->setVisible(updates->count() > 0);
-        showDetails();
-        const auto matches = updates->count()
-            ? (*copy)("%1 dated updates", "%1 cập nhật theo ngày").arg(updates->count())
-            : (*copy)("No matching development updates.", "Không có cập nhật phát triển phù hợp.");
-        status->setText(!observation->loaded ? observation->notice : observation->notice.isEmpty() ? matches
-                        : (*copy)("%1  ·  %2", "%1  ·  %2").arg(matches, observation->notice));
-    };
-    QObject::connect(search, &QLineEdit::textChanged, view, render);
-    for (auto *field : {repository, plan, period, verdict})
-        QObject::connect(field, &QComboBox::currentIndexChanged, view, render);
-    QObject::connect(zone, &QComboBox::currentIndexChanged, view, [zone, &preferences, render] {
-        preferences.setValue(planningZoneKey, zone->currentData());
-        preferences.sync();
-        render();
-    });
-
-    const auto read = [view, connection, copy, observation, repository, plan, refresh, render] {
-        refresh->setEnabled(false);
-        observation->notice = (*copy)("Reading progress…", "Đang đọc tiến độ…");
-        render();
-        invoke(view, connection, *copy, Workflow::planning, "List", {}, {},
-               [copy, observation, repository, plan, refresh, render](const auto &response, const auto &error) {
-            refresh->setEnabled(true);
-            if (response.value("status") != "PASS") {
-                const auto message = responseMessage(response, error);
-                observation->notice = observation->loaded
-                    ? (*copy)("Previous observation · %1", "Quan sát trước · %1").arg(message) : message;
-                render();
-                return;
-            }
-            observation->loaded = true;
-            observation->notice.clear();
-            observation->rows.clear();
-            QMap<QString, QString> repositories;
-            QMap<QString, QString> plans;
-            const auto result = response.value("result").toObject();
-            for (const auto &value : result.value("progress").toArray()) {
-                const auto row = value.toObject();
-                const auto name = row.value("repository").toString();
-                const auto id = row.value("planId").toString();
-                repositories.insert(name, name.isEmpty() ? (*copy)("Organization-wide", "Toàn tổ chức") : name);
-                plans.insert(id, id);
-                observation->rows.append(row);
-            }
-            std::stable_sort(observation->rows.begin(), observation->rows.end(), [](const auto &left, const auto &right) {
-                return left.value("recordedAt").toString() > right.value("recordedAt").toString();
-            });
-            const auto loadOptions = [](QComboBox *field, const QString &all, const QMap<QString, QString> &options) {
-                const QSignalBlocker block(field);
-                const auto selected = field->currentData();
-                field->clear();
-                field->addItem(all);
-                for (auto item = options.cbegin(); item != options.cend(); ++item)
-                    field->addItem(item.value(), item.key());
-                field->setCurrentIndex(selected.isValid() ? qMax(0, field->findData(selected)) : 0);
-            };
-            loadOptions(repository, (*copy)("All repositories", "Mọi kho mã"), repositories);
-            loadOptions(plan, (*copy)("All plans", "Mọi kế hoạch"), plans);
-            render();
-        });
-    };
-    view->retranslate = [copy, search, refresh, repository, plan, period, verdict, zone, updates, render](bool localized) {
-        copy->vietnamese = localized;
-        search->setPlaceholderText((*copy)("Search development updates", "Tìm cập nhật phát triển"));
-        search->setAccessibleName(search->placeholderText());
-        refresh->setText((*copy)("Refresh progress", "Làm mới tiến độ"));
-        const auto relabel = [view = search->parentWidget()](QComboBox *field, const QString &title, const QString &all) {
-            field->setAccessibleName(title);
-            if (field->count()) field->setItemText(0, all);
-            for (auto *label : view->findChildren<QLabel *>()) {
-                if (label->buddy() == field) label->setText(title);
-            }
-        };
-        relabel(repository, (*copy)("Repository", "Kho mã"), (*copy)("All repositories", "Mọi kho mã"));
-        relabel(plan, (*copy)("Plan", "Kế hoạch"), (*copy)("All plans", "Mọi kế hoạch"));
-        relabel(period, (*copy)("Date", "Ngày"), (*copy)("Any date", "Mọi ngày"));
-        relabel(verdict, (*copy)("Status", "Trạng thái"), (*copy)("All statuses", "Mọi trạng thái"));
-        period->setItemText(1, (*copy)("Last 7 days", "7 ngày qua"));
-        period->setItemText(2, (*copy)("Last 30 days", "30 ngày qua"));
-        period->setItemText(3, (*copy)("Today", "Hôm nay"));
-        relabel(zone, (*copy)("Time zone", "Múi giờ"), QStringLiteral("Asia/Ho_Chi_Minh"));
-        zone->setItemText(zone->findData(QByteArray("system")), (*copy)("System time zone", "Múi giờ hệ thống"));
-        verdict->setItemText(verdict->findData("in-progress"), (*copy)("In progress", "Đang thực hiện"));
-        verdict->setItemText(verdict->findData("blocked"), (*copy)("Blocked", "Bị chặn"));
-        verdict->setItemText(verdict->findData("implemented"), (*copy)("Implemented", "Đã triển khai"));
-        verdict->setItemText(verdict->findData("verified"), (*copy)("Verified", "Đã kiểm chứng"));
-        if (const int index = repository->findData(QString{}); index > 0)
-            repository->setItemText(index, (*copy)("Organization-wide", "Toàn tổ chức"));
-        updates->setAccessibleName((*copy)("Dated development updates", "Cập nhật phát triển theo ngày"));
-        render();
-    };
-    view->refresh = [refresh, read] { if (refresh->isEnabled()) read(); };
-    QObject::connect(refresh, &QPushButton::clicked, view, view->refresh);
-    QTimer::singleShot(0, view, read);
-    return view;
+    return new ProgressView(connection, vietnamese, preferences, parent);
 }
 
 VerificationWorkspace *makeVerificationWorkspace(const DashboardConnection &connection, bool vietnamese, bool benchmark,

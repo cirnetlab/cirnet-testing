@@ -1148,8 +1148,8 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
         tabs->setTabText(0, label("Independent runs", "Lượt chạy độc lập"));
         tabs->setTabText(1, label("Committed evidence", "Bằng chứng đã commit"));
     }
-    if (auto *progress = qobject_cast<QScrollArea *>(workspaces_.value("Progress")))
-        retranslateProgressView(progress->widget(), vietnamese_);
+    if (auto *progress = workspaces_.value("Progress"))
+        retranslateProgressView(progress, vietnamese_);
     for (const auto &key : {QStringLiteral("Quality"), QStringLiteral("Benchmark")})
         if (auto *page = workspaces_.value(key)) static_cast<VerificationWorkspace *>(page)->retranslate(vietnamese_);
     if (auto *planning = workspaces_.value("Roadmap")) retranslatePlanningWorkspace(planning, vietnamese_);
@@ -1342,7 +1342,7 @@ void Dashboard::nextBackgroundRead()
         workspaceFor("Evidence");
         if (!activity_ || !reports_->reuseObservation(*activity_)) reports_->refreshIfStale(60);
     } else if (next == "Progress") {
-        if (auto *area = qobject_cast<QScrollArea *>(workspaces_.value("Progress"))) refreshProgressView(area->widget());
+        if (auto *page = workspaces_.value("Progress")) refreshProgressView(page);
         else workspaceFor("Progress");
     } else if (next == "Planning") {
         workspaceFor("Roadmap");
@@ -1452,9 +1452,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
         } else if (key == "Progress") {
-            auto *area = scrollingPage();
-            area->setWidget(makeProgressView(connection_, vietnamese_, preferences_));
-            page = area;
+            page = makeProgressView(connection_, vietnamese_, preferences_, surface_);
         }
     }
     if (page) {
@@ -2198,16 +2196,24 @@ void Dashboard::applyAppearance()
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
         QFrame#planListHeading { background: @soft@; border: 0; border-radius: 5px; }
-        QFrame#progressDetails { background: @panel@; border: 1px solid @line@; border-radius: 8px; }
-        QLabel#progressSection { color: @ink@; font-weight: 650; padding-top: 7px; }
+        QFrame#progressSummary, QFrame#progressDetailPanel {
+            background: @panel@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QWidget#progressDetailSurface { background: @canvas@; }
+        QTabBar#progressDetailTabs { background: @panel@; border-radius: 6px; }
+        QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
+        QLabel#progressTotalCount, QLabel#progressVerifiedCount, QLabel#progressImplementedCount {
+            color: @ink@; font-size: @panelTitleSize@; font-weight: 710;
+        }
+        QLabel#progressVerifiedCount { color: @good@; }
         QListWidget#progressUpdates {
-            background: @panel@; alternate-background-color: @soft@; color: @ink@;
-            border: 1px solid @line@; border-radius: 6px;
+            background: @canvas@; color: @ink@; border: 0;
             selection-background-color: @selection@; selection-color: @ink@;
         }
-        QListWidget#progressUpdates::item { padding: 0; border-radius: 4px; }
-        QListWidget#progressUpdates::item:selected { background: @selection@; color: @ink@; }
-        QListWidget#progressUpdates::item:focus { border: 1px solid @focus@; }
+        QToolButton#progressEvidenceToggle {
+            background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
+        }
+        QToolButton#progressEvidenceToggle:focus { border-color: @focus@; }
         QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
         #planningWorkspace QPushButton[planRow="true"], #planningWorkspace QPushButton[planMore="true"] {
             background: transparent; padding: 0; border: 1px solid transparent;
