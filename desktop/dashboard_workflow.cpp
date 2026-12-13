@@ -192,7 +192,7 @@ void invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy,
     command.parseJson = true;
     command.terminateOnOverflow = false;
     // A view change must not interrupt an authorized operation.
-    auto *process = new DashboardProcess(std::move(command), QCoreApplication::instance());
+    auto *process = new DashboardProcess(std::move(command), QCoreApplication::instance(), owner);
     QObject::connect(process, &DashboardProcess::completed, process,
                      [process, copy, deliver](const DashboardCommandResult &result) {
         process->deleteLater();

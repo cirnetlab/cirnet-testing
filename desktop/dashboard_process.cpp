@@ -125,8 +125,16 @@ private:
 
 }
 
-DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner) : QObject(owner)
+DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner, QObject *presentationOwner)
+    : QObject(owner)
 {
+    for (auto *scope = presentationOwner ? presentationOwner : owner; scope; scope = scope->parent()) {
+        if (auto *loading = scope->findChild<DashboardLoadingState *>(QString{}, Qt::FindDirectChildrenOnly)) {
+            loading->track(this);
+            break;
+        }
+    }
+
     static auto *service = new ProcessThread(QCoreApplication::instance());
     auto *job = new ProcessJob(std::move(command));
     job->moveToThread(&service->thread);
@@ -134,6 +142,18 @@ DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner) : Q
     connect(this, &QObject::destroyed, job, &ProcessJob::cancel, Qt::QueuedConnection);
     connect(job, &ProcessJob::completed, this, &DashboardProcess::completed, Qt::QueuedConnection);
     QMetaObject::invokeMethod(job, &ProcessJob::start, Qt::QueuedConnection);
+}
+
+void DashboardLoadingState::track(DashboardProcess *process)
+{
+    pending_.insert(process);
+    if (pending_.size() == 1) emit loadingChanged(true);
+
+    const auto finish = [this, process] {
+        if (pending_.remove(process) && pending_.isEmpty()) emit loadingChanged(false);
+    };
+    connect(process, &DashboardProcess::completed, this, finish);
+    connect(process, &QObject::destroyed, this, finish);
 }
 
 #include "dashboard_process.moc"

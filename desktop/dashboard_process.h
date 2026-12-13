@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QProcessEnvironment>
+#include <QSet>
 
 #include <optional>
 
@@ -34,8 +35,22 @@ class DashboardProcess final : public QObject {
     Q_OBJECT
 
 public:
-    DashboardProcess(DashboardCommand command, QObject *owner);
+    DashboardProcess(DashboardCommand command, QObject *owner, QObject *presentationOwner = nullptr);
 
 signals:
     void completed(const DashboardCommandResult &result);
+};
+
+class DashboardLoadingState final : public QObject {
+    Q_OBJECT
+
+public:
+    using QObject::QObject;
+    void track(DashboardProcess *process);
+
+signals:
+    void loadingChanged(bool active);
+
+private:
+    QSet<DashboardProcess *> pending_;
 };

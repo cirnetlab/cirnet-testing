@@ -1,6 +1,7 @@
 #include <QScopeGuard>
 #include <QTabBar>
 #include "dashboard.h"
+#include "dashboard_process.h"
 
 #include <QAction>
 #include <QApplication>
@@ -69,6 +70,7 @@ private slots:
     void operationalControls();
     void shellAndMonitoring();
     void responsiveWhileBackendBusy();
+    void loadingIndicatorTracksOperations();
     void nativeOperationalProduct();
     void taskOperationPreviews();
 
@@ -1254,6 +1256,51 @@ void DashboardTest::operationalControls()
     QCOMPARE(testing->findChild<QLineEdit *>("verificationProductProfile")->text(), root_.filePath("another-product.json"));
 }
 
+void DashboardTest::loadingIndicatorTracksOperations()
+{
+    QSettings preferences(root_.filePath("loading.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window({}, preferences);
+    window.show();
+    auto *indicator = window.findChild<QWidget *>("workspaceLoadingBar");
+    QVERIFY(indicator && indicator->isHidden());
+    QVERIFY(indicator->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QCOMPARE(indicator->focusPolicy(), Qt::NoFocus);
+
+    DashboardCommand command;
+    command.program = connection_.shell;
+    command.arguments = {"-Query", "Slow", "-Repository", connection_.repository};
+    command.timeoutMs = 5000;
+    DashboardProcess *first = new DashboardProcess(command, &window);
+    DashboardProcess *second = new DashboardProcess(command, &window);
+    QTRY_VERIFY(indicator->isVisible());
+    QCOMPARE(indicator->width(), window.centralWidget()->width());
+    QCOMPARE(indicator->height(), 3);
+    const auto initialFrame = indicator->grab().toImage();
+    if (indicator->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, indicator))
+        QTRY_VERIFY_WITH_TIMEOUT(indicator->grab().toImage() != initialFrame, 900);
+    window.resize(940, 610);
+    QCOMPARE(indicator->width(), window.centralWidget()->width());
+    delete first;
+    QTest::qWait(180);
+    QVERIFY(indicator->isVisible());
+    delete second;
+    QTRY_VERIFY(indicator->isHidden());
+
+    command.timeoutMs = 600;
+    DashboardProcess timedOut(command, &window);
+    QSignalSpy done(&timedOut, &DashboardProcess::completed);
+    QTRY_VERIFY(indicator->isVisible());
+    QTRY_COMPARE(done.count(), 1);
+    QTRY_VERIFY(indicator->isHidden());
+
+    command.program = root_.filePath("missing-dashboard-loader");
+    DashboardProcess invalid(command, &window);
+    QSignalSpy failed(&invalid, &DashboardProcess::completed);
+    QTRY_COMPARE(failed.count(), 1);
+    QTRY_VERIFY(indicator->isHidden());
+}
+
 void DashboardTest::responsiveWhileBackendBusy()
 {
     const QDir checkout(connection_.repository);
@@ -1272,10 +1319,18 @@ void DashboardTest::responsiveWhileBackendBusy()
     window.resize(1100, 740);
     window.show();
     auto *nav = window.findChild<QListWidget *>("navigation");
+    QFile slowList(checkout.filePath("slow-planning-list"));
+    QVERIFY(slowList.open(QIODevice::WriteOnly));
+    slowList.close();
+    const auto cleanList = qScopeGuard([&] { slowList.remove(); });
     nav->setCurrentRow(2);
+    auto *indicator = window.findChild<QWidget *>("workspaceLoadingBar");
+    QVERIFY(indicator);
+    QTRY_VERIFY(indicator->isVisible());
     auto *plan = window.findChild<QWidget *>("planningWorkspace");
     auto *reload = plan->findChild<QPushButton *>("planReload");
     QTRY_VERIFY(reload->isEnabled());
+    QVERIFY(slowList.remove());
     plan->findChild<QPushButton *>("planGit")->click();
     QVERIFY(!reload->isEnabled());
     auto *git = plan->findChild<QDialog *>("planGitDialog");
@@ -1284,6 +1339,7 @@ void DashboardTest::responsiveWhileBackendBusy()
     plan->findChild<QPushButton *>("planGitClose")->click();
     QVERIFY(!git->isVisible());
     QVERIFY(!reload->isEnabled());
+    QTRY_VERIFY(indicator->isVisible());
 
     nav->setCurrentRow(6);
     auto *testing = window.findChild<QWidget *>("testingWorkspace");
@@ -1301,6 +1357,10 @@ void DashboardTest::responsiveWhileBackendBusy()
     });
     run->click();
     QVERIFY(!profile->isEnabled());
+    QTRY_VERIFY(indicator->isVisible());
+    const auto loadingEvidence = qEnvironmentVariable("CIRNET_DASHBOARD_UX_OUTPUT");
+    if (!loadingEvidence.isEmpty())
+        QVERIFY(window.grab().save(QDir(loadingEvidence).filePath("workspace-loading.png")));
     QVERIFY(!window.close());
     auto *warning = window.findChild<QFrame *>("workspaceToast");
     QVERIFY(warning && warning->isVisible());
@@ -1334,6 +1394,7 @@ void DashboardTest::responsiveWhileBackendBusy()
     QVERIFY(!preferences.contains("repository"));
     QVERIFY(!profile->isEnabled());
     QTRY_VERIFY_WITH_TIMEOUT(profile->isEnabled(), 6000);
+    QTRY_VERIFY(indicator->isHidden());
     nav->setCurrentRow(6);
     testing->findChild<QTabWidget *>()->setCurrentIndex(0);
     auto *report = testing->findChild<QTreeWidget *>("verificationResultTree");

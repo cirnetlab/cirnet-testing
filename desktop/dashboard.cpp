@@ -9,6 +9,7 @@
 #include <QStyleHints>
 #include <QStyledItemDelegate>
 #include "dashboard_pages.h"
+#include "dashboard_process.h"
 #include "dashboard_settings.h"
 #include "dashboard_workflow.h"
 
@@ -18,6 +19,7 @@
 #include <QComboBox>
 #include <QResource>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFrame>
@@ -88,6 +90,94 @@ struct Page {
     const char *query;
     const char *english;
     const char *vietnamese;
+};
+
+class DashboardLoadingBar final : public QWidget {
+public:
+    explicit DashboardLoadingBar(QWidget *parent) : QWidget(parent)
+    {
+        setObjectName("workspaceLoadingBar");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        parent->installEventFilter(this);
+        window()->installEventFilter(this);
+        syncWidth();
+        hide();
+
+        visibilityDelay_.setSingleShot(true);
+        connect(&visibilityDelay_, &QTimer::timeout, this, [this] {
+            if (loading_) raise();
+            setVisible(loading_);
+        });
+        frameTimer_.setInterval(32);
+        connect(&frameTimer_, &QTimer::timeout, this, qOverload<>(&QWidget::update));
+    }
+
+    void setLoading(bool active)
+    {
+        loading_ = active;
+        visibilityDelay_.stop();
+        if (active == isHidden()) visibilityDelay_.start(active ? 150 : 110);
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == parent() && event->type() == QEvent::Resize) syncWidth();
+        if (object == window() && event->type() == QEvent::WindowStateChange) updateMotion();
+        return QWidget::eventFilter(object, event);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        updateMotion();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        frameTimer_.stop();
+        QWidget::hideEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto accent = palette().color(QPalette::Highlight);
+        auto track = accent;
+        track.setAlpha(55);
+        painter.fillRect(rect(), track);
+
+        const qreal length = width() * 0.24;
+        const qreal phase = frameTimer_.isActive() ? (elapsed_.elapsed() % 1300) / 1300.0 : 0.5;
+        const qreal offset = (width() + length) * phase - length;
+        auto edge = accent;
+        edge.setAlpha(0);
+        QLinearGradient sweep(offset, 0, offset + length, 0);
+        sweep.setColorAt(0, edge);
+        sweep.setColorAt(0.52, accent);
+        sweep.setColorAt(1, edge);
+        painter.fillRect(QRectF(offset, 0, length, height()), sweep);
+    }
+
+private:
+    void syncWidth() { setGeometry(0, 0, parentWidget()->width(), 3); }
+
+    void updateMotion()
+    {
+        if (isVisible() && !window()->isMinimized() && style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) {
+            elapsed_.restart();
+            frameTimer_.start();
+        } else {
+            frameTimer_.stop();
+        }
+        update();
+    }
+
+    bool loading_ = false;
+    QTimer visibilityDelay_;
+    QTimer frameTimer_;
+    QElapsedTimer elapsed_;
 };
 
 class HistoricalTaskRows final : public QStyledItemDelegate {
@@ -443,7 +533,7 @@ void setDashboardDisclosureIcon(QAbstractButton *button, bool expanded)
 }
 
 Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWidget *parent)
-    : QMainWindow(parent), connection_(std::move(connection)), preferences_(preferences)
+    : QMainWindow(parent), connection_(std::move(connection)), preferences_(preferences), client_(this), detailClient_(this)
 {
     static const bool glyphsRegistered = [] {
         Q_INIT_RESOURCE(dashboard_glyphs);
@@ -466,6 +556,9 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     setCentralWidget(root);
+    auto *loading = new DashboardLoadingState(this);
+    auto *loadingBar = new DashboardLoadingBar(root);
+    connect(loading, &DashboardLoadingState::loadingChanged, loadingBar, &DashboardLoadingBar::setLoading);
 
     rail_ = new QFrame;
     rail_->setObjectName("rail");
@@ -1285,7 +1378,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         page = tools_;
     } else if (hasConnection() && !connection_.fixture) {
         if (key == "Overview") {
-            auto *tabs = new QTabWidget;
+            auto *tabs = new QTabWidget(surface_);
             tabs->setObjectName("dashboardTabs");
             activity_ = new DashboardActivity(connection_, preferences_, vietnamese_, true, tabs);
             cards_ = new DashboardCards(activity_, preferences_);
@@ -1318,7 +1411,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (connection_.fixture) tabs->setCurrentIndex(1);
             page = tabs;
         } else if (key == "Roadmap") {
-            auto *container = new QWidget;
+            auto *container = new QWidget(surface_);
             auto *layout = new QVBoxLayout(container);
             layout->setContentsMargins(0, 0, 0, 0);
             auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container);
@@ -1346,7 +1439,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 verification->selectRepository(target_.path, target_.revision, target_.profile);
             page = verification;
         } else if (key == "Evidence") {
-            auto *tabs = new QTabWidget;
+            auto *tabs = new QTabWidget(surface_);
             tabs->setObjectName("reportTabs");
             reports_ = new DashboardActivity(connection_, preferences_, vietnamese_, false, tabs);
             reports_->returnToDashboard = [this] { navigate("Overview"); };
