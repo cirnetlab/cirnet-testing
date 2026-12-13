@@ -1039,6 +1039,105 @@
           }
         ]
       }
+    },
+    {
+      "planId": "roadmap-plans-list-first",
+      "revisionNumber": 3,
+      "recordedAt": "2026-12-13T07:09:23.5147052Z",
+      "evidenceBasis": {
+        "ac-list": "1840201addaa337f86fd826eda8685a69dd265b7c43ae864b0c2f8f028d1e400",
+        "ac-detail": "a61510ab644e762815d02ec04534b536b09833c948334849b15e0bb65a360a26",
+        "ac-edit": "d4d026cabffb22ceedc61124a398969b9aea7d05bc3f44a9d5cf0ec4a2698b8a",
+        "ac-operations": "e57ec624654f90cbcf387607e1ce23f5e497a98afb081d552b9229e84480628f",
+        "ac-visual": "efdb5771c168a76ba75aeb37c1876553d63c9ea345e9a4758f883b5b385c5320",
+        "ac-verification": "4680baefe92aa5985499ed8a4530a3ea7b3a871fb9711e418fa2850b7be3ac11",
+        "ac-legacy-view": "40025231454d5486e070e32d68d19067dfe2ac42bc05af50de0f2e9e8810fd89",
+        "ac-progress-view": "97f116063cf29f4710e7b01dd09dfc8ccfa69a6485d4c70e0983069c0681b983",
+        "ac-project-dates": "fdd529a8386f0b919a2df16631a6a6b54a66b8787b0d572347abe1c1c9b189cd"
+      },
+      "entry": {
+        "id": "list-first-refinement-windows",
+        "summary": "Refined Roadmap & Plans, historical tasks, and Progress & Changelog and verified the approved Windows scope.",
+        "status": "verified",
+        "checkpointKey": "roadmap-plans-list-first",
+        "repositoryRevision": "a597bc5f13a1220ac4ff1d4f604c10031657bb6e",
+        "changes": [
+          "Combined planning actions, aligned grouped titles, stable IDs, child counts and status columns, and separated archive and delete filters.",
+          "Sized Git synchronization around current status and reviewed details while preserving scoped preview and confirmation.",
+          "Presented historical tasks with localized readiness and provenance, and structured progress rows and sections.",
+          "Applied the configured planning time zone to date labels and calendar filters while preserving ledger UTC."
+        ],
+        "decisions": [
+          "Use Asia/Ho_Chi_Minh as the initial planning time zone. Offer UTC and the system time zone as saved alternatives.",
+          "Keep technical verification and owner visual acceptance separate."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-list",
+            "observation": "Windows grouped list verified active hierarchy, counts, IDs, status, collapse, search, filtering, sort, and compact access.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-detail",
+            "observation": "Windows opened read-only plan detail and checked criteria and structured revision/progress history.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-edit",
+            "observation": "Windows fixture verified create, draft save, conflict draft retention and approval. Unchanged edit paths reuse the verified earlier evidence.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-operations",
+            "observation": "Windows tested lifecycle filters, dependency blockers, soft delete, archive and restore. Git dialog grows with details, and the scoped preview preserves HEAD and ledger bytes.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-visual",
+            "observation": "Windows exercised EN/VI and light/dark with 1080x720 and 1680x850 layouts and captured screenshots.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-verification",
+            "observation": "Both Qt suites and native targeted checks passed. Launcher opened Windows executable SHA-256 d836776050388a4cb5ad25470c0b22fc3ab4696efe5ad3430bc084e26c06584b.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-legacy-view",
+            "observation": "Read-only historical task browser retains exact IDs, source details, provenance and configurable columns. Compact layout fits, and existing keyboard and search regressions pass.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-progress-view",
+            "observation": "Windows selected rows are readable in EN/VI and both themes. Keyboard, search, filters and structured change, decision, blocker and evidence sections were verified.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-project-dates",
+            "observation": "Windows date boundary fixture verified Ho Chi Minh and UTC display and Today filtering, saved preference and byte-identical recorded UTC data.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
