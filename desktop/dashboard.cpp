@@ -2029,6 +2029,29 @@ void Dashboard::applyAppearance()
         QAbstractItemView::item:focus { border-color: @focus@; }
         QFrame#rail { background: #102643; }
         QWidget#workspaceSearchPanel { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
+        QFrame#planSummaryCard {
+            background: @soft@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QWidget#planningScrollSurface { background: @panel@; }
+        QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
+        QDialog#planGitDialog { background: @canvas@; }
+        QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
+        QPushButton[planRow="true"], QPushButton[planMore="true"] {
+            background: transparent; text-align: left; padding: 7px 6px; border: 1px solid transparent;
+        }
+        QPushButton[planRow="true"]:hover, QPushButton[planMore="true"]:hover { background: @soft@; }
+        QPushButton[planRow="true"]:focus, QPushButton[planMore="true"]:focus { border-color: @focus@; }
+        QPushButton[planGroupTitle="true"], QLabel#planDetailLabel { font-weight: 650; }
+        QLabel#planListStatus, QLabel#planListProgress { color: @muted@; padding: 0 5px; }
+        QLabel#planListStatus[positive="true"], QLabel#planListProgress[positive="true"] { color: @good@; font-weight: 650; }
+        QToolButton[planDisclosure="true"], QToolButton[planDisclosure="true"]:checked {
+            border: 1px solid transparent; background: transparent;
+        }
+        QToolButton[planDisclosure="true"]:hover { background: @soft@; }
+        QToolButton[planDisclosure="true"]:focus { border-color: @focus@; }
+        QPushButton[planTypeCard="true"] { min-height: 38px; }
+        QPushButton[planTypeCard="true"]:checked { background: @selection@; border-color: @focus@; }
+        QLabel#planDetailValue { padding-bottom: 7px; }
         QLabel#workspaceSearchTitle { font-weight: 700; font-size: @searchTitleSize@; }
         QLineEdit#workspaceSearchInput { background: @soft@; min-height: 23px; padding: 6px 12px; }
         QPushButton#workspaceSearchClose { color: @muted@; background: @soft@; }

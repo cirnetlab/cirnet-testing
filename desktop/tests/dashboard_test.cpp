@@ -450,12 +450,20 @@ void DashboardTest::presentationPolish()
     nav->setCurrentRow(2);
     auto *editor = window.findChild<QWidget *>("planningWorkspace");
     QVERIFY(editor);
-    auto *tabs = editor->findChild<QTabWidget *>();
-    QVERIFY(tabs);
-    tabs->setCurrentIndex(1);
+    const auto source = QDir(connection_.repository).filePath("scripts/development-plan.ps1");
+    QVERIFY(QDir().mkpath(QFileInfo(source).absolutePath()));
+    QFile planScript(source);
+    QVERIFY(planScript.open(QIODevice::WriteOnly));
+    planScript.close();
+    editor->findChild<QPushButton *>("planReload")->click();
+    auto *create = editor->findChild<QPushButton *>("planNew");
+    QTRY_VERIFY(create->isEnabled());
+    create->click();
+    editor->findChild<QToolButton *>("planScopeDisclosure")->click();
+    editor->findChild<QToolButton *>("planCriteriaDisclosure")->click();
     auto *criteria = editor->findChild<QTableWidget *>("planCriteria");
     auto *requirements = editor->findChild<QTableWidget *>("planRequirements");
-    auto *scope = qobject_cast<QScrollArea *>(tabs->currentWidget());
+    auto *scope = editor->findChild<QScrollArea *>("planEditorScroll");
     QVERIFY(criteria && requirements && scope);
     scope->ensureWidgetVisible(criteria, 0, 0);
     auto *columns = criteria->horizontalHeader();
@@ -472,16 +480,13 @@ void DashboardTest::presentationPolish()
     QVERIFY(customWidth < startingWidth);
     const QString widthKey = "workspace/columns/planCriteria";
     QCOMPARE(preferences.value(widthKey).toList().value(1).toInt(), customWidth);
-    // Resize through the workspace divider so display window limits cannot mask the viewport change.
-    auto *splitter = qobject_cast<QSplitter *>(tabs->parentWidget());
-    QVERIFY(splitter);
-    const auto widths = splitter->sizes();
     const auto originalViewport = criteria->viewport()->width();
-    splitter->setSizes({widths.at(0) - 40, widths.at(1) + 40});
-    QTRY_VERIFY(criteria->viewport()->width() > originalViewport);
+    const auto originalSize = window.size();
+    window.resize(originalSize.width() - 70, originalSize.height());
+    QTRY_VERIFY(criteria->viewport()->width() < originalViewport);
     QTRY_COMPARE(columns->length(), criteria->viewport()->width());
     QCOMPARE(columns->sectionSize(1), customWidth);
-    splitter->setSizes(widths);
+    window.resize(originalSize);
     QTRY_COMPARE(criteria->viewport()->width(), originalViewport);
     QTRY_COMPARE(columns->length(), criteria->viewport()->width());
     scope->ensureWidgetVisible(criteria, 0, 0);
@@ -496,7 +501,10 @@ void DashboardTest::presentationPolish()
     reopened.findChild<QListWidget *>("navigation")->setCurrentRow(2);
     auto *newEditor = reopened.findChild<QWidget *>("planningWorkspace");
     QVERIFY(newEditor);
-    newEditor->findChild<QTabWidget *>()->setCurrentIndex(1);
+    auto *reopenCreate = newEditor->findChild<QPushButton *>("planNew");
+    QTRY_VERIFY(reopenCreate->isEnabled());
+    reopenCreate->click();
+    newEditor->findChild<QToolButton *>("planCriteriaDisclosure")->click();
     auto *reopenedCriteria = newEditor->findChild<QTableWidget *>("planCriteria");
     QVERIFY(reopenedCriteria);
     QTRY_COMPARE(reopenedCriteria->columnWidth(1), customWidth);
@@ -849,10 +857,9 @@ void DashboardTest::nativeAppearance()
     navigation->setCurrentRow(2);
     auto *planning = window.findChild<QWidget *>("planningWorkspace");
     QVERIFY(planning);
-    auto *planningTabs = planning->findChild<QTabWidget *>();
     auto *planningReload = planning->findChild<QPushButton *>("planReload");
     QTRY_VERIFY_WITH_TIMEOUT(planningReload->isEnabled(), 15000);
-    planningTabs->setCurrentIndex(3);
+    planning->findChild<QPushButton *>("planGit")->click();
     auto *sync = window.findChild<QLabel *>("planningSyncStatus");
     QTRY_VERIFY_WITH_TIMEOUT(planningReload->isEnabled() && !sync->text().startsWith("Refresh"), 15000);
     auto *gitDetails = window.findChild<QToolButton *>("planningGitDetails");
@@ -862,6 +869,7 @@ void DashboardTest::nativeAppearance()
     QVERIFY(gitJson->isVisible());
     gitDetails->click();
     QVERIFY(capture("03-planning-light.png"));
+    planning->findChild<QPushButton *>("planGitClose")->click();
     navigation->setCurrentRow(4);
     auto *progress = window.findChild<QLabel *>("progressStatus");
     QTRY_VERIFY_WITH_TIMEOUT(!progress->text().isEmpty() && !progress->text().startsWith("Reading"), 15000);
@@ -1002,6 +1010,10 @@ void DashboardTest::independentWorkflow()
         QVERIFY(dialog);
         auto *save = dialog->findChild<QPushButton *>("planSave");
         auto *statusLabel = dialog->findChild<QLabel *>("planStatus");
+        auto *create = dialog->findChild<QPushButton *>("planNew");
+        QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), 30000);
+        create->click();
+        dialog->findChild<QPushButton *>("planType-roadmap")->click();
         QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
         dialog->findChild<QLineEdit *>("planId")->setText("verification-roadmap");
         dialog->findChild<QLineEdit *>("planTitle")->setText("Independent verification rollout");
@@ -1092,10 +1104,10 @@ void DashboardTest::independentWorkflow()
     navigation->setCurrentRow(2);
     auto *editor = reopened.findChild<QWidget *>("planningWorkspace");
     QVERIFY(editor);
-    auto *catalog = editor->findChild<QComboBox *>("planCatalog");
-    QTRY_VERIFY_WITH_TIMEOUT(catalog->findData("headless-verification") >= 0, 30000);
-    catalog->setCurrentIndex(catalog->findData("headless-verification"));
-    editor->findChild<QPushButton *>("planOpen")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton *>("planRecord-headless-verification"), 30000);
+    editor->findChild<QPushButton *>("planRecord-headless-verification")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton *>("planEdit")->isVisible(), 30000);
+    editor->findChild<QPushButton *>("planEdit")->click();
     auto *planId = editor->findChild<QLineEdit *>("planId");
     QTRY_COMPARE_WITH_TIMEOUT(planId->text(), "headless-verification", 30000);
     editor->findChild<QLineEdit *>("planTitle")->setText("Reviewed independent verification plan");
@@ -1133,10 +1145,10 @@ void DashboardTest::operationalControls()
     nav->setCurrentRow(2);
     auto *planning = window.findChild<QWidget *>("planningWorkspace");
     QVERIFY(planning);
-    auto *tabs = planning->findChild<QTabWidget *>();
-    QVERIFY(tabs);
-    QTRY_VERIFY(planning->findChild<QPushButton *>("planReload")->isEnabled());
-    tabs->setCurrentIndex(3);
+    auto *git = planning->findChild<QPushButton *>("planGit");
+    QTRY_VERIFY(git->isEnabled());
+    git->click();
+    QVERIFY(planning->findChild<QDialog *>("planGitDialog")->isVisible());
     auto *state = planning->findChild<QLabel *>("planningSyncStatus");
     auto *preview = planning->findChild<QPushButton *>("planningPreviewCommit");
     auto *apply = planning->findChild<QPushButton *>("planningApplyPublication");
@@ -1152,6 +1164,7 @@ void DashboardTest::operationalControls()
     records->item(0)->setCheckState(Qt::Unchecked);
     QVERIFY(!preview->isEnabled());
     QVERIFY(!apply->isEnabled());
+    planning->findChild<QPushButton *>("planGitClose")->click();
 
     nav->setCurrentRow(6);
     auto *testing = window.findChild<QWidget *>("testingWorkspace");
@@ -1261,14 +1274,15 @@ void DashboardTest::responsiveWhileBackendBusy()
     auto *nav = window.findChild<QListWidget *>("navigation");
     nav->setCurrentRow(2);
     auto *plan = window.findChild<QWidget *>("planningWorkspace");
-    auto *tabs = plan->findChild<QTabWidget *>();
     auto *reload = plan->findChild<QPushButton *>("planReload");
     QTRY_VERIFY(reload->isEnabled());
-    tabs->setCurrentIndex(3);
+    plan->findChild<QPushButton *>("planGit")->click();
     QVERIFY(!reload->isEnabled());
-    QVERIFY(tabs->tabBar()->isEnabled());
-    QTest::mouseClick(tabs->tabBar(), Qt::LeftButton, Qt::NoModifier, tabs->tabBar()->tabRect(2).center());
-    QCOMPARE(tabs->currentIndex(), 2);
+    auto *git = plan->findChild<QDialog *>("planGitDialog");
+    QVERIFY(git->isVisible());
+    QVERIFY(plan->findChild<QPushButton *>("planGitClose")->isEnabled());
+    plan->findChild<QPushButton *>("planGitClose")->click();
+    QVERIFY(!git->isVisible());
     QVERIFY(!reload->isEnabled());
 
     nav->setCurrentRow(6);
@@ -1614,9 +1628,9 @@ void DashboardTest::nativeOperationalProduct()
     nav->setCurrentRow(2);
     auto *plan = window.findChild<QWidget *>("planningWorkspace");
     QVERIFY(plan);
-    auto *sync = plan->findChild<QTabWidget *>();
+    auto *sync = plan->findChild<QPushButton *>("planGit");
     QTRY_VERIFY_WITH_TIMEOUT(sync->isEnabled(), 35000);
-    sync->setCurrentIndex(3);
+    sync->click();
     auto *syncState = plan->findChild<QLabel *>("planningSyncStatus");
     const auto expectedState = config.value("syncState").toString();
     QTRY_VERIFY_WITH_TIMEOUT(!syncState->text().isEmpty(), 35000);
@@ -1646,7 +1660,7 @@ void DashboardTest::nativeOperationalProduct()
         QCOMPARE(records->item(0)->text(), QString("native-draft"));
         previewPush->click();
         QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 30000);
-        QVERIFY(details->toPlainText().contains("\"commits\""));
+        QVERIFY(details->toPlainText().contains(QString::fromUtf8("Commit chính xác")) || details->toPlainText().contains("Exact commits"));
         chooseYes();
         apply->click();
         QTRY_VERIFY_WITH_TIMEOUT(previewCommit->isEnabled() && !previewPush->isEnabled(), 30000);
@@ -1656,7 +1670,8 @@ void DashboardTest::nativeOperationalProduct()
         QVERIFY(!records->isVisible());
         QVERIFY(!previewCommit->isEnabled());
     }
-    QVERIFY(plan->grab().save(QDir(folder).filePath("01-planning-sync-dark-vi.png")));
+    QVERIFY(plan->findChild<QDialog *>("planGitDialog")->grab().save(QDir(folder).filePath("01-planning-sync-dark-vi.png")));
+    plan->findChild<QPushButton *>("planGitClose")->click();
     nav->setCurrentRow(0);
     QVERIFY(!plan->isVisible());
 

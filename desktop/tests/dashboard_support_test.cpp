@@ -11,6 +11,8 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -29,7 +31,8 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QTableWidget>
-#include <QTreeWidget>
+#include <QTabBar>
+#include <QToolButton>
 
 namespace {
 
@@ -104,6 +107,7 @@ class DashboardSupportTest : public QObject {
 private slots:
     void nativePlanningProgressAndContinuity();
     void nativePlanningLifecycle();
+    void nativePlanningLayouts();
     void nativeProductReportInspection();
 };
 
@@ -140,44 +144,49 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QVERIFY(editor);
     auto *save = editor->findChild<QPushButton *>("planSave");
     auto *newRecord = editor->findChild<QPushButton *>("planNew");
-    auto *catalog = editor->findChild<QComboBox *>("planCatalog");
     auto *identifier = editor->findChild<QLineEdit *>("planId");
     auto *kind = editor->findChild<QComboBox *>("planKind");
     auto *title = editor->findChild<QLineEdit *>("planTitle");
     auto *order = editor->findChild<QLineEdit *>("planOrder");
     auto *scope = editor->findChild<QComboBox *>("planScope");
-    auto *roadmapTree = editor->findChild<QTreeWidget *>("roadmapTree");
-    QVERIFY(roadmapTree);
     auto *planStatus = editor->findChild<QLabel *>("planStatus");
-    auto *tabs = editor->findChild<QTabWidget *>();
-    QVERIFY(save && newRecord && catalog && identifier && kind && title && order && scope && planStatus && tabs);
-    QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
-    kind->setCurrentIndex(kind->findData("roadmap"));
+    auto *parent = editor->findChild<QComboBox *>("planParent");
+    auto *back = editor->findChild<QPushButton *>("planBack");
+    auto *detail = editor->findChild<QWidget *>("planDetailView");
+    QVERIFY(save && newRecord && identifier && kind && title && order && scope && planStatus && parent && back && detail);
+    QTRY_VERIFY_WITH_TIMEOUT(newRecord->isEnabled(), 30000);
+    newRecord->click();
+    editor->findChild<QPushButton *>("planType-roadmap")->click();
+    QVERIFY(!parent->isVisible());
     identifier->setText("ac08-roadmap");
     title->setText("Supporting workflow verification");
     confirmSave(save);
     QTRY_VERIFY_WITH_TIMEOUT(planStatus->text().startsWith("Saved"), 30000);
 
+    back->click();
     newRecord->click();
     identifier->setText("ac08-milestone");
     title->setText("Native supporting activities");
     kind->setCurrentIndex(kind->findData("milestone"));
-    editor->findChild<QLineEdit *>("planParent")->setText("ac08-roadmap");
+    parent->setCurrentIndex(parent->findData("ac08-roadmap"));
+    QCOMPARE(parent->currentData().toString(), "ac08-roadmap");
     confirmSave(save);
     QTRY_VERIFY_WITH_TIMEOUT(planStatus->text().startsWith("Saved"), 30000);
 
+    back->click();
     newRecord->click();
     QCOMPARE(identifier->text(), QString{});
     identifier->setText("ac08-core-plan");
     title->setText("Inspect criterion-level evidence");
     kind->setCurrentIndex(kind->findData("plan"));
-    editor->findChild<QLineEdit *>("planParent")->setText("ac08-milestone");
+    parent->setCurrentIndex(parent->findData("ac08-milestone"));
+    QCOMPARE(parent->currentData().toString(), "ac08-milestone");
     order->setText("5");
     auto *approve = editor->findChild<QPushButton *>("planApprove");
     auto *edit = editor->findChild<QPushButton *>("planEdit");
     auto *conflict = editor->findChild<QPushButton *>("planReviewConflict");
     QVERIFY(approve && edit && conflict);
-    QVERIFY(!approve->isEnabled());
+    QVERIFY(!approve->isVisible());
     const QJsonObject binding{{"scope", "repository"}, {"repository", "cirnet-testing"},
         {"revision", connection.revision}, {"paths", QJsonArray{"desktop"}},
         {"requirements", QJsonArray{QJsonObject{{"id", "r-01"}, {"text", "Expose recorded progress."}}}},
@@ -200,8 +209,10 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QCOMPARE(header->sectionResizeMode(1), QHeaderView::Interactive);
     QVERIFY(!header->stretchLastSection());
     QVERIFY(criteria->horizontalHeaderItem(2)->toolTip().contains("Requirement IDs"));
-    tabs->setCurrentIndex(1);
-    auto *scopePane = qobject_cast<QScrollArea *>(tabs->currentWidget());
+    QVERIFY(!criteria->isVisible());
+    editor->findChild<QToolButton *>("planScopeDisclosure")->click();
+    editor->findChild<QToolButton *>("planCriteriaDisclosure")->click();
+    auto *scopePane = editor->findChild<QScrollArea *>("planEditorScroll");
     QVERIFY(scopePane);
     scopePane->ensureWidgetVisible(criteria, 0, 0);
     QTRY_VERIFY(header->sectionSize(2) >= header->sectionSizeHint(2));
@@ -212,7 +223,6 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QTest::mouseRelease(header->viewport(), Qt::LeftButton, Qt::NoModifier, divider + QPoint(36, 0));
     QVERIFY(header->sectionSize(1) > originalWidth);
     QVERIFY(screenshot(window, output, "03-planning-columns.png"));
-    tabs->setCurrentIndex(0);
     confirmSave(save);
     QTRY_VERIFY_WITH_TIMEOUT(planStatus->text().startsWith("Saved"), 30000);
     const auto draft = planAction(connection, "Read", {{"id", "ac08-core-plan"}});
@@ -222,12 +232,31 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QTRY_VERIFY_WITH_TIMEOUT(planStatus->text().startsWith("Saved"), 30000);
     QVERIFY(edit->isVisible());
 
-    QCOMPARE(roadmapTree->topLevelItemCount(), 1);
-    QCOMPARE(roadmapTree->topLevelItem(0)->child(0)->child(0)->data(0, Qt::UserRole).toString(), "ac08-core-plan");
+    QVERIFY(detail->isVisible());
+    QVERIFY(!identifier->isVisible());
+    back->click();
+    auto *planRow = editor->findChild<QPushButton *>("planRecord-ac08-core-plan");
+    auto *group = editor->findChild<QToolButton *>("planGroup-ac08-roadmap");
+    QVERIFY(planRow && group && planRow->isVisible());
+    group->click();
+    QVERIFY(!planRow->isVisible());
+    group->click();
+    QVERIFY(planRow->isVisible());
+    planRow->setFocus();
+    QTest::keyClick(planRow, Qt::Key_Space);
+    QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible(), 30000);
     const auto initial = planAction(connection, "Read", {{"id", "ac08-core-plan"}});
     QCOMPARE(initial.value("record").toObject().value("parentId").toString(), "ac08-milestone");
     QCOMPARE(initial.value("record").toObject().value("status").toString(), "approved");
     edit->click();
+    title->setText("Uncommitted title");
+    QTimer::singleShot(0, &window, [] {
+        if (auto *message = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            message->button(QMessageBox::Cancel)->click();
+    });
+    editor->findChild<QPushButton *>("planCancel")->click();
+    QVERIFY(title->isVisible());
+    QCOMPARE(title->text(), "Uncommitted title");
     title->setText("Review recorded supporting evidence");
     order->setText("10");
     auto concurrent = initial.value("record").toObject();
@@ -277,7 +306,10 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     const auto ledgerPath = directory.filePath("management/development-plans.json");
     const auto beforePreview = bytes(ledgerPath);
     QVERIFY(!beforePreview.isEmpty());
-    tabs->setCurrentIndex(tabs->count() - 1);
+    back->click();
+    editor->findChild<QPushButton *>("planGit")->click();
+    auto *git = editor->findChild<QDialog *>("planGitDialog");
+    QVERIFY(git && git->isVisible());
     auto *preview = editor->findChild<QPushButton *>("planningPreviewCommit");
     auto *pending = editor->findChild<QListWidget *>("planningPendingRecords");
     auto *previewText = editor->findChild<QPlainTextEdit *>("planningPublicationPreview");
@@ -289,14 +321,20 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
         pending->item(row)->setCheckState(pending->item(row)->text() == "ac08-roadmap" ? Qt::Checked : Qt::Unchecked);
     preview->click();
     QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 30000);
-    const auto reviewed = QJsonDocument::fromJson(previewText->toPlainText().toUtf8()).object();
+    const auto reviewed = planAction(connection, "PreviewPublication", {{"operation", "commit"}, {"recordIds", QJsonArray{"ac08-roadmap"}}});
     QCOMPARE(reviewed.value("destination").toString(), "refs/heads/master");
     QCOMPARE(reviewed.value("recordIds").toArray(), QJsonArray{"ac08-roadmap"});
-    QCOMPARE(reviewed.value("fingerprint").toString().size(), 64);
+    const auto fingerprint = reviewed.value("fingerprint").toString();
+    QCOMPARE(fingerprint.size(), 64);
+    QVERIFY(previewText->toPlainText().contains(fingerprint));
+    QVERIFY(previewText->toPlainText().contains("refs/heads/master"));
+    QVERIFY(previewText->toPlainText().contains("ac08-roadmap"));
+    QVERIFY(!previewText->toPlainText().contains("ac08-milestone"));
     QCOMPARE(gitHead(connection), connection.revision.toLatin1());
     QCOMPARE(bytes(ledgerPath), beforePreview);
     QVERIFY(saveJson(output.filePath("planning-preview.json"), reviewed));
-    QVERIFY(screenshot(window, output, "02-git-preview.png"));
+    QVERIFY(screenshot(*git, output, "02-git-preview.png"));
+    editor->findChild<QPushButton *>("planGitClose")->click();
 
     auto secondBinding = binding;
     secondBinding.insert("repository", "ac08-neighbor");
@@ -471,23 +509,18 @@ void DashboardSupportTest::nativePlanningLifecycle()
     window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto *tree = window.findChild<QTreeWidget *>("roadmapTree");
-    auto *filter = window.findChild<QComboBox *>("planLifecycleView");
+    auto *list = window.findChild<QScrollArea *>("planGroupedList");
+    auto *filter = window.findChild<QTabBar *>("planListTabs");
     auto *status = window.findChild<QLabel *>("planStatus");
-    QVERIFY(tree && filter && status);
-    const auto find = [tree](const QString &id) -> QTreeWidgetItem * {
-        QTreeWidgetItemIterator items(tree);
-        for (; *items; ++items)
-            if ((*items)->data(0, Qt::UserRole).toString() == id) return *items;
-        return nullptr;
-    };
+    QVERIFY(list && filter && status);
+    const auto find = [list](const QString &id) { return list->findChild<QPushButton *>("planRecord-" + id); };
     QTRY_VERIFY_WITH_TIMEOUT(find("life-plan"), 30000);
     const auto invokeAction = [&](const QString &id, const char *action, QMessageBox::StandardButton answer,
                                   const QString &detail = {}) {
         auto *item = find(id);
         if (!item) return false;
-        tree->scrollToItem(item);
-        const auto point = tree->visualItemRect(item).center();
+        list->ensureWidgetVisible(item);
+        const auto point = item->rect().center();
         bool acted = false, observed = false;
         QTimer interact;
         connect(&interact, &QTimer::timeout, &window, [&] {
@@ -507,8 +540,8 @@ void DashboardSupportTest::nativePlanningLifecycle()
             else dialog->reject();
         });
         interact.start(25);
-        QContextMenuEvent event(QContextMenuEvent::Mouse, point, tree->viewport()->mapToGlobal(point));
-        QApplication::sendEvent(tree->viewport(), &event);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, item->mapToGlobal(point));
+        QApplication::sendEvent(item, &event);
         QElapsedTimer wait;
         wait.start();
         while (!observed && wait.elapsed() < 15000) QTest::qWait(25);
@@ -522,10 +555,10 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan"), 15000);
     QVERIFY(invokeAction("life-milestone", "roadmapArchive", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-milestone"), 15000);
-    filter->setCurrentIndex(1);
+    filter->setCurrentIndex(3);
     QTRY_VERIFY(find("life-plan") && find("life-milestone"));
-    QVERIFY(find("life-plan")->text(0).contains("Deleted"));
-    QVERIFY(find("life-milestone")->text(0).contains("Archived"));
+    QCOMPARE(find("life-plan")->parentWidget()->findChild<QLabel *>("planListStatus")->text(), "Deleted");
+    QCOMPARE(find("life-milestone")->parentWidget()->findChild<QLabel *>("planListStatus")->text(), "Archived");
     QVERIFY(screenshot(window, output, "roadmap-lifecycle-recovery.png"));
     QVERIFY(invokeAction("life-plan", "roadmapRestore", QMessageBox::Ok, "life-milestone"));
     QVERIFY(invokeAction("life-milestone", "roadmapRestore", QMessageBox::Yes));
@@ -540,8 +573,91 @@ void DashboardSupportTest::nativePlanningLifecycle()
     auto *language = window.findChild<QComboBox *>("settingsLanguage");
     QVERIFY(language && language->count() == 2);
     language->setCurrentIndex(1);
-    QTRY_COMPARE(filter->itemText(1), QString::fromUtf8("Đã lưu trữ và đã xóa"));
+    QTRY_COMPARE(filter->tabText(3), QString::fromUtf8("Đã lưu trữ và đã xóa"));
 }
+
+void DashboardSupportTest::nativePlanningLayouts()
+{
+    const auto repository = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
+    if (repository.isEmpty()) QSKIP("No native planning catalog selected.");
+    QCOMPARE(QGuiApplication::platformName(), QString("windows"));
+    const QDir output(qEnvironmentVariable("CIRNET_DASHBOARD_SUPPORT_OUTPUT"));
+    const DashboardConnection connection{repository, qEnvironmentVariable("CIRNET_DASHBOARD_REVISION"),
+        qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), qEnvironmentVariable("CIRNET_DASHBOARD_SHELL")};
+    QVERIFY(output.exists());
+
+    for (const bool vietnamese : {false, true}) {
+        for (const bool light : {true, false}) {
+            const auto tag = (vietnamese ? QString("vi") : QString("en")) + (light ? "-light" : "-dark");
+            QSettings preferences(output.filePath("layout-" + tag + ".ini"), QSettings::IniFormat);
+            preferences.setValue("autoRefresh", false);
+            preferences.setValue("vietnamese", vietnamese);
+            preferences.setValue("light", light);
+            preferences.setValue("appearance/mode", light ? "light" : "dark");
+            Dashboard window(connection, preferences);
+            window.resize(1280, 720);
+            window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *list = window.findChild<QScrollArea *>("planGroupedList");
+            auto *search = window.findChild<QLineEdit *>("planSearch");
+            auto *status = window.findChild<QComboBox *>("planStatusFilter");
+            auto *kind = window.findChild<QTabBar *>("planListTabs");
+            auto *detail = window.findChild<QWidget *>("planDetailView");
+            auto *form = window.findChild<QWidget *>("planEditorView");
+            QVERIFY(list && search && status && kind && detail && form);
+            const auto row = [list](const QString &id) { return list->findChild<QPushButton *>("planRecord-" + id); };
+            QTRY_VERIFY_WITH_TIMEOUT(row("nv-005") && row("nv-005")->isVisible(), 30000);
+            QVERIFY(!form->isVisible());
+            QVERIFY(!detail->isVisible());
+            QVERIFY(screenshot(window, output, "list-" + tag + "-compact.png"));
+            QVERIFY(search->geometry().isValid());
+            const auto tabImage = kind->grab().toImage();
+            const auto background = tabImage.pixelColor(tabImage.width() - 8, tabImage.height() / 2);
+            QCOMPARE(background.lightness() > 128, light);
+            QCOMPARE(list->horizontalScrollBar()->maximum(), 0);
+            status->setCurrentIndex(status->findData("approved"));
+            QTRY_VERIFY(row("nv-005") && !row("nv-003"));
+            status->setCurrentIndex(0);
+            search->setText("NV-005");
+            QTRY_VERIFY(row("nv-005") && row("cirnet-development") && !row("nv-004"));
+            search->setText("no-such-plan");
+            QTRY_VERIFY(list->findChild<QLabel *>("planListEmpty"));
+            search->clear();
+            QTRY_VERIFY(row("nv-005") && row("nv-004"));
+            auto *sort = window.findChild<QComboBox *>("planSort");
+            sort->setCurrentIndex(sort->findData("title"));
+            QVERIFY(row("development-management-cutover")->mapTo(list->widget(), QPoint(0, 0)).y()
+                    < row("nv-004")->mapTo(list->widget(), QPoint(0, 0)).y());
+            sort->setCurrentIndex(0);
+            kind->setCurrentIndex(1);
+            QVERIFY(row("cirnet-development") && !row("nv-005"));
+            kind->setCurrentIndex(0);
+            window.resize(1680, 850);
+            QTRY_VERIFY(list->width() > 900);
+            QVERIFY(screenshot(window, output, "list-" + tag + "-wide.png"));
+            list->ensureWidgetVisible(row("development-management-cutover"));
+            QTest::mouseClick(row("development-management-cutover"), Qt::LeftButton);
+            QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible(), 30000);
+            QVERIFY(!form->isVisible());
+            QVERIFY(screenshot(window, output, "detail-" + tag + ".png"));
+            auto *tabs = detail->findChild<QTabWidget *>("planDetailTabs");
+            tabs->setCurrentIndex(3);
+            QVERIFY(hasVisibleText(window, "Verified the active Development Management authority"));
+            tabs->setCurrentIndex(2);
+            QVERIFY(hasVisibleText(window, "Resolve NV-003"));
+            detail->findChild<QPushButton *>("planBack")->click();
+            window.findChild<QPushButton *>("planNew")->click();
+            QVERIFY(form->isVisible());
+            QVERIFY(!window.findChild<QToolButton *>("planAdvancedDisclosure")->isChecked());
+            QVERIFY(screenshot(window, output, "editor-" + tag + ".png"));
+            window.findChild<QPushButton *>("planCancel")->click();
+            QVERIFY(list->isVisible());
+            QVERIFY(window.close());
+        }
+    }
+}
+
 
 void DashboardSupportTest::nativeProductReportInspection()
 {
