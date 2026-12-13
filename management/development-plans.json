@@ -661,6 +661,142 @@
             ],
             "checkpointKey": "roadmap-plans-list-first"
           }
+        },
+        {
+          "revisionNumber": 3,
+          "savedAt": "2026-12-13T06:38:23.1158618Z",
+          "record": {
+            "id": "roadmap-plans-list-first",
+            "kind": "plan",
+            "title": "Roadmap & Plans — List-First redesign",
+            "parentId": null,
+            "scope": "repository",
+            "repository": "cirnetlab/cirnet-testing",
+            "revision": "ea08910034d4663503f34d08a9b5c247726df962",
+            "paths": [
+              "desktop/dashboard_workflow.cpp",
+              "desktop/dashboard.cpp",
+              "desktop/tests/dashboard_test.cpp",
+              "desktop/tests/dashboard_support_test.cpp",
+              "desktop/dashboard_workflow.h",
+              "desktop/dashboard.h"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 7,
+            "description": "Owner explicitly approved the supplied list, read-only detail and editor references and authorized recording and scoped Git publication on 2026-12-13. Reference images describe presentation, and the application uses real ledger records. Qt presentation and affected regression tests only. Preserve backend, ledger schema, history, approval, conflict, authorization, lifecycle and unrelated workflows. Owner explicitly approved and authorized saving revision 3 on 2026-12-13 for the standalone historical task and progress views and project time-zone handling. Reviewed corrective baseline 195a2bb32d52bceb45797b32ba172e2dee30fdf0. Preserve all existing approval and publication boundaries.",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "r-list",
+                "text": "Provide a responsive full-width grouped list with Roadmap > Milestone > Plan, collapsible groups, counts, search, type/status filters, sorting, status and progress, and one-click record navigation."
+              },
+              {
+                "id": "r-reading",
+                "text": "Open a dedicated read-only detail mode and present overview, requirements, criteria, history, progress and evidence as accessible structured content."
+              },
+              {
+                "id": "r-editing",
+                "text": "Provide creation and editing forms per kind with parent selection and collapsible advanced fields. Preserve approvals, stale-basis conflict resolution and unsaved-edit protection."
+              },
+              {
+                "id": "r-operations",
+                "text": "Keep lifecycle actions contextual and move Git synchronization into a dedicated review dialog. Preserve CLI and ledger contracts, owner confirmation and publication safeguards."
+              },
+              {
+                "id": "r-presentation",
+                "text": "Match the agreed three visual references and the existing CIRNET Dashboard appearance in English and Vietnamese, light and dark, at compact and wide Windows sizes."
+              },
+              {
+                "id": "r-verification",
+                "text": "Build the Dashboard and run affected regression checks and actual Windows interactions. Record criterion-level evidence through Development Management."
+              },
+              {
+                "id": "r-legacy-view",
+                "text": "Refine the standalone historical Tasks presentation for readability and List-First consistency while preserving read-only archive inspection and provenance."
+              },
+              {
+                "id": "r-progress-view",
+                "text": "Refine the standalone Progress & Changelog page with selection contrast, structured multiline rows, no unnecessary horizontal scrolling, and grouped changes, decisions, blockers and evidence."
+              },
+              {
+                "id": "r-project-dates",
+                "text": "Use one configurable Dashboard planning time zone, default Asia/Ho_Chi_Minh, for localized timestamp display and Progress & Changelog calendar-date filtering. Preserve stored UTC timestamp bytes and historical date-only fields."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-list",
+                "text": "The initial workspace is a full-width grouped list. Counts, hierarchy, collapse, search, status/type filters, sort, empty states and keyboard/pointer navigation work with real records.",
+                "requirementIds": [
+                  "r-list"
+                ]
+              },
+              {
+                "id": "ac-detail",
+                "text": "One click opens read-only detail. Related records remain navigable. History, criteria, progress and evidence render as structured content.",
+                "requirementIds": [
+                  "r-reading"
+                ]
+              },
+              {
+                "id": "ac-edit",
+                "text": "Create and edit use appropriate kind and parent selectors with collapsed advanced fields. Saving, approval, stale-basis review and unsaved-edit cancellation work.",
+                "requirementIds": [
+                  "r-editing"
+                ]
+              },
+              {
+                "id": "ac-operations",
+                "text": "Git review is in a dialog, lifecycle actions are contextual, and commit/push previews, authorization, archived/deleted records, dependency blockers and restore remain intact.",
+                "requirementIds": [
+                  "r-operations"
+                ]
+              },
+              {
+                "id": "ac-visual",
+                "text": "The native Windows Dashboard renders and remains usable in EN and VI, light and dark, at compact and wide sizes, with representative screenshots.",
+                "requirementIds": [
+                  "r-presentation"
+                ]
+              },
+              {
+                "id": "ac-verification",
+                "text": "Dashboard build and affected regression checks pass and their exact results are recorded. The existing CLI, schema, ledger history and unrelated workflow behavior are preserved.",
+                "requirementIds": [
+                  "r-verification"
+                ]
+              },
+              {
+                "id": "ac-legacy-view",
+                "text": "Historical task selection stays read-only, strings remain readable and the exact historical ID, detail and provenance remain accessible by keyboard and pointer on Windows.",
+                "requirementIds": [
+                  "r-legacy-view"
+                ]
+              },
+              {
+                "id": "ac-progress-view",
+                "text": "Windows checks confirm readable active and selected rows, no unnecessary horizontal scrolling, structured detail sections and unchanged progress/ledger behavior in both themes and languages.",
+                "requirementIds": [
+                  "r-progress-view"
+                ]
+              },
+              {
+                "id": "ac-project-dates",
+                "text": "On Windows, UTC observations display and filter consistently across a date boundary using the configured planning time zone. Asia/Ho_Chi_Minh is the default, configured choice persists, and stored timestamps and date-only historical fields are unchanged.",
+                "requirementIds": [
+                  "r-project-dates"
+                ]
+              }
+            ],
+            "specification": "",
+            "specificationPath": "",
+            "references": [
+              "en/rules/engineering-workspace-ui.md",
+              "en/docs/development-management.md"
+            ],
+            "checkpointKey": "roadmap-plans-list-first"
+          }
         }
       ]
     }

@@ -90,6 +90,47 @@ struct Page {
     const char *vietnamese;
 };
 
+class HistoricalTaskRows final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(option.fontMetrics.lineSpacing() * 2 + 12);
+        return size;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto item = option;
+        initStyleOption(&item, index);
+        const auto title = item.text;
+        item.text.clear();
+        const auto *style = item.widget ? item.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+        const auto ink = item.palette.color(item.state.testFlag(QStyle::State_Selected)
+            ? QPalette::HighlightedText : QPalette::Text);
+        painter->save();
+        painter->setClipRect(item.rect);
+        painter->setPen(ink);
+        auto font = item.font;
+        font.setWeight(QFont::DemiBold);
+        painter->setFont(font);
+        const QFontMetrics heading(font);
+        auto area = item.rect.adjusted(9, 5, -8, 0);
+        area.setHeight(heading.lineSpacing());
+        painter->drawText(area, Qt::AlignLeft | Qt::AlignVCenter,
+                          heading.elidedText(title, Qt::ElideRight, area.width()));
+        const auto id = index.siblingAtColumn(2).data().toString();
+        area.translate(0, area.height() + 1);
+        painter->setFont(item.font);
+        painter->drawText(area, Qt::AlignLeft | Qt::AlignVCenter,
+                          item.fontMetrics.elidedText(id, Qt::ElideRight, area.width()));
+        painter->restore();
+    }
+};
+
 class NavigationGroups final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -169,6 +210,18 @@ QJsonValue payload(const QJsonObject &section)
     const auto data = section.value("data");
     const auto object = data.toObject();
     return object.contains("schemaVersion") && object.contains("result") ? object.value("result") : data;
+}
+
+QString historicalReadiness(const QString &state, bool vietnamese)
+{
+    if (state == "completion-unverified") return vietnamese ? QStringLiteral("Chưa kiểm chứng") : QStringLiteral("Unverified");
+    if (state == "accepted") return vietnamese ? QStringLiteral("Đã nghiệm thu") : QStringLiteral("Accepted");
+    if (state == "cancelled") return vietnamese ? QStringLiteral("Đã hủy") : QStringLiteral("Cancelled");
+    if (state == "continuity") return vietnamese ? QStringLiteral("Cần tiếp tục") : QStringLiteral("Needs resume");
+    if (state == "in-review") return vietnamese ? QStringLiteral("Đang rà soát") : QStringLiteral("In review");
+    if (state == "ready") return vietnamese ? QStringLiteral("Sẵn sàng") : QStringLiteral("Ready");
+    if (state == "blocked") return vietnamese ? QStringLiteral("Bị chặn") : QStringLiteral("Blocked");
+    return state;
 }
 
 QString shortened(const QString &revision)
@@ -618,6 +671,8 @@ QWidget *Dashboard::makeRecordWorkspace()
     stateFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     stateFilter_->setMinimumContentsLength(13);
     recordCount_ = plainLabel("meta");
+    recordCount_->setWordWrap(false);
+    recordCount_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     inspectorToggle_ = new QPushButton;
     inspectorToggle_->setObjectName("toggleInspector");
     toolbar->addWidget(filter_, 1);
@@ -650,7 +705,13 @@ QWidget *Dashboard::makeRecordWorkspace()
     table_->setWordWrap(false);
     table_->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     table_->verticalHeader()->hide();
-    table_->verticalHeader()->setDefaultSectionSize(40);
+    table_->verticalHeader()->setDefaultSectionSize(table_->fontMetrics().lineSpacing() * 2 + 12);
+    table_->setItemDelegateForColumn(0, new HistoricalTaskRows(table_));
+    table_->setAlternatingRowColors(true);
+    if (preferences_.value("taskTableHeader").toByteArray().isEmpty()) {
+        table_->hideColumn(2);
+        table_->hideColumn(3);
+    }
     installColumnMenu(table_, "taskTableHeader");
     connect(recordColumns_, &QPushButton::clicked, this, [this] {
         showColumnMenu(table_, "taskTableHeader", recordColumns_->mapToGlobal(QPoint(0, recordColumns_->height())));
@@ -1260,11 +1321,12 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             auto *container = new QWidget;
             auto *layout = new QVBoxLayout(container);
             layout->setContentsMargins(0, 0, 0, 0);
-            auto *archive = new QPushButton(label("Browse historical task records", "Xem hồ sơ nhiệm vụ lịch sử"));
+            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container);
+            auto *archive = new QPushButton(label("Historical tasks", "Nhiệm vụ lịch sử"));
             archive->setObjectName("legacyTaskRecords");
             connect(archive, &QPushButton::clicked, this, [this] { navigate("Tasks"); });
-            layout->addWidget(archive, 0, Qt::AlignRight);
-            layout->addWidget(makePlanningWorkspace(connection_, vietnamese_, preferences_, container), 1);
+            planning->findChild<QHBoxLayout *>("planToolbar")->insertWidget(0, archive);
+            layout->addWidget(planning, 1);
             page = container;
         } else if (key == "Quality" || key == "Benchmark") {
             auto *verification = makeVerificationWorkspace(connection_, vietnamese_, key == "Benchmark", preferences_, surface_);
@@ -1298,7 +1360,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             page = tabs;
         } else if (key == "Progress") {
             auto *area = scrollingPage();
-            area->setWidget(makeProgressView(connection_, vietnamese_));
+            area->setWidget(makeProgressView(connection_, vietnamese_, preferences_));
             page = area;
         }
     }
@@ -1480,7 +1542,7 @@ void Dashboard::readRecords()
         stateFilter_->addItem(label("All task states", "Mọi trạng thái"), QString{});
         statuses.sort();
         for (const auto &status : statuses)
-            stateFilter_->addItem(status, status);
+            stateFilter_->addItem(historicalReadiness(status, vietnamese_), status);
         stateFilter_->setCurrentIndex(qMax(0, stateFilter_->findData(state)));
     }
     if (pendingRecordRoute_ == key && !pendingRecordId_.isEmpty()) {
@@ -1519,13 +1581,14 @@ void Dashboard::fillRecords()
     int active = -1;
     for (int index = 0; index < records_.size(); ++index) {
         const auto &record = records_.at(index);
+        const auto readiness = tasks ? historicalReadiness(record.state, vietnamese_) : QString{};
         if ((!state.isEmpty() && record.state != state)
-            || (!text.isEmpty() && !(record.id + " " + record.title + " " + record.state).contains(text, Qt::CaseInsensitive)))
+            || (!text.isEmpty() && !(record.id + " " + record.title + " " + record.state + " " + readiness).contains(text, Qt::CaseInsensitive)))
             continue;
         const int row = visibleRecords_.size();
         visibleRecords_.append(index);
         if (tasks) {
-            rows.append({record.title, record.state, record.id, record.revision});
+            rows.append({record.title, readiness, record.id, record.revision});
         } else {
             auto *entry = new QListWidgetItem(navigationIcon(8, light_ ? QColor("#2867b8") : QColor("#88c6ff")),
                                                record.title, documents_);
@@ -1541,6 +1604,7 @@ void Dashboard::fillRecords()
             "ID", label("Revision", "Revision")});
         const auto index = recordProxy_->mapFromSource(recordModel_->index(active, 0));
         table_->setCurrentIndex(index);
+        if (index.isValid()) table_->scrollTo(index, QAbstractItemView::EnsureVisible);
     } else {
         documents_->setCurrentRow(active);
     }
@@ -1841,7 +1905,8 @@ void Dashboard::updateChrome()
     source_->setVisible(showCore && (!independent || showWorking));
     status_->setVisible(showCore && key != "Progress" && (!independent || showWorking));
     inspectorToggle_->setText(inspectorHidden_ ? label("Show details", "Hiện chi tiết") : label("Hide details", "Ẩn chi tiết"));
-    taskOperations_->setText(label("Verification and evidence", "Kiểm chứng và bằng chứng"));
+    taskOperations_->setText(label("Verification", "Kiểm chứng"));
+    taskOperations_->setAccessibleName(label("Verification and evidence", "Kiểm chứng và bằng chứng"));
     const auto query = visibleQuery();
     const bool loading = refreshingVisibleQuery();
     refresh_->setText(loading ? label("Cancel refresh", "Hủy làm mới") : label("Refresh", "Làm mới"));
@@ -2002,7 +2067,9 @@ void Dashboard::applyAppearance()
         return QString::number(fontSize_ * scale, 'f', 2) + "pt";
     };
     theme["interfaceSize"] = relativeText(1.0);
-    const auto rowLine = QFontMetrics(font).height();
+    const QFontMetrics interfaceMetrics(font);
+    table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
+    const auto rowLine = interfaceMetrics.height();
     theme["planEntryHeight"] = QString::number(rowLine * 2 + 10) + "px";
     theme["searchTitleSize"] = relativeText(1.2);
     theme["panelTitleSize"] = relativeText(1.275);
@@ -2038,6 +2105,16 @@ void Dashboard::applyAppearance()
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
         QFrame#planListHeading { background: @soft@; border: 0; border-radius: 5px; }
+        QFrame#progressDetails { background: @panel@; border: 1px solid @line@; border-radius: 8px; }
+        QLabel#progressSection { color: @ink@; font-weight: 650; padding-top: 7px; }
+        QListWidget#progressUpdates {
+            background: @panel@; alternate-background-color: @soft@; color: @ink@;
+            border: 1px solid @line@; border-radius: 6px;
+            selection-background-color: @selection@; selection-color: @ink@;
+        }
+        QListWidget#progressUpdates::item { padding: 0; border-radius: 4px; }
+        QListWidget#progressUpdates::item:selected { background: @selection@; color: @ink@; }
+        QListWidget#progressUpdates::item:focus { border: 1px solid @focus@; }
         QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
         #planningWorkspace QPushButton[planRow="true"], #planningWorkspace QPushButton[planMore="true"] {
             background: transparent; padding: 0; border: 1px solid transparent;

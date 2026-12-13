@@ -1493,6 +1493,10 @@ void DashboardTest::shellAndMonitoring()
         QCOMPARE(table->currentIndex().siblingAtColumn(2).data().toString(), QString("NV-002"));
         QTRY_VERIFY(window.findChild<QTextBrowser *>("detail")->toPlainText().contains("Requirements from test snapshot"));
         auto *columns = window.findChild<QPushButton *>("taskTableColumns");
+        QVERIFY(table->isColumnHidden(3));
+        openAction("Revision");
+        columns->click();
+        QVERIFY(!table->isColumnHidden(3));
         openAction("Revision");
         columns->click();
         QVERIFY(table->isColumnHidden(3));

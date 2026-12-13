@@ -7,6 +7,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QTimeZone>
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -370,8 +371,17 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     auto archiveEvent = activity.first().toObject();
     archiveEvent.insert("recordedAt", "2000-01-01T00:00:00.0000000Z");
     activity.replace(0, archiveEvent);
+    const auto utcToday = QDateTime::currentDateTimeUtc().date();
+    const QTimeZone projectZone("Asia/Ho_Chi_Minh");
+    const auto projectToday = QDateTime::currentDateTimeUtc().toTimeZone(projectZone).date();
+    const auto localObservation = QDateTime(projectToday, utcToday == projectToday ? QTime(0, 15) : QTime(7, 15), projectZone);
+    const auto utcObservation = localObservation.toUTC();
+    auto currentEvent = activity.last().toObject();
+    currentEvent.insert("recordedAt", utcObservation.toString("yyyy-MM-dd'T'HH:mm:ss.0000000'Z'"));
+    activity.replace(1, currentEvent);
     fixtureLedger.insert("progress", activity);
     QVERIFY(saveJson(ledgerPath, fixtureLedger));
+    const auto originalLedger = bytes(ledgerPath);
 
     navigation->setCurrentRow(4);
     auto *progress = window.findChild<QWidget *>("progressView");
@@ -390,7 +400,26 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     auto *date = progress->findChild<QComboBox *>("progressPeriod");
     auto *status = progress->findChild<QComboBox *>("progressStatusFilter");
     auto *search = progress->findChild<QLineEdit *>("progressSearch");
-    QVERIFY(repository && plan && date && status && search);
+    auto *zone = progress->findChild<QComboBox *>("progressTimeZone");
+    QVERIFY(repository && plan && date && status && search && zone);
+    QCOMPARE(zone->currentData().toByteArray(), QByteArray("Asia/Ho_Chi_Minh"));
+    date->setCurrentIndex(date->findData(1));
+    QCOMPARE(updates->count(), 1);
+    QVERIFY(updates->item(0)->text().contains(localObservation.toString("yyyy-MM-dd HH:mm")));
+    zone->setCurrentIndex(zone->findData(QByteArray("UTC")));
+    QCOMPARE(updates->count(), 0);
+    QCOMPARE(preferences.value("planning/timeZone").toByteArray(), QByteArray("UTC"));
+    date->setCurrentIndex(0);
+    QCOMPARE(updates->count(), 2);
+    QVERIFY(updates->item(0)->text().contains(utcObservation.toString("yyyy-MM-dd HH:mm")));
+    zone->setCurrentIndex(zone->findData(QByteArray("Asia/Ho_Chi_Minh")));
+    QCOMPARE(bytes(ledgerPath), originalLedger);
+    QCOMPARE(updates->horizontalScrollBar()->maximum(), 0);
+    updates->setFocus();
+    QTest::keyClick(updates, Qt::Key_Down);
+    QCOMPARE(updates->currentRow(), 1);
+    QTest::keyClick(updates, Qt::Key_Up);
+    QCOMPARE(updates->currentRow(), 0);
     QVERIFY(repository->findData("ac08-neighbor") > 0);
     repository->setCurrentIndex(repository->findData("ac08-neighbor"));
     QCOMPARE(updates->count(), 1);
@@ -410,6 +439,8 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     search->setText("pinned source artifact");
     QCOMPARE(updates->count(), 1);
     QTRY_VERIFY(hasVisibleText(*progress, "Reviewed the reported scope"));
+    for (const auto *section : {"Changes", "Decisions", "Evidence"})
+        QVERIFY(hasVisibleText(*progress, section));
     QTRY_VERIFY(hasVisibleText(*progress, "Read the pinned source artifact"));
     QTRY_VERIFY(hasVisibleText(*progress, "README.md"));
     QTRY_VERIFY(hasVisibleText(*progress, digest));
@@ -513,7 +544,10 @@ void DashboardSupportTest::nativePlanningLifecycle()
     auto *list = window.findChild<QScrollArea *>("planGroupedList");
     auto *filter = window.findChild<QTabBar *>("planListTabs");
     auto *status = window.findChild<QLabel *>("planStatus");
-    QVERIFY(list && filter && status);
+    auto *lifecycle = window.findChild<QComboBox *>("planLifecycleFilter");
+    auto *approval = window.findChild<QComboBox *>("planStatusFilter");
+    QVERIFY(list && filter && status && lifecycle && approval);
+    QVERIFY(approval->isVisible() && !lifecycle->isVisible());
     const auto find = [list](const QString &id) { return list->findChild<QPushButton *>("planRecord-" + id); };
     QTRY_VERIFY_WITH_TIMEOUT(find("life-plan"), 30000);
     const auto invokeAction = [&](const QString &id, const char *action, QMessageBox::StandardButton answer,
@@ -556,8 +590,16 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan"), 15000);
     QVERIFY(invokeAction("life-milestone", "roadmapArchive", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-milestone"), 15000);
+    approval->setCurrentIndex(approval->findData("approved"));
     filter->setCurrentIndex(3);
+    QVERIFY(lifecycle->isVisible() && !approval->isVisible());
     QTRY_VERIFY(find("life-plan") && find("life-milestone"));
+    lifecycle->setCurrentIndex(lifecycle->findData("archived"));
+    QVERIFY(!find("life-plan") && find("life-milestone"));
+    lifecycle->setCurrentIndex(lifecycle->findData("deleted"));
+    QVERIFY(find("life-plan") && !find("life-milestone"));
+    lifecycle->setCurrentIndex(0);
+    approval->setCurrentIndex(0);
     QCOMPARE(find("life-plan")->parentWidget()->findChild<QLabel *>("planListStatus")->text(), "Deleted");
     QCOMPARE(find("life-milestone")->parentWidget()->findChild<QLabel *>("planListStatus")->text(), "Archived");
     QVERIFY(screenshot(window, output, "roadmap-lifecycle-recovery.png"));
@@ -614,6 +656,10 @@ void DashboardSupportTest::nativePlanningLayouts()
             QVERIFY(!detail->isVisible());
             QVERIFY(screenshot(window, output, "list-" + tag + "-compact.png"));
             QVERIFY(search->geometry().isValid());
+            auto *roadmap = row("cirnet-development");
+            QVERIFY(roadmap && roadmap->accessibleName().contains("cirnet-development"));
+            QVERIFY(roadmap->accessibleName().contains(vietnamese ? "1 mốc" : "1 milestone"));
+            QVERIFY(roadmap->parentWidget()->findChild<QLabel *>("planListStatus"));
             const auto fitsCombo = [](const QComboBox *combo) {
                 QStyleOptionComboBox option;
                 option.initFrom(combo);
@@ -677,6 +723,46 @@ void DashboardSupportTest::nativePlanningLayouts()
             QVERIFY(screenshot(window, output, "editor-" + tag + ".png"));
             window.findChild<QPushButton *>("planCancel")->click();
             QVERIFY(list->isVisible());
+
+            auto *gitOpen = window.findChild<QPushButton *>("planGit");
+            gitOpen->click();
+            auto *git = window.findChild<QDialog *>("planGitDialog");
+            auto *gitRefresh = git->findChild<QPushButton *>("planningSyncRefresh");
+            QTRY_VERIFY_WITH_TIMEOUT(git->isVisible() && gitRefresh->isEnabled(), 30000);
+            const int compact = git->height();
+            QVERIFY(compact < 350);
+            auto *details = git->findChild<QToolButton *>("planningGitDetails");
+            QVERIFY(details && !details->isChecked());
+            details->click();
+            QTRY_VERIFY(git->height() > compact);
+            details->click();
+            QTRY_COMPARE(git->height(), compact);
+            QVERIFY(screenshot(*git, output, "git-" + tag + ".png"));
+            git->reject();
+
+            window.resize(1080, 720);
+            window.findChild<QPushButton *>("legacyTaskRecords")->click();
+            auto *tasks = window.findChild<QTableView *>("records");
+            QTRY_VERIFY_WITH_TIMEOUT(tasks && tasks->isVisible() && tasks->model()->rowCount() > 0, 30000);
+            QVERIFY(tasks->editTriggers() == QAbstractItemView::NoEditTriggers);
+            QTRY_COMPARE(tasks->horizontalScrollBar()->maximum(), 0);
+            QVERIFY(screenshot(window, output, "history-" + tag + ".png"));
+            window.findChild<QListWidget *>("navigation")->setCurrentRow(4);
+            auto *updates = window.findChild<QListWidget *>("progressUpdates");
+            QTRY_VERIFY_WITH_TIMEOUT(updates && updates->isVisible() && updates->count() > 0, 30000);
+            auto *progressView = window.findChild<QWidget *>("progressView");
+            const auto sections = progressView->findChildren<QLabel *>("progressSection");
+            QVERIFY(!sections.isEmpty());
+            QVERIFY(updates->horizontalScrollBar()->maximum() == 0);
+            updates->setFocus();
+            QVERIFY(updates->count() > 1);
+            const auto unselected = updates->visualItemRect(updates->item(updates->currentRow() == 0 ? 1 : 0));
+            QVERIFY(updates->viewport()->rect().contains(unselected.center()));
+            const auto image = updates->viewport()->grab();
+            const auto devicePosition = (QPoint(unselected.right() - 5, unselected.center().y()) * image.devicePixelRatio());
+            const auto unselectedBackground = image.toImage().pixelColor(devicePosition);
+            QCOMPARE(unselectedBackground.lightness() > 128, light);
+            QVERIFY(screenshot(window, output, "progress-" + tag + ".png"));
             QVERIFY(window.close());
         }
     }
