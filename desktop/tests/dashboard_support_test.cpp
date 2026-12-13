@@ -12,6 +12,7 @@
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyleOptionComboBox>
 #include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -594,8 +595,9 @@ void DashboardSupportTest::nativePlanningLayouts()
             preferences.setValue("vietnamese", vietnamese);
             preferences.setValue("light", light);
             preferences.setValue("appearance/mode", light ? "light" : "dark");
+            preferences.setValue("fontSize", 12);
             Dashboard window(connection, preferences);
-            window.resize(1280, 720);
+            window.resize(1080, 720);
             window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
             window.show();
             QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -612,6 +614,28 @@ void DashboardSupportTest::nativePlanningLayouts()
             QVERIFY(!detail->isVisible());
             QVERIFY(screenshot(window, output, "list-" + tag + "-compact.png"));
             QVERIFY(search->geometry().isValid());
+            const auto fitsCombo = [](const QComboBox *combo) {
+                QStyleOptionComboBox option;
+                option.initFrom(combo);
+                option.rect = combo->rect();
+                option.currentText = combo->currentText();
+                const auto field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, combo);
+                return field.width() >= combo->fontMetrics().horizontalAdvance(option.currentText);
+            };
+            auto *sort = window.findChild<QComboBox *>("planSort");
+            QVERIFY(fitsCombo(status));
+            QVERIFY(fitsCombo(sort));
+            const auto verifiedRow = row("development-management-cutover");
+            QVERIFY(verifiedRow);
+            QVERIFY(verifiedRow->height() >= verifiedRow->fontMetrics().height() * 2);
+            auto *progress = verifiedRow->parentWidget()->findChild<QLabel *>("planListProgress");
+            QVERIFY(progress && !progress->wordWrap());
+            QVERIFY(progress->width() >= progress->fontMetrics().horizontalAdvance(progress->text()));
+            auto *reload = window.findChild<QPushButton *>("planReload");
+            reload->click();
+            QVERIFY(list->isEnabled());
+            QVERIFY(search->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(reload->isEnabled(), 30000);
             const auto tabImage = kind->grab().toImage();
             const auto background = tabImage.pixelColor(tabImage.width() - 8, tabImage.height() / 2);
             QCOMPARE(background.lightness() > 128, light);
@@ -625,7 +649,6 @@ void DashboardSupportTest::nativePlanningLayouts()
             QTRY_VERIFY(list->findChild<QLabel *>("planListEmpty"));
             search->clear();
             QTRY_VERIFY(row("nv-005") && row("nv-004"));
-            auto *sort = window.findChild<QComboBox *>("planSort");
             sort->setCurrentIndex(sort->findData("title"));
             QVERIFY(row("development-management-cutover")->mapTo(list->widget(), QPoint(0, 0)).y()
                     < row("nv-004")->mapTo(list->widget(), QPoint(0, 0)).y());
@@ -635,6 +658,7 @@ void DashboardSupportTest::nativePlanningLayouts()
             kind->setCurrentIndex(0);
             window.resize(1680, 850);
             QTRY_VERIFY(list->width() > 900);
+            QTRY_VERIFY(row("nv-005") && row("nv-005")->isVisible());
             QVERIFY(screenshot(window, output, "list-" + tag + "-wide.png"));
             list->ensureWidgetVisible(row("development-management-cutover"));
             QTest::mouseClick(row("development-management-cutover"), Qt::LeftButton);

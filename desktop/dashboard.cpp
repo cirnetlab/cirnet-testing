@@ -2002,6 +2002,8 @@ void Dashboard::applyAppearance()
         return QString::number(fontSize_ * scale, 'f', 2) + "pt";
     };
     theme["interfaceSize"] = relativeText(1.0);
+    const auto rowLine = QFontMetrics(font).height();
+    theme["planEntryHeight"] = QString::number(rowLine * 2 + 10) + "px";
     theme["searchTitleSize"] = relativeText(1.2);
     theme["panelTitleSize"] = relativeText(1.275);
     theme["brandSize"] = relativeText(1.65);
@@ -2035,13 +2037,20 @@ void Dashboard::applyAppearance()
         QWidget#planningScrollSurface { background: @panel@; }
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
+        QFrame#planListHeading { background: @soft@; border: 0; border-radius: 5px; }
         QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
-        QPushButton[planRow="true"], QPushButton[planMore="true"] {
-            background: transparent; text-align: left; padding: 7px 6px; border: 1px solid transparent;
+        #planningWorkspace QPushButton[planRow="true"], #planningWorkspace QPushButton[planMore="true"] {
+            background: transparent; padding: 0; border: 1px solid transparent;
         }
-        QPushButton[planRow="true"]:hover, QPushButton[planMore="true"]:hover { background: @soft@; }
-        QPushButton[planRow="true"]:focus, QPushButton[planMore="true"]:focus { border-color: @focus@; }
-        QPushButton[planGroupTitle="true"], QLabel#planDetailLabel { font-weight: 650; }
+        #planningWorkspace QPushButton[planTwoLines="true"] { min-height: @planEntryHeight@; }
+        #planningWorkspace QPushButton#planRelatedRecord { text-align: left; padding: 4px 8px; }
+        #planningWorkspace QPushButton[planRow="true"]:hover, #planningWorkspace QPushButton[planMore="true"]:hover {
+            background: @soft@;
+        }
+        #planningWorkspace QPushButton[planRow="true"]:focus, #planningWorkspace QPushButton[planMore="true"]:focus {
+            border-color: @focus@;
+        }
+        QLabel#planDetailLabel { font-weight: 650; }
         QLabel#planListStatus, QLabel#planListProgress { color: @muted@; padding: 0 5px; }
         QLabel#planListStatus[positive="true"], QLabel#planListProgress[positive="true"] { color: @good@; font-weight: 650; }
         QToolButton[planDisclosure="true"], QToolButton[planDisclosure="true"]:checked {
