@@ -854,6 +854,55 @@
           }
         ]
       }
+    },
+    {
+      "planId": "roadmap-plans-list-first",
+      "revisionNumber": 2,
+      "recordedAt": "2026-12-13T03:28:55.2967317Z",
+      "evidenceBasis": {
+        "ac-list": "860b6f27f426f12b785b62126981cb53dff24c6716302d597817ecd171f8e2e0",
+        "ac-visual": "f19ac57ff29c03e7afa63b5389d366f85c845655203278fe5025f46133b3a0e0",
+        "ac-verification": "b7d81ecfbc55d3847ab26f7114abfbf89aa3a2c7c547a3c95ea322dea2f097f1"
+      },
+      "entry": {
+        "id": "list-first-visual-correction",
+        "summary": "Corrected compact Roadmap layout and styling following the owner screenshot.",
+        "status": "verified",
+        "checkpointKey": "roadmap-plans-list-first",
+        "repositoryRevision": "ced7ac80294400789e7648a821605e8ab9399d43",
+        "changes": [
+          "Sized the status and sort filters from their text and style metrics, with narrow-width reflow.",
+          "Restored flat, readable catalog rows during background refresh and added aligned status and progress columns.",
+          "Allocated separate title and ID lines and preserved the complete record name for keyboard and accessibility users."
+        ],
+        "decisions": [
+          "Rechecked only acceptance criteria affected by the Qt corrections. Existing CLI, approval, conflict and lifecycle evidence remains applicable."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-list",
+            "observation": "Native Windows checked dropdown field fit, row height, single-line progress, search, sorting, navigation and local filtering during refresh.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-visual",
+            "observation": "Verified English and Vietnamese in both themes at 1080×720 and 1680×850 logical pixels with 12 pt interface text.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-verification",
+            "observation": "Dashboard opened on Windows; two of two affected Qt suites passed. Dashboard SHA-256 a9858c364836ebbbddfb28237a24af4716cdf22f3784123c1a3baa4bbd32cac1.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
