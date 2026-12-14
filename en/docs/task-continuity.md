@@ -44,8 +44,10 @@ derived Superpowers execution input can support a selected workflow.
 
 ## 4. Task Checkpoint Structure
 
-Use `CIRNET_LOCAL_STORAGE_ROOT` with the supported resolver. The configured
-store is `.cirnet/tasks/<repository>/<task-id>/` beneath that root.
+Use the canonical `CIRNET_STORAGE` resolver. The configured store is
+`.cirnet/tasks/<repository-id>/<task-id>/` beneath that root. New tasks with
+declared related repositories use `cirnet-shared-repository` as their namespace.
+The checkpoint seals the related worktree, repository ID, revision and scope.
 The current and previous pointers select snapshots containing `task.md`,
 `progress.md`, `state.json` and `manifest.json`. See the
 [operator guide](distribution.md#task-continuity) for compatibility locations

@@ -74,6 +74,7 @@ private:
     void resolveRevision(const QString &revision = {});
     void runGit(bool verifyRoot);
     void stopGit();
+    void openStorage();
     void connectionEdited();
     void saveConnection(bool resolvedHead = false);
     void commitConnection(const DashboardConnection &next, Message message);

@@ -284,7 +284,7 @@ function Find-DashboardCheckpointRoot {
         return Get-ContinuityStorageRoot $worktree (Read-LocalPath $options['checkpointRoot'])
     }
     $root = Get-ContinuityStorageRoot $worktree ''
-    if ([IO.Directory]::Exists($root) -or [Environment]::GetEnvironmentVariable('CIRNET_LOCAL_STORAGE_ROOT')) {
+    if ([IO.Directory]::Exists($root) -or (Get-CirnetStorageConfiguration $worktree)) {
         return $root
     }
     $origin = @(Get-ContinuityLocalOrigin $worktree)
@@ -302,7 +302,6 @@ function Find-DashboardCheckpointRoot {
 
 function Read-Continuity {
     $root = Find-DashboardCheckpointRoot
-    $arguments = @{ Repository=$Repository; CheckpointRoot=$root }
     $entrypoint = Join-Path $scripts 'task-continuity.ps1'
     $families = @('codex','claude-code')
     $family = 'codex'
@@ -316,30 +315,46 @@ function Read-Continuity {
         } else { throw 'Invalid checkpoint family, task ID or checkpoint ID.' }
     }
     if ($task -and $task -cnotmatch '^[a-z0-9][a-z0-9-]{0,79}\z') { throw 'Invalid checkpoint task identity.' }
-    $results = @{}
-    $candidates = @(foreach ($agent in $families) {
-        $selection = & $entrypoint discover @arguments -AgentFamily $agent -ConfirmScope
-        if ($selection.Status -cnotin @('SELECTED','AMBIGUOUS','NONE','BLOCKED')) { throw 'Unsupported Continuity discovery status.' }
-        $results[$agent] = $selection
-        foreach ($item in $selection.Candidates) {
-            @{ TaskId=$item.TaskId; CheckpointId=$item.CheckpointId; AgentFamily=$agent }
+    $roots = @($root)
+    if (!$options['checkpointRoot']) {
+        $shared = Get-ContinuityLocalStorage $worktree shared
+        if ($shared -and $shared -cne $root) { $roots += $shared }
+    }
+    $selections = @(
+        foreach ($storage in $roots) {
+            foreach ($agent in $families) {
+                $selection = & $entrypoint discover -Repository $Repository -CheckpointRoot $storage -AgentFamily $agent -ConfirmScope
+                if ($selection.Status -cnotin @('SELECTED','AMBIGUOUS','NONE','BLOCKED')) { throw 'Unsupported Continuity discovery status.' }
+                @{ Result=$selection; Root=$storage; Family=$agent }
+            }
+        }
+    )
+    $located = @(foreach ($selection in $selections) {
+        foreach ($entry in $selection.Result.Candidates) {
+            @{ TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$selection.Family; Root=$selection.Root }
         }
     })
-    $blockers = @(foreach ($agent in $families) {
-        if ($results[$agent].Status -ceq 'BLOCKED') {
-            foreach ($message in $results[$agent].Blockers) { "${agent}: $message" }
+    $candidates = @($located | ForEach-Object { @{TaskId=$_.TaskId; CheckpointId=$_.CheckpointId; AgentFamily=$_.AgentFamily} })
+    $blockers = @(foreach ($selection in $selections) {
+        if ($selection.Result.Status -ceq 'BLOCKED') {
+            foreach ($message in $selection.Result.Blockers) { "$($selection.Family): $message" }
         }
     })
     $status = if ($blockers.Count) { 'BLOCKED' }
         elseif ($candidates.Count -gt 1) { 'AMBIGUOUS' }
         elseif ($candidates.Count -eq 1) { 'SELECTED' } else { 'NONE' }
-    if (!$task -and $options['checkpointRoot']) { $task = $results[$family].TaskId }
+    if (!$task -and $options['checkpointRoot']) {
+        $task = ($selections | Where-Object Family -CEQ $family | Select-Object -First 1).Result.TaskId
+    }
     $verification = if ($task) {
-        $candidate = $candidates | Where-Object { $_.TaskId -ceq $task -and $_.AgentFamily -ceq $family } | Select-Object -First 1
-        if (!$candidate -or ($checkpointId -and $checkpointId -cne $candidate.CheckpointId)) {
-            throw 'The checkpoint is unavailable or no longer matches the selected task, agent family and checkpoint ID.'
-        }
-        $verified = & $entrypoint bootstrap @arguments -AgentFamily $family -TaskId $task -ConfirmScope -Compact -ExpectedCheckpointId $candidate.CheckpointId
+        $matching = @($located | Where-Object {
+            $_.TaskId -ceq $task -and $_.AgentFamily -ceq $family -and (!$checkpointId -or $_.CheckpointId -ceq $checkpointId)
+        })
+        if ($matching.Count -ne 1) { throw 'The selected checkpoint is unavailable or ambiguous. Refresh and select its exact identity.' }
+        $candidate = $matching[0]
+        $binding = @{ Repository=$Repository; CheckpointRoot=$candidate.Root; AgentFamily=$family
+            TaskId=$task; ConfirmScope=$true; Compact=$true; ExpectedCheckpointId=$candidate.CheckpointId }
+        $verified = & $entrypoint bootstrap @binding
         if ($verified.TaskId -cne $task -or $verified.AgentFamily -cne $family -or $verified.CheckpointId -cne $candidate.CheckpointId) {
             throw 'The checkpoint changed during inspection. Refresh discovery and select it again.'
         }

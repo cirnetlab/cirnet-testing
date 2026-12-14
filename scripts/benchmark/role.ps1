@@ -573,7 +573,7 @@ if (-not $bounded -and $Execute -and ($AuthHome -or $UseApiKey) -and [IO.Path]::
 
 $rules = Resolve-LocalRoot $RulesRoot
 $output = Resolve-LocalRoot $OutputRoot
-$temp = if ($null -eq $env:CIRNET_LOCAL_STORAGE_ROOT) {
+$temp = if (!(Get-CirnetStorageSelection)) {
     Resolve-LocalRoot ([IO.Path]::GetTempPath())
 } else {
     Get-ContinuityLocalStorage (Get-ContinuityRepository $repo) artifacts

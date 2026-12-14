@@ -79,6 +79,9 @@ jobs:
       - name: Test Task Continuity discovery and bootstrap
         shell: pwsh
         run: ./tests/continuity/bootstrap.tests.ps1
+      - name: Test centralized storage and lifecycle
+        shell: pwsh
+        run: ./tests/continuity/storage.tests.ps1
       - name: Test Git snapshot integrity and race detection
         shell: pwsh
         run: ./tests/continuity/snapshot.tests.ps1

@@ -5,10 +5,10 @@ description: Use when recovering an interrupted CIRNET task, resuming from a che
 
 # Recover or hand off a CIRNET task
 
-Use `scripts/task-continuity.ps1` from an approved `cirnet-rules` checkout.
-The centralized engine operates on checkpoints stored locally by the owning
-repository. Use the configured `CIRNET_LOCAL_STORAGE_ROOT` or the approved
-explicit checkpoint location.
+Use `scripts/task-continuity.ps1` from an approved `cirnet-testing` checkout.
+Use the resolved `CIRNET_STORAGE` or an approved explicit checkpoint location.
+Legacy storage configuration remains supported. Use `-Shared` to discover
+shared tasks without a Task ID.
 
 1. **Find the published checkpoint.** Confirm the owning worktree, agent
    family and read scope. Use `bootstrap -ConfirmScope -Compact` with the

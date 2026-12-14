@@ -416,8 +416,9 @@ Nếu CMake cần vị trí Qt, thêm `-QtRoot $qt` với thư mục bộ Qt c�
 đặt `CIRNET_DASHBOARD_QT_ROOT`. Bước build dùng `windeployqt` của bộ Qt
 đã chọn để triển khai thư viện và plugin nền tảng Windows.
 
-Đầu ra build, thiết lập và bằng chứng cục bộ nằm trong vùng lưu artifact CIRNET
-bên ngoài khi đặt `CIRNET_LOCAL_STORAGE_ROOT`. Mặc định launcher chọn
+Launcher dùng namespace tạo phẩm bên ngoài khi đã cấu hình
+[thư mục lưu trữ chung CIRNET](distribution.md#lưu-trữ-chung-và-vòng-đời-dữ-liệu).
+Nếu chưa cấu hình, launcher chọn
 `.cirnet-build-output/cirnet-testing` cạnh checkout, với
 `Branch/.cirnet-build-output` trong thư mục cùng cấp làm phương án dự phòng
 nếu đã tồn tại. Mỗi checkout có bản build riêng. Build một lần rồi chạy lại
@@ -561,4 +562,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: e9c57e07db35d5044e57351b350c656779a933badcbc4b528ec77f87696a7a87 -->
+<!-- source-sha256: 3509944d72613709fe7315539e2be893b79cee1e33df09b01cebd0b22f41b63d -->

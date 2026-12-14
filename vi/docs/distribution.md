@@ -100,29 +100,51 @@ Skills. Cấp riêng quyền đọc checkout. Đặt `Repository` là thư mục
 sở hữu và dùng `AgentFamily` hiện tại (`codex` hoặc `claude-code`). Với thao tác
 trên task đã xác định, dùng `TaskId` viết thường ban đầu.
 
-Đặt biến cấp tiến trình `CIRNET_LOCAL_STORAGE_ROOT` thành thư mục cục bộ
-hiện hữu ngoài checkout, worktree và thư mục quản trị Git. Với origin
-CIRNETLAB chính tắc, lệnh checkpoint mặc định dùng
-`<root>/.cirnet/tasks/<repository-id>`. Benchmark cục bộ và đầu ra phát triển do
-Contracts cấp phát dùng `<root>/.cirnet-build-output/<repository-id>`.
-Hai origin của CIRNET Testing cùng dùng namespace lưu trữ `cirnet-rules`
-hiện có cho checkpoint và artifact. Giữ niêm phong checkpoint, Task Key và
-đường dẫn tuyệt đối của artifact. Đối chiếu thay đổi worktree hoặc cấu hình
-Git theo các phép kiểm Task Continuity hiện có.
-Đặt TEMP, TMP và TMPDIR vào thư mục tạm sở hữu trong tiến trình chạy test.
+### Lưu trữ chung và vòng đời dữ liệu
 
-`-CheckpointRoot` chỉ định kho khác hoặc kho lịch sử đã được phép. Khi không
-cấu hình cả hai, mặc định cũ là `.cirnet/tasks` đã được Git bỏ qua. Worktree liên
-kết dùng namespace của repo. Dùng Task ID khác nhau giữa các worktree. Cơ chế
-định danh hiện có chặn khôi phục hoặc sửa checkpoint của worktree khác. Ghi
-claim nghiêm ngặt truyền đường dẫn checkpoint đã phân giải vào trình xác minh
-cô lập. Giữ hồ sơ claim đã review trong worktree sở hữu theo quy ước hiện có.
+Chọn thư mục cục bộ đã tồn tại bên ngoài Git trong **Cài đặt → Lưu trữ →
+Quản lý lưu trữ**, hoặc đặt `CIRNET_STORAGE` trước khi mở Dashboard, CLI hay
+Coding Agent. Thứ tự ưu tiên là `CIRNET_STORAGE`,
+`CIRNET_LOCAL_STORAGE_ROOT`, rồi hồ sơ CIRNET đã lưu theo người dùng.
+Tham số `-CheckpointRoot` và `-StorageRoot` chỉ định các kho thay thế hiện có.
+Khi chưa cấu hình, các đường dẫn cục bộ mặc định vẫn được sử dụng.
 
-Khi khôi phục dữ liệu cũ, chạy verify và resume trên worktree ban đầu với
-`-CheckpointRoot` cũ. Trước khi sao chép, kiểm tra con trỏ, băm snapshot, worktree,
-Task Key và xung đột ở đích task lẫn binding. Xác minh lại bản sao từ worktree
-ban đầu với thư mục gốc mới. Giữ bản gốc và đường dẫn tuyệt đối của artifact
-session đã ghi.
+Danh tính CIRNETLAB được xác định từ một origin GitHub chính tắc trong Git
+cục bộ. Tính năng dò tìm quét worktree trực tiếp dưới thư mục đã chọn mà
+không truy cập GitHub. Điểm lưu dùng
+`<root>/.cirnet/tasks/<repository-id>/<task-id>`. Công việc mới có khai báo
+kho liên quan dùng `<root>/.cirnet/tasks/cirnet-shared-repository/<task-id>`.
+Dùng `-Shared` để dò tìm khi chưa biết ID công việc. Khi tiếp tục, truyền
+`-RelatedRoot` khớp worktree và revision đã niêm phong. Công việc cũ vẫn dùng
+worktree đã gắn và có thể chọn thư mục checkpoint cụ thể.
+
+Đầu ra bản dựng dùng `<root>/.cirnet-build-output/<repository-id>`.
+Các lượt Kiểm thử và Đo kiểm phần mềm nằm trong `verification/v1` bên dưới.
+Điểm lưu `cirnet-rules` hiện có giữ namespace và niêm phong. Khi có cả hai
+namespace tạo phẩm, cấu hình chính tắc dùng `cirnet-testing`, còn biến môi
+trường cũ tiếp tục dùng `cirnet-rules`. Xung đột namespace checkpoint được báo
+để xử lý rõ ràng. Đặt TEMP, TMP và TMPDIR cho các test cần thư mục tạm riêng.
+
+Giao diện Lưu trữ và `scripts/continuity/storage.ps1` dùng cùng bản xem trước.
+Chọn `Inspect`, `Configure`, `Migrate`, `Archive`, `Restore` hoặc `Cleanup`.
+Di chuyển cần `-TargetRoot`. Dùng `-Area checkpoints|shared|artifacts` và
+`-Item` là ID công việc hoặc tên thư mục tạo phẩm trực tiếp. Khôi phục đọc
+bản lưu từ thư mục đã chọn và có thể chỉ định thư mục đích khác. Bản xem
+trước hiển thị các đường dẫn, dung lượng, phụ thuộc và kết quả toàn vẹn.
+Để áp dụng, dùng lại cùng tham số và thêm
+`-ConfirmChange -ExpectedPreview <fingerprint>`. Hệ thống chặn khi bản xem
+trước thay đổi, đích đã tồn tại, đường dẫn không an toàn hoặc bản dựng hay
+lượt chạy còn giữ khóa.
+
+Di chuyển và lưu trữ giữ dữ liệu gốc cùng tham chiếu tuyệt đối. Chỉ lưu trữ
+điểm lưu đã đóng. Có thể di chuyển điểm lưu tạm dừng với niêm phong nguyên
+vẹn. Tác vụ đang chạy được bảo vệ. Đích chỉ xuất hiện sau khi sao chép tạm và
+xác minh mã băm. Chọn thư mục hoạt động là thao tác xác nhận riêng. Khôi phục
+điểm lưu từ worktree ban đầu. Liên kết phiên vẫn ở namespace gốc. Dùng ID
+công việc để tiếp tục từ bản sao đã xác minh hoặc tạo liên kết đã xem xét cho
+kho mới. Chức năng dọn dẹp chỉ xóa thư mục sao chép tạm bị gián đoạn đã xem
+trước theo ID giao dịch. Điểm lưu đã công bố, bản dựng và bằng chứng lịch sử
+vẫn có thể kiểm tra và sao chép có xác minh.
 
 Trong `<CheckpointRoot>/<task-id>/`, `current.json` xác định snapshot đã công bố.
 Thư mục `snapshots/<checkpoint-id>/` của snapshot đó chứa `task.md`,
@@ -746,4 +768,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 858d99eace75f568dc80baffad388e6024e11fe362baf674b37725b72cd274d5 -->
+<!-- source-sha256: 685089824b1d8fc4f931386c2bfe8b699fad5798c2f1dcfda68b6f8d9c49fb3b -->

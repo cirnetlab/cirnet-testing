@@ -58,7 +58,7 @@ Use Vietnamese for translation review or on request.
 
 - Before edits on authorized multi-session work, initialize `scripts/task-continuity.ps1`
   from the approved checkout using the owner namespace under
-  `CIRNET_LOCAL_STORAGE_ROOT` or an approved legacy checkpoint root. Record the
+  resolved `CIRNET_STORAGE` or an approved alternate checkpoint root. Record the
   request, acceptance, scope and pinned references.
 - Save progress and decisions, wrap authorized edit/build/test milestones with
   `run` where possible, and save before handoff. Export only approved fields to

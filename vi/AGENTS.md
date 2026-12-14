@@ -61,7 +61,7 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
 
 - Trước khi sửa việc nhiều phiên đã được phép, khởi tạo bằng
   `scripts/task-continuity.ps1` từ checkout đã duyệt với namespace của chủ sở
-  hữu dưới `CIRNET_LOCAL_STORAGE_ROOT` hoặc checkpoint root kiểu cũ đã duyệt.
+  hữu dưới `CIRNET_STORAGE` đã phân giải hoặc thư mục checkpoint khác đã duyệt.
   Ghi yêu cầu, nghiệm thu, phạm vi và tham chiếu đã ghim.
 - Lưu tiến độ và quyết định, dùng `run` cho mốc sửa/build/test đã được phép khi
   có thể và lưu trước khi bàn giao. Chỉ xuất trường đã duyệt cho người nhận
@@ -89,4 +89,4 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   cục bộ tương thích, báo mâu thuẫn và giữ bảo vệ liên quan.
 
 <!-- source: en/AGENTS.md -->
-<!-- source-sha256: 714ac5c69b5702d0762cc322ed8fbdcf75babbec3ec205bbbd825509da1fa8a4 -->
+<!-- source-sha256: 86383bdaa08af20dc2ac8dd50056286eecfda16cac740e4626f512ecba04912a -->

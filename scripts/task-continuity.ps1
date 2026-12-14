@@ -5,6 +5,7 @@ param(
     [ValidateSet('save', 'status', 'storage', 'verify', 'resume', 'review', 'close', 'export', 'run', 'discover', 'bootstrap', 'bind')][string]$Action,
     [string]$Repository = (Get-Location).ProviderPath,
     [ValidateNotNullOrEmpty()][string]$CheckpointRoot,
+    [switch]$Shared,
     [string]$TaskId,
     [ValidateSet('codex', 'claude-code')][string]$AgentFamily,
     [hashtable]$RelatedRoot = @{},
@@ -98,6 +99,31 @@ if (($usesDiscovery -or $initializeBinding) -and $IsWindows -and ($Repository -m
     throw 'Discovery and bindings require local worktree and checkpoint paths.'
 }
 $checkout = Get-ContinuityRepository (Get-ContinuityInputPath $Repository)
+# Related repositories declared at creation select the shared namespace under a configured root.
+$configuredStorage = if (!$CheckpointRoot -or $Shared) { Get-CirnetStorageConfiguration $checkout }
+if ($Shared -and ($CheckpointRoot -or !$configuredStorage)) {
+    throw 'Use -Shared with configured CIRNET storage and without -CheckpointRoot.'
+}
+if (!$CheckpointRoot -and $configuredStorage) {
+    $configReferences = if ($Action -ceq 'save' -and $ReferencesFile) {
+        ConvertFrom-ContinuityJson (Read-ContinuityBytes (Get-ContinuityInputPath $ReferencesFile) 1048576)
+    }
+    $ownedRoot = Get-CirnetStorageNamespace $checkout $configuredStorage checkpoints
+    $sharedRoot = Get-CirnetStorageNamespace $checkout $configuredStorage shared
+    if ($TaskId) {
+        Assert-ContinuityId $TaskId
+        $ownedExists = Test-Path -LiteralPath (Get-ContinuityStore $checkout $ownedRoot $TaskId)
+        $sharedExists = Test-Path -LiteralPath (Get-ContinuityStore $checkout $sharedRoot $TaskId)
+        if (!$Shared -and $ownedExists -and $sharedExists) { throw 'Task ID occurs in both storage scopes. Select its exact scope.' }
+        if ($ownedExists -and !$sharedExists -and ($Shared -or ($configReferences -and $configReferences.relatedRepositories.Count))) {
+            if ($Shared) { throw 'That task ID is already in the repository namespace.' }
+            # Legacy checkpoints stay where their seals were published.
+        }
+        elseif ($sharedExists -or ($configReferences -and $configReferences.relatedRepositories.Count)) { $Shared = $true }
+    }
+    if ($Shared) { $CheckpointRoot = $sharedRoot }
+}
+
 $selection = $null
 if ($usesDiscovery -or $initializeBinding) {
     Import-Module (Join-Path $PSScriptRoot 'continuity/Discovery.psm1')
@@ -226,7 +252,7 @@ if ($Action -cin @('status', 'verify', 'resume', 'bootstrap')) {
         $usingPrevious = $true
     }
     Assert-AgentFamily $checkpoint
-    if ($Action -cin @('resume', 'bootstrap') -or (!$CheckpointRoot -and $null -ne $env:CIRNET_LOCAL_STORAGE_ROOT)) {
+    if ($Action -cin @('resume', 'bootstrap') -or $configuredStorage) {
         Assert-OriginalWorktree $checkpoint
     }
     # A failed live capture is a recovery blocker, not a failure of the sealed notes.
@@ -297,6 +323,11 @@ try {
         }
     }
     if ($Action -ceq 'storage') { return Get-ContinuityStorageUsage $store $checkpoint }
+    if ($Shared -and $Action -ceq 'save' -and !$checkpoint -and
+        (!$configReferences -or !$configReferences.relatedRepositories.Count)) {
+        throw 'A shared checkpoint requires declared related repository identities, revisions and worktrees.'
+    }
+
     if ($null -ne $checkpoint -and $checkpoint.State.lifecycle -ceq 'closed' -and $Action -cne 'export') {
         throw 'The task is already closed. Use status or verify to inspect its evidence.'
     }
@@ -326,7 +357,7 @@ try {
                 lifecycle = 'open'
                 git = $git
                 gitFingerprint = Get-ContinuityGitFingerprint $git
-                references = New-ContinuityReferences $checkout $store $ReferencesFile $RelatedRoot $git.head
+                references = New-ContinuityReferences $checkout $store $ReferencesFile $RelatedRoot $git.head -BindWorktrees:$Shared
                 requiredChecks = $RequiredCheck
                 checks = [ordered]@{}
             }
@@ -347,7 +378,7 @@ try {
             }
             if ($ReferencesFile) {
                 if (-not $ConfirmScope) { throw 'Review the reference changes before saving with -ConfirmScope.' }
-                $state.references = New-ContinuityReferences $checkout $store $ReferencesFile $RelatedRoot $git.head
+                $state.references = New-ContinuityReferences $checkout $store $ReferencesFile $RelatedRoot $git.head -BindWorktrees:$Shared
             }
             else {
                 $problems = @(Get-ContinuityReferenceProblems $checkout $store $state.references $RelatedRoot)
@@ -398,7 +429,7 @@ try {
         Enable-TraceableReviews $state
         $progress = Get-UpdatedProgress $checkpoint $state
         Resolve-InterruptedMeasurements $state
-        if ($ClaimOutputPath -and ($CheckpointRoot -or $null -ne $env:CIRNET_LOCAL_STORAGE_ROOT) -and
+        if ($ClaimOutputPath -and ($CheckpointRoot -or $configuredStorage) -and
             '-CheckpointRoot' -notin $Arguments) {
             # Claim children run with an allowlisted environment. Record the resolved argument.
             $Arguments += @('-CheckpointRoot', [IO.Path]::GetDirectoryName($store))

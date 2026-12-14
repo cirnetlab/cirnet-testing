@@ -66,6 +66,7 @@ private slots:
     void backgroundPreloadAndRefresh();
     void loadingPolicyMeasurement();
     void nativeSession();
+    void nativeStorageWorkspace();
     void nativeAppearance();
     void independentWorkflow();
     void operationalControls();
@@ -720,6 +721,62 @@ void DashboardTest::loadingPolicyMeasurement()
         QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
         QTest::qWait(400);
         QCOMPARE(requests().size(), beforeDisabledRefresh);
+    }
+}
+
+void DashboardTest::nativeStorageWorkspace()
+{
+    const auto repo = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
+    const auto shell = qEnvironmentVariable("CIRNET_DASHBOARD_SHELL");
+    const auto engine = qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE");
+    const auto revision = qEnvironmentVariable("CIRNET_DASHBOARD_REVISION");
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_STORAGE_EVIDENCE");
+    if (repo.isEmpty() || shell.isEmpty() || engine.isEmpty() || revision.isEmpty() || evidence.isEmpty())
+        QSKIP("Set the native repository, tool paths, revision and evidence path.");
+    const auto previousStorage = qgetenv("CIRNET_STORAGE");
+    const auto restore = qScopeGuard([&] {
+        if (previousStorage.isNull()) qunsetenv("CIRNET_STORAGE");
+        else qputenv("CIRNET_STORAGE", previousStorage);
+    });
+    QVERIFY(QDir(root_.path()).mkpath("storage"));
+    const auto path = root_.filePath("storage");
+    qputenv("CIRNET_STORAGE", path.toUtf8());
+    for (const auto vietnamese : {false, true}) {
+        for (const auto dark : {false, true}) {
+            const auto key = QString("%1-%2").arg(vietnamese ? "vi" : "en", dark ? "dark" : "light");
+            QSettings settings(root_.filePath(key + ".ini"), QSettings::IniFormat);
+            settings.setValue("vietnamese", vietnamese);
+            settings.setValue("autoRefresh", false);
+            settings.setValue("appearance/mode", dark ? "dark" : "light");
+            Dashboard window({repo, revision, engine, shell}, settings);
+            window.resize(1160, 790);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *nav = window.findChild<QListWidget *>("navigation");
+            QVERIFY(nav);
+            nav->setCurrentRow(11);
+            auto *manage = window.findChild<QPushButton *>("manageStorage");
+            QVERIFY(manage && manage->isVisible());
+            manage->click();
+            auto *dialog = window.findChild<QDialog *>("storageManager");
+            QVERIFY(dialog && dialog->isVisible());
+            auto *results = dialog->findChild<QTableWidget *>("storageRepositories");
+            auto *status = dialog->findChild<QLabel *>("storageResult");
+            auto *preview = dialog->findChild<QPushButton *>("storagePreview");
+            auto *root = dialog->findChild<QLineEdit *>("storageRoot");
+            auto *apply = dialog->findChild<QPushButton *>("storageApply");
+            QVERIFY(results && status && preview && root && apply);
+            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("CIRNET_STORAGE") && results->rowCount() > 0, 80000);
+            QCOMPARE(QDir::fromNativeSeparators(root->text()), path);
+            QCOMPARE(dialog->windowTitle(), vietnamese ? "Lưu trữ" : "Storage");
+            QCOMPARE(results->horizontalHeaderItem(0)->text(), vietnamese ? "Kho mã" : "Repository");
+            QVERIFY(!apply->isEnabled());
+            QVERIFY(dialog->grab().save(QDir(evidence).filePath("storage-" + key + ".png")));
+            preview->click();
+            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("environment override"), 10000);
+            QVERIFY(!apply->isEnabled());
+            dialog->close();
+        }
     }
 }
 

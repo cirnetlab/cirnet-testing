@@ -422,8 +422,9 @@ location, add `-QtRoot $qt` with the local Qt kit directory, or set
 `CIRNET_DASHBOARD_QT_ROOT`. The build deploys the Qt libraries and Windows
 platform plugin with the selected kit's `windeployqt`.
 
-Build outputs, settings and local evidence use the external CIRNET artifact
-namespace when `CIRNET_LOCAL_STORAGE_ROOT` is set. Otherwise the launcher
+The launcher uses the external artifact namespace when the
+[shared CIRNET storage root](distribution.md#shared-storage-and-lifecycle) is
+configured. Otherwise the launcher
 selects `.cirnet-build-output/cirnet-testing` beside the checkout, with the
 existing sibling `Branch/.cirnet-build-output` as a fallback. It keeps each
 checkout's build separate. Build once and run the launcher again to open the app.

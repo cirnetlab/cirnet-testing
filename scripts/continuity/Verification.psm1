@@ -17,6 +17,10 @@ function Get-ReferenceRoots($Repository, $References, [hashtable]$RelatedRoot, [
             throw "Supply the currently authorized -RelatedRoot for '$($related.id)'."
         }
         $checkout = Get-ContinuityRepository (Get-ContinuityInputPath $RelatedRoot[$related.id])
+        if ($related.Contains('worktree') -and
+            ($checkout.root -cne $related.worktree -or (Get-CirnetRepositoryId $checkout) -cne $related.id)) {
+            throw "The related checkout '$($related.id)' differs from its sealed identity or worktree."
+        }
         if ((Get-ContinuityHead $checkout) -cne $related.revision) {
             throw "The related checkout '$($related.id)' differs from its selected revision."
         }
@@ -71,7 +75,7 @@ function Get-DocumentDigest($Checkout, [string]$Relative, [string]$Store) {
     Get-ContinuityFileDigest $path
 }
 
-function New-ContinuityReferences($Repository, [string]$Store, [string]$Path, [hashtable]$RelatedRoot, [string]$PrimaryHead) {
+function New-ContinuityReferences($Repository, [string]$Store, [string]$Path, [hashtable]$RelatedRoot, [string]$PrimaryHead, [switch]$BindWorktrees) {
     $config = ConvertFrom-ContinuityJson (Read-ContinuityBytes (Get-ContinuityInputPath $Path) 1048576)
     Assert-ContinuityReferences $config
     $roots = Get-ReferenceRoots $Repository $config $RelatedRoot
@@ -88,7 +92,18 @@ function New-ContinuityReferences($Repository, [string]$Store, [string]$Path, [h
             }
         }
     )
-    [ordered]@{ documents = $documents; relatedRepositories = $config.relatedRepositories }
+    $relatedRepositories = @(
+        foreach ($related in $config.relatedRepositories) {
+            if (!$BindWorktrees) { $related; continue }
+            $checkout = $roots[$related.id]
+            if ((Get-CirnetRepositoryId $checkout) -cne $related.id -or $checkout.root -ceq $Repository.root -or
+                (Get-CirnetRepositoryId $Repository) -ceq $related.id) {
+                throw 'Shared checkpoints require distinct canonical repository identities and worktrees.'
+            }
+            [ordered]@{ id = $related.id; revision = $related.revision; access = $related.access; worktree = $checkout.root }
+        }
+    )
+    [ordered]@{ documents = $documents; relatedRepositories = $relatedRepositories }
 }
 
 function Test-ImportedContextReference($Repository, $Related, $Document) {

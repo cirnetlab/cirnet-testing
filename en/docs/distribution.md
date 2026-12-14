@@ -108,30 +108,53 @@ Set `Repository` to the owning worktree root and use the current
 `AgentFamily` (`codex` or `claude-code`). Use the original lowercase
 `TaskId` for operations on an identified task.
 
-Set the process variable `CIRNET_LOCAL_STORAGE_ROOT` to an existing local
-directory outside Git checkouts, worktrees and administration directories.
-For a canonical CIRNETLAB Git origin, checkpoint commands default to
-`<root>/.cirnet/tasks/<repository-id>`. Local benchmarks and Contracts-owned
-development outputs use `<root>/.cirnet-build-output/<repository-id>`.
-Both CIRNET Testing origins map to the existing `cirnet-rules` storage
-namespace for checkpoints and artifacts. Keep existing checkpoint seals, Task
-Keys and absolute artifact paths. Resolve worktree or Git configuration
-changes through the normal continuity checks.
-Set TEMP, TMP and TMPDIR in the test process to an owned scratch directory.
+### Shared storage and lifecycle
 
-An explicit `-CheckpointRoot` selects an authorized alternate or historical
-store. Without either setting, the legacy Git-ignored `.cirnet/tasks` default
-applies. A linked worktree uses its repository namespace. Use distinct Task IDs
-across worktrees. The existing checkpoint identity rejects foreign recovery
-and updates. Strict claim capture passes the resolved checkpoint argument to
-the isolated verifier. Keep reviewed structured claim records in the owning
-worktree under the existing evidence convention.
+Select an existing local directory outside Git using **Settings → Storage →
+Manage storage**, or set `CIRNET_STORAGE` before starting Dashboard, CLI or a
+Coding Agent. The resolver uses `CIRNET_STORAGE`, then
+`CIRNET_LOCAL_STORAGE_ROOT`, then the saved per-user CIRNET profile. Explicit
+`-CheckpointRoot` and `-StorageRoot` parameters select their existing
+alternate stores. Without configuration, the existing local defaults apply.
 
-Recover historical data on the original worktree by passing `-CheckpointRoot`
-to verify and resume. Before copying a historical task, verify the pointer,
-snapshot hashes, worktree and Task Key, and check task and binding destinations
-for collisions. Reverify the copy with the original worktree and explicit new
-root. Retain original data and preserve owned artifact session absolute paths.
+CIRNETLAB identity comes from a single canonical local GitHub origin.
+Discovery scans the chosen directory's immediate worktrees without contacting
+GitHub. Checkpoints use `<root>/.cirnet/tasks/<repository-id>/<task-id>`.
+A new task with declared related repositories uses
+`<root>/.cirnet/tasks/cirnet-shared-repository/<task-id>`.
+Use `-Shared` for discovery without a task ID. Resume supplies explicit
+`-RelatedRoot` mappings matching the sealed worktrees and revisions. Existing
+tasks in their original namespace remain available through their bound
+worktree and explicit checkpoint root.
+
+Build output uses `<root>/.cirnet-build-output/<repository-id>`, with Testing
+and software Benchmark runs in `verification/v1` beneath it. Existing
+`cirnet-rules` checkpoints retain their namespace and seals. When both
+artifact namespaces exist, the canonical root uses `cirnet-testing` and
+legacy environment configuration continues using `cirnet-rules`. Checkpoint
+namespace conflicts are reported for explicit resolution. Set TEMP, TMP and
+TMPDIR for tests that require an owned scratch directory.
+
+The Storage panel and `scripts/continuity/storage.ps1` use the same preview.
+Choose `Inspect`, `Configure`, `Migrate`, `Archive`, `Restore` or `Cleanup`.
+Migration requires `-TargetRoot`. Select `-Area checkpoints|shared|artifacts`
+and `-Item` with the task ID or a direct artifact directory name. Restore
+reads the selected root's archive and can target another root. Preview shows
+resolved paths, size, dependencies and integrity. Apply repeats the same
+arguments with `-ConfirmChange -ExpectedPreview <fingerprint>`. A changed
+preview, existing destination, unsafe path or held build/run lock blocks
+publication of the copy.
+
+Migration and archive retain the original bytes and absolute references.
+Archive requires a closed checkpoint. Migration supports a paused checkpoint
+with intact seals and protects running operations. The destination is
+published after staging and digest verification; root selection is a separate
+confirmed operation. Recover copied checkpoints from their original worktree.
+Session bindings remain in their original namespace; use the Task ID to
+resume a verified copy or create a reviewed binding for the new store.
+Cleanup only removes reviewed interrupted staging directories identified by
+their transaction IDs. Published checkpoints, builds and historical evidence
+remain available for inspection and verified copying.
 
 Under `<CheckpointRoot>/<task-id>/`, `current.json` identifies the published
 snapshot. Its `snapshots/<checkpoint-id>/` directory contains `task.md`,

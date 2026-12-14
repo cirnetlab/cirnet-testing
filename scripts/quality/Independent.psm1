@@ -205,7 +205,11 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
     $plan
 }
 
-function Get-VerificationStorage([string]$Root) {
+function Get-VerificationStorage([string]$Root, $Repository) {
+    if (!$Root -and $Repository -and (Get-CirnetStorageSelection) -and (Get-CirnetRepositoryId $Repository -Optional)) {
+        $artifacts = Get-ContinuityLocalStorage $Repository artifacts
+        if ($artifacts) { $Root = Resolve-CirnetPath $artifacts 'verification/v1' }
+    }
     if (!$Root) {
         $base = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
         if (!$base) { $base = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)) '.local/share' }
@@ -218,6 +222,28 @@ function Get-VerificationStorage([string]$Root) {
         if (Test-Path -LiteralPath (Join-Path $parent '.git')) { throw 'Verification storage must be outside Git worktrees.' }
     }
     $storage
+}
+
+function Get-VerificationReadStores($Repository) {
+    $primary = Get-VerificationStorage '' $Repository
+    $primary
+    $config = Get-CirnetStorageConfiguration $Repository
+    if (!$config) { return }
+    if ((Get-CirnetRepositoryId $Repository -Optional) -ceq 'cirnet-testing') {
+        foreach ($id in @('cirnet-testing','cirnet-rules')) {
+            $path = Resolve-CirnetPath $config.root ".cirnet-build-output/$id/verification/v1"
+            if ($path -cne $primary -and [IO.Directory]::Exists($path)) { $path }
+        }
+    }
+    $legacy = Get-VerificationStorage ''
+    if ($legacy -cne $primary) { $legacy }
+}
+
+function Select-VerificationRunStore([string[]]$Stores, [string]$RunId) {
+    foreach ($store in $Stores) {
+        if ([IO.Directory]::Exists((Resolve-CirnetPath $store $RunId))) { return $store }
+    }
+    $Stores[0]
 }
 
 function Write-VerificationJson([string]$Path, $Value, [switch]$Replace) {
@@ -331,7 +357,7 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
     }
 }
 
-function Get-VerificationActivity([string]$Storage, [string]$Repository, $Request) {
+function Get-VerificationActivity([string]$Storage, [string]$Repository, $Request, [switch]$DiscoverStorage) {
     $limit = $Request['limit'] ?? 30
     $offset = $Request['offset'] ?? 0
     if ($limit -isnot [long] -and $limit -isnot [int]) { throw 'Activity limit requires an integer.' }
@@ -379,14 +405,19 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $bytesLeft = 32MB
     $truncated = $false
     $rows = [Collections.Generic.List[object]]::new()
-    if ([IO.Directory]::Exists($Storage)) {
-        foreach ($directory in [IO.DirectoryInfo]::new($Storage).EnumerateDirectories()) {
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $stores = @(if ($DiscoverStorage) {
+        foreach ($root in $repositories) { Get-VerificationReadStores (Get-ContinuityRepository $root) }
+    } else { $Storage })
+    foreach ($store in ($stores | Select-Object -Unique)) {
+        if ($truncated -or ![IO.Directory]::Exists($store)) { continue }
+        foreach ($directory in [IO.DirectoryInfo]::new($store).EnumerateDirectories()) {
             if ($scanned -eq $scanLimit -or $bytesLeft -lt (3 * $script:reportLimit)) { $truncated = $true; break }
             $scanned++
             if ($directory.Name -cnotmatch '^[a-f0-9]{32}$' -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
             try { $row = Get-VerificationActivityRow $directory $repositories ([ref]$bytesLeft) }
             catch { $unreadable++; continue }
-            if (!$row) { continue }
+            if (!$row -or !$seen.Add($row.repository + [char]0 + $row.runId)) { continue }
             if (($Request['kind'] -and $row.kind -cne $Request['kind']) -or
                 ($Request['status'] -and $row.status -cne $Request['status'])) { continue }
             $state = if ($row.completed) { 'completed' } elseif ($row.state -ceq 'Interrupted') { 'interrupted' } else { 'active' }
@@ -900,7 +931,7 @@ function Invoke-CirnetIndependentVerification {
     $selected = Get-ContinuityRepository $Repository
     if ($ProductProfile -and $Action -cin @('Discover', 'Preview', 'Run')) {
         $profile = Read-CirnetProductProfile $selected $Revision $ProductProfile
-        $storage = Get-VerificationStorage $StorageRoot
+        $storage = Get-VerificationStorage $StorageRoot $selected
         if ($Action -ceq 'Discover') {
             $capabilities = @(Get-CirnetProductCapabilities $profile $storage { param($root) Get-VerificationEnvironment $root })
             return New-VerificationResponse 'PASS' @{ repository = $selected.root; revision = $Revision; capabilities = $capabilities }
@@ -958,27 +989,36 @@ function Invoke-CirnetIndependentVerification {
         $compiler = Get-VerificationCompiler $Engine
         $sources = Get-VerificationSnapshot $selected $Revision
         $environment = Get-VerificationEnvironment $selected.root
-        $storage = Get-VerificationStorage $StorageRoot
+        $storage = Get-VerificationStorage $StorageRoot $selected
         $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized command and source fingerprint changed. Preview the check again.' }
         return Invoke-VerificationPlan $plan $sources $environment $storage $request.runId
     }
 
-    $storage = Get-VerificationStorage $StorageRoot
+    $storage = Get-VerificationStorage $StorageRoot $selected
+    $central = !$StorageRoot -and (Get-CirnetStorageSelection)
+    $stores = @(if ($central -and $Action -cne 'Activity') { Get-VerificationReadStores $selected } else { $storage })
     switch -CaseSensitive ($Action) {
-        'Activity' { New-VerificationResponse 'PASS' (Get-VerificationActivity $storage $selected.root $request) }
-        'History' { New-VerificationResponse 'PASS' @{ runs = @(Get-VerificationHistory $storage $selected.root) } }
-        'Status' { Get-VerificationRunState $storage $request.runId $selected.root }
-        'Cancel' { Get-VerificationRunState $storage $request.runId $selected.root -Cancel }
+        'Activity' { New-VerificationResponse 'PASS' (Get-VerificationActivity $storage $selected.root $request -DiscoverStorage:$central) }
+        'History' {
+            $runs = @(foreach ($store in $stores) { Get-VerificationHistory $store $selected.root })
+            $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $history = @($runs | Where-Object { $seen.Add($_.runId) } | Sort-Object completedAt -Descending | Select-Object -First 30)
+            New-VerificationResponse 'PASS' @{ runs = $history }
+        }
+        { $_ -cin @('Status', 'Cancel') } {
+            $runStore = Select-VerificationRunStore $stores $request.runId
+            Get-VerificationRunState $runStore $request.runId $selected.root -Cancel:($Action -ceq 'Cancel')
+        }
         'Export' {
-            $report = Read-VerificationRecord $storage $request.runId 'report.json' $selected.root
+            $report = Read-VerificationRecord (Select-VerificationRunStore $stores $request.runId) $request.runId 'report.json' $selected.root
             if (!$report) { throw 'The selected verification run has no completed report.' }
             New-VerificationResponse 'PASS' @{ report = $report }
         }
         'Compare' {
-            $baseline = Read-VerificationRecord $storage $request.baselineRunId 'report.json' $selected.root
-            $candidate = Read-VerificationRecord $storage $request.runId 'report.json' $selected.root
+            $baseline = Read-VerificationRecord (Select-VerificationRunStore $stores $request.baselineRunId) $request.baselineRunId 'report.json' $selected.root
+            $candidate = Read-VerificationRecord (Select-VerificationRunStore $stores $request.runId) $request.runId 'report.json' $selected.root
             New-VerificationResponse 'PASS' (Get-VerificationComparison $baseline $candidate)
         }
     }

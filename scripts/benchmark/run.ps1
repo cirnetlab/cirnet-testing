@@ -29,7 +29,7 @@ $reporter = Join-Path $PSScriptRoot 'report.mjs'
 $suiteSource = 'tests/benchmark'
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 
-$temp = if ($null -eq $env:CIRNET_LOCAL_STORAGE_ROOT) {
+$temp = if (!(Get-CirnetStorageSelection)) {
     (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
 } else {
     $owned = Get-ContinuityLocalStorage (Get-ContinuityRepository $repo) artifacts

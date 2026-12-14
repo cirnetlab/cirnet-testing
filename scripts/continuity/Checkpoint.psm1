@@ -185,7 +185,13 @@ function Assert-ContinuityReferences($References, [switch]$Pinned) {
     $repositories = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     [void]$repositories.Add('primary')
     foreach ($related in $References.relatedRepositories) {
-        Assert-Record $related @('id', 'revision', 'access')
+        $fields = @('id', 'revision', 'access')
+        if ($Pinned -and $related -is [Collections.IDictionary] -and $related.Contains('worktree')) {
+            $fields += 'worktree'
+            if ($related.worktree -isnot [string] -or ![IO.Path]::IsPathFullyQualified($related.worktree) -or
+                ($IsWindows -and $related.worktree -match '^[\\/]{2}')) { throw 'Invalid bound related worktree.' }
+        }
+        Assert-Record $related $fields
         Assert-ContinuityId $related.id
         if (-not $repositories.Add($related.id) -or $related.revision -cnotmatch $commitPattern -or $related.access -cnotin @('read', 'edit')) {
             throw 'Invalid related repository, selected revision or recorded access.'
@@ -478,7 +484,7 @@ function Read-ContinuityCheckpoint([string]$Store, [string]$TaskId, [switch]$Pre
     Read-CheckpointPayload $Store $pointer $TaskId @budget
 }
 
-function Get-ContinuityStorageUsage([string]$Store, $Current) {
+function Get-ContinuityStorageUsage([string]$Store, $Current, [switch]$VerifySnapshots) {
     # The caller holds the task lock and has validated the current checkpoint.
     $previousPath = Resolve-CirnetPath -Root $Store -Relative 'previous.json'
     $previousId = $null
@@ -510,6 +516,13 @@ function Get-ContinuityStorageUsage([string]$Store, $Current) {
         }
         $count++
         if ($files -lt $snapshotNames.Count) { $incomplete++ }
+        elseif ($VerifySnapshots) {
+            $manifest = Resolve-CirnetPath $directory.FullName 'manifest.json'
+            $pointer = ConvertFrom-ContinuityJson (Read-ContinuityBytes $manifest 4096) -UniqueProperties
+            if ($pointer.checkpointId -cne $directory.Name) { throw 'The snapshot ID in the manifest does not match its directory.' }
+            $snapshot = Read-CheckpointPayload $Store $pointer $Current.State.taskId
+            if ($snapshot.State.taskKey -cne $Current.State.taskKey) { throw 'A historical snapshot has a different task identity.' }
+        }
     }
     [pscustomobject]@{
         TaskId = $Current.State.taskId

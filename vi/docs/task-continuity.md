@@ -55,8 +55,10 @@ khác revision đó, đối chiếu tham chiếu thực tế theo
 
 ## 4. Cấu trúc checkpoint công việc
 
-Dùng `CIRNET_LOCAL_STORAGE_ROOT` với cơ chế phân giải hiện có. Kho đã cấu hình
-nằm tại `.cirnet/tasks/<repository>/<task-id>/` dưới root đó. Con trỏ hiện hành
+Dùng resolver chính tắc của `CIRNET_STORAGE`. Kho đã cấu hình nằm tại
+`.cirnet/tasks/<repository-id>/<task-id>/` dưới thư mục đó. Công việc mới khai
+báo các kho liên quan dùng namespace `cirnet-shared-repository`. Điểm lưu niêm
+phong worktree, ID kho, revision và phạm vi của từng kho liên quan. Con trỏ hiện hành
 và trước đó chọn snapshot chứa `task.md`, `progress.md`, `state.json` và
 `manifest.json`. Xem [hướng dẫn vận hành](distribution.md#task-continuity)
 về các vị trí tương thích và lệnh của công cụ.
@@ -320,4 +322,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: 2ffdc591cb55ee5c212737d095437f0402cf12498d421dda6b9163adee27ad6f -->
+<!-- source-sha256: 8df40843a19580b376d391199f7737943a1ddd805079379b5e946208a52d7378 -->

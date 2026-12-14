@@ -201,7 +201,14 @@ function Export-ContinuityHandoff($Repository, [string]$Store, $Checkpoint, $Rep
             changedFields = @(if ($null -ne $changes) { $changes.Fields })
             changedFileCount = if ($null -ne $changes) { $changes.Files.Count } else { 0 }
         }
-        references = $state.references # Nested fields are checked by the reference schema.
+        references = @{
+            documents = $state.references.documents
+            relatedRepositories = @(
+                foreach ($related in $state.references.relatedRepositories) {
+                    @{ id = $related.id; revision = $related.revision; access = $related.access }
+                }
+            )
+        }
         checks = @(foreach ($check in $Report.Checks) {
             $evidence = $check.Evidence
             [ordered]@{

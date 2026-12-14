@@ -113,35 +113,96 @@ function Get-ContinuityLocalOrigin($Repository) {
     Get-GitRecords (Invoke-ContinuityGit $Repository.root @('config', '--local', '--no-includes', '--null', '--get-all', 'remote.origin.url') @(0, 1))
 }
 
-function Get-ContinuityLocalStorage($Repository, [ValidateSet('checkpoints', 'artifacts')][string]$Kind) {
-    $configured = [Environment]::GetEnvironmentVariable('CIRNET_LOCAL_STORAGE_ROOT')
-    if ($null -eq $configured) { return }
-    if (!$configured -or ($IsWindows -and $configured -match '^[\\/]{2}')) {
-        throw 'CIRNET_LOCAL_STORAGE_ROOT must select an existing absolute local directory.'
-    }
-    $base = Resolve-CirnetRoot -Path $configured
-    if (![IO.Directory]::Exists($base)) { throw 'CIRNET_LOCAL_STORAGE_ROOT is unavailable.' }
-
+function Get-CirnetRepositoryId($Repository, [switch]$Optional) {
     $origins = @(Get-ContinuityLocalOrigin $Repository)
-    $ids = 'rules|testing|contracts|remote|interface|simulator|hardware|embedded-hardware|cli'
-    if ($origins.Count -ne 1 -or $origins[0] -notmatch "^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/(cirnet-(?:$ids))(?:\.git)?\z") {
-        throw 'Centralized CIRNET storage requires one canonical CIRNETLAB origin in the owning Git repository.'
+    if ($origins.Count -ne 1 -or $origins[0] -notmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/(cirnet-[a-z0-9]+(?:-[a-z0-9]+)*)(?:\.git)?\z') {
+        if ($Optional) { return }
+        throw 'Storage requires one canonical CIRNETLAB GitHub origin in the owning repository.'
     }
     $id = $Matches[1].ToLowerInvariant()
-    # The rename preserves the on-disk namespace and seals for this repository identity.
-    if ($id -ceq 'cirnet-testing') { $id = 'cirnet-rules' }
-    $relative = if ($Kind -eq 'checkpoints') { ".cirnet/tasks/$id" } else { ".cirnet-build-output/$id" }
-    $destination = Resolve-CirnetPath -Root $base -Relative $relative
-    Assert-ContinuityDestination $Repository $destination -Directory
-    for ($ancestor = $destination; $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
+    if ($id -ceq 'cirnet-shared-repository' -or $id.Length -gt 100) { throw 'Reserved or unsupported CIRNET repository identity.' }
+    if ($id -ceq 'cirnet-rules') { return 'cirnet-testing' }
+    $id
+}
+
+function Assert-CirnetStoragePath($Repository, [string]$Path) {
+    Assert-ContinuityDestination $Repository $Path -Directory
+    for ($ancestor = $Path; $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
         if ((Get-ContinuityAttributes (Join-Path $ancestor '.git')) -or
             ((Get-ContinuityAttributes (Join-Path $ancestor 'HEAD')) -and
              (Get-ContinuityAttributes (Join-Path $ancestor 'objects')))) {
             throw 'Centralized CIRNET storage must be outside Git checkouts and administrative directories.'
         }
     }
-    if ([IO.File]::Exists($destination)) { throw "CIRNET storage namespace is not a directory: $destination" }
+    if ([IO.File]::Exists($Path)) { throw 'The selected CIRNET storage path is not a directory.' }
+}
+
+function Get-CirnetStorageConfigPath {
+    $folder = if ($IsWindows -and $env:LOCALAPPDATA) { $env:LOCALAPPDATA }
+        else { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+    if (!$folder) { $folder = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)) '.local/share' }
+    Resolve-CirnetPath $folder 'CIRNET/storage.json'
+}
+
+function Resolve-CirnetStorageBase($Repository, [string]$Path) {
+    if (!$Path -or ($IsWindows -and $Path -match '^[\\/]{2}')) {
+        throw 'CIRNET storage requires an existing absolute local directory.'
+    }
+    $root = Resolve-CirnetRoot $Path
+    if (![IO.Directory]::Exists($root)) { throw 'The configured CIRNET storage root is unavailable.' }
+    Assert-CirnetStoragePath $Repository $root
+    $root
+}
+
+function Get-CirnetStorageSelection {
+    foreach ($name in @('CIRNET_STORAGE', 'CIRNET_LOCAL_STORAGE_ROOT')) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if ($null -ne $value) { return @{ root = $value; source = $name } }
+    }
+    $path = Get-CirnetStorageConfigPath
+    if (![IO.File]::Exists($path)) {
+        if ([IO.Directory]::Exists($path)) { throw 'The CIRNET storage profile is not a regular file.' }
+        return
+    }
+    if ([IO.FileInfo]::new($path).Length -gt 16384) { throw 'The CIRNET storage profile exceeds its size limit.' }
+    $config = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, $utf8)) -AsHashtable
+    if ($config -isnot [Collections.IDictionary] -or $config.Count -ne 2 -or $config.schemaVersion -ne 1 -or $config.root -isnot [string]) {
+        throw 'Invalid CIRNET storage profile.'
+    }
+    @{ root = $config.root; source = 'profile' }
+}
+
+function Get-CirnetStorageConfiguration($Repository) {
+    $selection = Get-CirnetStorageSelection
+    if (!$selection) { return }
+    $selection.root = Resolve-CirnetStorageBase $Repository $selection.root
+    $selection
+}
+
+function Get-CirnetStorageNamespace($Repository, $Configuration,
+    [ValidateSet('checkpoints', 'artifacts', 'shared')][string]$Kind) {
+    $id = Get-CirnetRepositoryId $Repository
+    $parent = if ($Kind -eq 'artifacts') { '.cirnet-build-output' } else { '.cirnet/tasks' }
+    if ($Kind -eq 'shared') { $id = 'cirnet-shared-repository' }
+    $destination = Resolve-CirnetPath $Configuration.root "$parent/$id"
+    if ($id -ceq 'cirnet-testing') {
+        $alias = Resolve-CirnetPath $Configuration.root "$parent/cirnet-rules"
+        $canonicalExists = $null -ne (Get-ContinuityAttributes $destination)
+        $aliasExists = $null -ne (Get-ContinuityAttributes $alias)
+        if ($canonicalExists -and $aliasExists -and $Kind -ceq 'checkpoints') {
+            throw "Conflicting Testing and Rules namespaces under $parent."
+        }
+        if ($Configuration.source -ceq 'CIRNET_LOCAL_STORAGE_ROOT' -or (!$canonicalExists -and $aliasExists)) {
+            $destination = $alias
+        }
+    }
+    Assert-CirnetStoragePath $Repository $destination
     $destination
+}
+
+function Get-ContinuityLocalStorage($Repository, [ValidateSet('checkpoints', 'artifacts', 'shared')][string]$Kind) {
+    $config = Get-CirnetStorageConfiguration $Repository
+    if ($config) { Get-CirnetStorageNamespace $Repository $config $Kind }
 }
 
 function Get-ContinuityIndexEntries([string]$Root) {
@@ -393,7 +454,9 @@ function Compare-ContinuityGit($Saved, $Current) {
     }
 }
 
-Export-ModuleMember -Function Get-ContinuityRepository, Get-ContinuityHead, Get-ContinuityLocalOrigin, Get-ContinuityLocalStorage, Get-ContinuityValueHash, Test-ContinuityWorktree,
+Export-ModuleMember -Function Get-ContinuityRepository, Get-ContinuityHead, Get-ContinuityLocalOrigin, Get-ContinuityLocalStorage,
+    Get-CirnetRepositoryId, Get-CirnetStorageConfigPath, Resolve-CirnetStorageBase, Get-CirnetStorageSelection, Get-CirnetStorageConfiguration,
+    Get-CirnetStorageNamespace, Assert-CirnetStoragePath, Get-ContinuityValueHash, Test-ContinuityWorktree,
     Test-ContinuityReferenceConflict, Get-ContinuityIndexEntries, Get-ContinuityTextHash,
     Assert-ContinuityDestination, Test-ContinuityInside, Resolve-ContinuityFile, Get-ContinuityFileDigest,
     Get-ContinuityGitFingerprint, Get-ContinuityGitSnapshot, Get-ContinuityGitMetadataHash, Compare-ContinuityGit,

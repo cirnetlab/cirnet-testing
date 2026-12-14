@@ -5,9 +5,10 @@ description: Dùng khi khôi phục công việc CIRNET bị gián đoạn, ti�
 
 # Khôi phục hoặc bàn giao công việc CIRNET
 
-Dùng `scripts/task-continuity.ps1` từ checkout `cirnet-rules` đã được duyệt.
-Công cụ tập trung thao tác trên checkpoint mà repo sở hữu lưu cục bộ.
-Dùng `CIRNET_LOCAL_STORAGE_ROOT` đã cấu hình hoặc đường dẫn checkpoint đã được duyệt.
+Dùng `scripts/task-continuity.ps1` từ checkout `cirnet-testing` đã được duyệt.
+Dùng `CIRNET_STORAGE` đã phân giải hoặc đường dẫn checkpoint đã được duyệt.
+Cấu hình lưu trữ cũ vẫn được hỗ trợ. Dùng `-Shared` để dò tìm công việc dùng
+chung khi chưa biết Task ID.
 
 1. **Tìm checkpoint đã công bố.** Xác nhận worktree sở hữu, họ agent và phạm
    vi đọc. Dùng `bootstrap -ConfirmScope -Compact` với repo và thư mục gốc
@@ -55,4 +56,4 @@ Lệnh Task Continuity (`vi/docs/distribution.md#task-continuity`) ·
 Đặc tả Task Continuity (`vi/docs/task-continuity.md`)
 
 <!-- source: en/skills/cirnet-task-continuity/SKILL.md -->
-<!-- source-sha256: 48db0f51323d78855e730afb87336dc6cd512fe3ecc36a733e4c70d60e3bb6d8 -->
+<!-- source-sha256: 131a0098213d8f2875130d627e2443ee361e9af3ae7bbb2b1ba778fe77f36915 -->
