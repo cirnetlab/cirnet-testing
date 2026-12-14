@@ -8,7 +8,8 @@
 
 - Use a consistent Dashboard color picker for accent, background and text
   colors, with a color plane, hue slider, suggested colors and a HEX field.
-  Apply updates the Dashboard and saves the selected color.
+  The shared dialog opens with focus on the color plane. Apply updates the
+  Dashboard and saves the selected color.
 
 - Define owner-approved canonical contract retirement for internal prerelease development in the compatibility guide and existing Skills.
 

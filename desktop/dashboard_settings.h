@@ -81,7 +81,7 @@ private:
     bool connectionChanged(const DashboardConnection &next) const;
     void saveAppearance();
     void updateAppearanceControls();
-    void pickAppearanceColor(QColor DashboardAppearance::*channel, const QColor &fallback);
+    void pickAppearanceColor(QColor DashboardAppearance::*channel);
     void updateColorButton(QPushButton *button, const QColor &requested, const QColor &effective);
 
     QList<std::function<void(bool)>> captions_;

@@ -2195,6 +2195,7 @@ void Dashboard::applyAppearance()
         {"selection", light_ ? "#dcecff" : "#274765"},
         {"primary", light_ ? "#155cbc" : "#183f6c"},
         {"primaryHover", light_ ? "#124fa2" : "#23558b"},
+        {"primaryPressed", light_ ? "#0e4189" : "#143758"},
         {"good", light_ ? "#166555" : "#80dac2"},
         {"warn", light_ ? "#855100" : "#ffd391"},
         {"bad", light_ ? "#a9313f" : "#ff9da8"},
@@ -2378,6 +2379,7 @@ void Dashboard::applyAppearance()
             border-radius: 8px; padding: 5px 8px; font-size: @secondaryActionSize@;
         }
         QPushButton#settingsColorDefault:hover { color: @ink@; background: @soft@; }
+        QPushButton#settingsColorDefault:pressed { color: @ink@; background: @selection@; }
         QPushButton#settingsColorDefault:focus { border-color: @focus@; }
         QLineEdit { min-height: 19px; }
         QPushButton { min-height: 17px; }
@@ -2418,9 +2420,11 @@ void Dashboard::applyAppearance()
         }
         QLineEdit#settingsColorHex, QPushButton#settingsColorCancel { background: @soft@; }
         QLineEdit#settingsColorHex:hover, QPushButton#settingsColorCancel:hover { background: @selection@; }
+        QPushButton#settingsColorCancel:pressed { background: @selection@; border-color: @focus@; }
         QLineEdit#settingsColorHex:focus { background: @panel@; border-color: @focus@; }
         QPushButton#settingsColorApply:enabled:hover { background: @primaryHover@; border-color: @primaryHover@; }
-        QPushButton#settingsColorApply:focus { border-color: @focus@; }
+        QPushButton#settingsColorApply:enabled:pressed { background: @primaryPressed@; border-color: @primaryPressed@; }
+        QPushButton#settingsColorApply:enabled:focus { border-color: @focus@; }
         QPushButton#settingsColorApply:disabled { background: @soft@; color: @muted@; border-color: @line@; }
         QPlainTextEdit, QTabWidget::pane { background: @panel@; border: 1px solid @line@; border-radius: 7px; }
         QTabWidget#dashboardTabs::pane, QTabWidget#reportTabs::pane { background: @canvas@; border: 0; }

@@ -462,8 +462,9 @@ thanh bên, Ctrl+F để tìm nhiệm vụ hoặc tài liệu và F5 để làm 
 nhiệm vụ hoặc tài liệu để đọc nguồn đã ghim. Dùng Hủy làm mới để dừng yêu cầu
 đang chạy. Khi làm mới màn hình thất bại, quan sát trước đó được đánh dấu đã cũ.
 
-Mở ô màu nhấn, màu nền hoặc màu chữ để chọn trên bảng màu, thanh sắc độ
-hoặc các mẫu màu đề xuất. Bạn cũng có thể nhập mã HEX gồm sáu chữ số. Dấu
+Mở ô màu nhấn, màu nền hoặc màu chữ để dùng cùng một hộp thoại chọn màu.
+Chọn trên bảng màu, thanh sắc độ hoặc các mẫu màu đề xuất. Bạn cũng có thể
+nhập mã HEX gồm sáu chữ số. Dấu
 tích xác định mẫu trùng với màu đã chọn. Khôi phục mặc định chọn màu của
 giao diện hiện tại. Chọn Áp dụng để đổi màu Dashboard và lưu lựa chọn,
 hoặc Hủy để bỏ thay đổi.
@@ -568,4 +569,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 6b03bb1d07952aca21c1a6d55361f1b34df43bbcbba03fd39b1ee331a65aa9e7 -->
+<!-- source-sha256: a8a5146b4ab4b9a7b697a5e4b75829fd2f12a836444919b452d10b65c19566d5 -->

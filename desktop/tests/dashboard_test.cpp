@@ -1096,6 +1096,7 @@ void DashboardTest::nativeColorPicker()
             {"settingsBackground", "background", "Background color", "Màu nền"},
             {"settingsForeground", "foreground", "Text color", "Màu chữ"}
         };
+        QList<QRect> referenceGeometry;
         for (const auto &entry : channels) {
             auto *control = window.findChild<QPushButton *>(entry.control);
             QVERIFY(control && control->isVisible());
@@ -1107,16 +1108,31 @@ void DashboardTest::nativeColorPicker()
             QVERIFY(dialog->screen()->availableGeometry().contains(dialog->frameGeometry()));
             auto *hex = dialog->findChild<QLineEdit *>("settingsColorHex");
             auto *plane = dialog->findChild<QWidget *>("settingsColorPlane");
+            auto *hue = dialog->findChild<QWidget *>("settingsColorHue");
+            auto *well = dialog->findChild<QWidget *>("settingsColorWell");
+            auto *restore = dialog->findChild<QPushButton *>("settingsColorDefault");
             auto *apply = dialog->findChild<QPushButton *>("settingsColorApply");
             auto *cancel = dialog->findChild<QPushButton *>("settingsColorCancel");
             const auto samples = dialog->findChildren<QPushButton *>("settingsSuggestedColor");
-            QVERIFY(hex && plane && apply && cancel);
+            QVERIFY(hex && plane && hue && well && restore && apply && cancel);
+            QVERIFY(!hex->hasSelectedText());
             QVERIFY(!dialog->findChild<QWidget *>("settingsColorPreview"));
             QCOMPARE(apply->size(), cancel->size());
             QCOMPARE(samples.size(), 7);
+            QList<QRect> geometry{dialog->rect()};
+            const auto recordGeometry = [&](const QWidget *widget) {
+                geometry.append(QRect(widget->mapTo(dialog.data(), QPoint()), widget->size()));
+            };
+            for (auto *widget : QList<QWidget *>{plane, hue, hex, well, restore, apply, cancel})
+                recordGeometry(widget);
+            for (auto *sample : samples)
+                recordGeometry(sample);
+            if (referenceGeometry.isEmpty()) referenceGeometry = geometry;
+            else QCOMPARE(geometry, referenceGeometry);
             QVERIFY(samples.first()->isChecked());
             QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
             samples.last()->click();
+            QCOMPARE(well->accessibleName(), hex->text());
             QVERIFY(samples.last()->isChecked());
             QVERIFY(!samples.first()->isChecked());
             QCOMPARE(control->text(), original);
