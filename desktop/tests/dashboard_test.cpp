@@ -1093,10 +1093,14 @@ void DashboardTest::nativeColorPicker()
         auto *hex = dialog->findChild<QLineEdit *>("settingsColorHex");
         auto *plane = dialog->findChild<QWidget *>("settingsColorPlane");
         QVERIFY(hex && plane);
+        QVERIFY(!dialog->findChild<QWidget *>("settingsColorPreview"));
         QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
+        const auto initialAccent = window.palette().color(QPalette::Highlight);
+        const auto initialText = control->text();
         hex->setText(vietnamese ? "#148E86" : "#3478DD");
-        QTRY_COMPARE(control->text(), hex->text());
-        QCOMPARE(plane->palette().color(QPalette::Highlight), window.palette().color(QPalette::Highlight));
+        QTest::qWait(100);
+        QCOMPARE(control->text(), initialText);
+        QCOMPARE(window.palette().color(QPalette::Highlight), initialAccent);
         const auto file = vietnamese ? "color-picker-vi-dark.png" : "color-picker-en-light.png";
         QVERIFY(dialog->grab().save(QDir(evidence).filePath(file)));
         QTest::keyClick(hex, Qt::Key_Escape);

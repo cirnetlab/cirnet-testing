@@ -468,9 +468,9 @@ its pinned source. Cancel refresh to stop a request. A failed page refresh
 marks the retained observation as stale.
 
 Open the accent color swatch to choose from the color plane, hue slider or
-suggested colors, or enter a six-digit HEX code. The preview updates as you
-edit. Restore default selects the current theme's accent. Apply saves the
-selection, and Cancel discards it.
+suggested colors, or enter a six-digit HEX code. Restore default selects the
+current theme's accent. Apply updates the Dashboard and saves the selection.
+Cancel discards the selection.
 
 An optional version 1 local JSON profile selected with --profile supplies:
 

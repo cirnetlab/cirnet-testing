@@ -2023,6 +2023,7 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
     palette->setSpacing(0);
     auto *plane = new ColorPlane;
     plane->setObjectName("settingsColorPlane");
+    if (accent) plane->setMinimumHeight(166);
     plane->setAccessibleName(text("Saturation and brightness", "Độ bão hòa và độ sáng"));
     plane->setToolTip(text("Use arrow keys to adjust. Hold Shift for larger steps.",
                            "Dùng phím mũi tên để chỉnh. Giữ Shift để tăng bước."));
@@ -2036,6 +2037,7 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
     auto *values = new QVBoxLayout;
     values->setSpacing(6);
     values->setContentsMargins(0, 6, 0, 6);
+    if (accent) values->addStretch(1);
     const auto initial = before.isValid() ? before : fallback;
     auto *hex = new QLineEdit;
     hex->setObjectName("settingsColorHex");
@@ -2078,14 +2080,18 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
         values->addLayout(samples);
     }
     values->addStretch(1);
-    auto *example = new ColorExample(text("Preview", "Xem trước"), text("Selected", "Đang chọn"));
-    example->setObjectName("settingsColorPreview");
-    values->addWidget(example);
-    auto *contrast = label("meta");
-    contrast->setObjectName("settingsColorContrast");
-    contrast->setText(text("Preview adjusts colors for contrast.", "Bản xem trước điều chỉnh màu để dễ đọc."));
-    contrast->setWordWrap(true);
-    values->addWidget(contrast);
+    ColorExample *example = nullptr;
+    QLabel *contrast = nullptr;
+    if (!accent) {
+        example = new ColorExample(text("Preview", "Xem trước"), text("Selected", "Đang chọn"));
+        example->setObjectName("settingsColorPreview");
+        values->addWidget(example);
+        contrast = label("meta");
+        contrast->setObjectName("settingsColorContrast");
+        contrast->setText(text("Preview adjusts colors for contrast.", "Bản xem trước điều chỉnh màu để dễ đọc."));
+        contrast->setWordWrap(true);
+        values->addWidget(contrast);
+    }
     content->addLayout(values, 1);
     layout->addLayout(content);
 
@@ -2114,10 +2120,16 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
     throttle->setSingleShot(true);
     throttle->setInterval(45);
     const auto updateSample = [this, example, contrast] {
+        if (!example) return;
         example->showAppearance(draft_);
         const bool fallbackUsed = (draft_.accent.isValid() && draft_.accent != draft_.effectiveAccent())
             || (draft_.foreground.isValid() && draft_.foreground != draft_.effectiveForeground());
         contrast->setVisible(fallbackUsed);
+    };
+    const auto schedulePreview = [accent, updateSample, throttle] {
+        if (accent) return;
+        updateSample();
+        if (!throttle->isActive()) throttle->start();
     };
     const auto showColor = [=](const QColor &color, bool updateHex, bool updateHue = true) {
         const QSignalBlocker blockHex(hex), blockHue(hue);
@@ -2131,11 +2143,10 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
         error->hide();
         apply->setEnabled(true);
     };
-    const auto changeColor = [this, channel, showColor, updateSample, throttle](const QColor &color, bool updateHex = true, bool updateHue = true) {
+    const auto changeColor = [this, channel, showColor, schedulePreview](const QColor &color, bool updateHex = true, bool updateHue = true) {
         draft_.*channel = QColor::fromRgb(color.rgb());
         showColor(color, updateHex, updateHue);
-        updateSample();
-        if (!throttle->isActive()) throttle->start();
+        schedulePreview();
     };
 
     showColor(initial, true);
@@ -2157,17 +2168,17 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
     connect(hue, &QSlider::valueChanged, picker, [=](int angle) {
         changeColor(QColor::fromHsvF(angle / 360., plane->saturation(), plane->brightness()), true, false);
     });
-    connect(reset, &QPushButton::clicked, picker, [this, channel, accent, background, showColor, updateSample, throttle] {
+    connect(reset, &QPushButton::clicked, picker, [this, channel, accent, background, showColor, schedulePreview] {
         draft_.*channel = QColor();
         showColor(accent ? draft_.effectiveAccent() : background ? draft_.effectiveBackground() : draft_.effectiveForeground(), true);
-        updateSample();
-        if (!throttle->isActive()) throttle->start();
+        schedulePreview();
     });
     const auto syncPalette = [this, picker, plane, hue, swatch, example, suggestions] {
         // The styled top-level dialog does not pass the Dashboard palette through to custom-painted controls.
         const auto colors = window()->palette();
-        for (auto *control : QList<QWidget *>{picker, plane, hue, swatch, example})
+        for (auto *control : QList<QWidget *>{picker, plane, hue, swatch})
             control->setPalette(colors);
+        if (example) example->setPalette(colors);
         for (auto *sample : suggestions)
             sample->setPalette(colors);
     };
@@ -2177,14 +2188,15 @@ void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel
     });
     connect(actions, &QDialogButtonBox::accepted, picker, &QDialog::accept);
     connect(actions, &QDialogButtonBox::rejected, picker, &QDialog::reject);
-    connect(picker, &QDialog::finished, this, [this, channel, before, throttle, apply](int result) {
+    connect(picker, &QDialog::finished, this, [this, channel, before, accent, throttle, apply](int result) {
         throttle->stop();
         if (result == QDialog::Accepted && apply->isEnabled() && appearance_ != draft_) {
             saveAppearance();
             return;
         }
         if (result != QDialog::Accepted || !apply->isEnabled()) draft_.*channel = before;
-        previewAppearance();
+        if (accent) updateAppearanceControls();
+        else previewAppearance();
     });
     picker->resize(picker->sizeHint());
     picker->open();

@@ -7,7 +7,8 @@
 ### Changed
 
 - Redesign the Dashboard accent color dialog with a color plane, hue slider,
-  suggested colors, a HEX field and a live preview in light and dark themes.
+  suggested colors and a HEX field in light and dark themes. Apply updates
+  the Dashboard and saves the selected color.
 
 - Define owner-approved canonical contract retirement for internal prerelease development in the compatibility guide and existing Skills.
 
