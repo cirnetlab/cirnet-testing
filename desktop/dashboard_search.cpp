@@ -128,7 +128,7 @@ DashboardSearch::DashboardSearch(QPushButton *anchor, QWidget *parent) : QWidget
     debounce_->setInterval(280);
     debounce_->setSingleShot(true);
     connect(query_, &QLineEdit::textChanged, this, [this] {
-        ++runGeneration_;
+        cancelRunLookup();
         runUnavailable_ = false;
         observedRunTerm_.clear();
         runs_.clear();
@@ -168,7 +168,7 @@ void DashboardSearch::setContext(const DashboardConnection &source, const Dashbo
         unavailable_.clear();
     }
     if (changedSource || target_.repository != target.repository || target_.revision != target.revision) {
-        ++runGeneration_;
+        cancelRunLookup();
         runUnavailable_ = false;
         observedRunTerm_.clear();
         runs_.clear();
@@ -248,9 +248,17 @@ void DashboardSearch::dismiss()
     for (const auto &route : std::as_const(unavailable_)) prepared_.remove(route);
     unavailable_.clear();
     observedRunTerm_.clear();
-    ++runGeneration_;
+    cancelRunLookup();
     hide();
     if (dismissed) dismissed();
+}
+
+void DashboardSearch::cancelRunLookup()
+{
+    if (!runLookup_) return;
+    runLookup_->cancel();
+    runLookup_->deleteLater();
+    runLookup_.clear();
 }
 
 void DashboardSearch::search()
@@ -272,17 +280,10 @@ void DashboardSearch::search()
         pending_.insert(key);
         reader->request(source_, key);
     }
-    if (!runPending_ && term != observedRunTerm_ && !source_.fixture && !target_.repository.isEmpty() && !target_.revision.isEmpty()) {
-        const auto generation = ++runGeneration_;
-        runPending_ = true;
-        requestVerification(this, source_, target_, vietnamese_, "Activity", {{"search", term}, {"limit", 30}},
-            [this, generation, term](const auto &reply, const auto &error) {
-                runPending_ = false;
-                if (generation != runGeneration_) {
-                    if (isVisible() && !debounce_->isActive())
-                        QTimer::singleShot(0, this, &DashboardSearch::search);
-                    return;
-                }
+    if (!runLookup_ && term != observedRunTerm_ && !source_.fixture && !target_.repository.isEmpty() && !target_.revision.isEmpty()) {
+        runLookup_ = requestVerification(this, source_, target_, vietnamese_, "Activity", {{"search", term}, {"limit", 30}},
+            [this, term](const auto &reply, const auto &error) {
+                runLookup_.clear();
                 observedRunTerm_ = term;
                 runUnavailable_ = !error.isEmpty() || reply.value("status") != "PASS";
                 runs_.clear();
@@ -434,7 +435,7 @@ void DashboardSearch::rebuild()
     }
     if (term.isEmpty()) {
         feedback_->setText(text("↑ ↓ Select  ·  Enter Open", "↑ ↓ Chọn  ·  Enter Mở"));
-    } else if (!pending_.isEmpty() || runPending_ || debounce_->isActive()) {
+    } else if (!pending_.isEmpty() || runLookup_ || debounce_->isActive()) {
         feedback_->setText(text("Searching local records…", "Đang tìm trong hồ sơ cục bộ…"));
     } else if (count > matches_.size()) {
         feedback_->setText(text("Showing the first %1 matches. Refine the search.", "Đang hiện %1 kết quả đầu tiên. Hãy thu hẹp truy vấn.").arg(matches_.size()));

@@ -37,6 +37,7 @@ private:
     void rebuild();
     void finish(int row);
     void dismiss();
+    void cancelRunLookup();
     void readSource(const QString &query, const QJsonObject &reply, const QString &error);
     QString text(const char *en, const char *vi) const;
 
@@ -47,9 +48,8 @@ private:
     QList<QPair<Match, QString>> documents_;
     QHash<QString, CoreClient *> readers_;
     QSet<QString> prepared_, pending_, unavailable_;
-    int runGeneration_ = 0;
+    QPointer<DashboardProcess> runLookup_;
     QString observedRunTerm_;
-    bool runPending_ = false;
     bool runUnavailable_ = false;
     bool vietnamese_ = false;
     QPushButton *anchor_;

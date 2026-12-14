@@ -5,6 +5,7 @@
 #include <QProcess>
 #include <QThread>
 #include <QTimer>
+#include <QWidget>
 
 #include <utility>
 
@@ -70,7 +71,7 @@ public:
 
     void cancel()
     {
-        cancelled_ = true;
+        if (std::exchange(cancelled_, true) || finished_) return;
         if (process_ && process_->state() != QProcess::NotRunning) process_->kill();
         else deleteLater();
     }
@@ -103,6 +104,7 @@ private:
 
     void finish(int exitCode, QProcess::ExitStatus exitStatus)
     {
+        if (std::exchange(finished_, true)) return;
         if (!cancelled_) {
             collect();
             result_.exitCode = exitCode;
@@ -121,16 +123,19 @@ private:
     DashboardCommandResult result_;
     QProcess *process_ = nullptr;
     bool cancelled_ = false;
+    bool finished_ = false;
 };
 
 }
 
 DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner, QObject *presentationOwner)
-    : QObject(owner)
+    : QObject(owner), loading_(command.loading)
 {
+    QWidget *presentation = nullptr;
     for (auto *scope = presentationOwner ? presentationOwner : owner; scope; scope = scope->parent()) {
+        if (!presentation) presentation = qobject_cast<QWidget *>(scope);
         if (auto *loading = scope->findChild<DashboardLoadingState *>(QString{}, Qt::FindDirectChildrenOnly)) {
-            loading->track(this);
+            loading->track(this, presentation, loading_);
             break;
         }
     }
@@ -140,20 +145,68 @@ DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner, QOb
     job->moveToThread(&service->thread);
     connect(&service->thread, &QThread::finished, job, &QObject::deleteLater);
     connect(this, &QObject::destroyed, job, &ProcessJob::cancel, Qt::QueuedConnection);
-    connect(job, &ProcessJob::completed, this, &DashboardProcess::completed, Qt::QueuedConnection);
+    connect(this, &DashboardProcess::cancelRequested, job, &ProcessJob::cancel, Qt::QueuedConnection);
+    connect(job, &ProcessJob::completed, this, [this](const auto &result) {
+        if (std::exchange(settled_, true)) return;
+        emit settled();
+        emit completed(result);
+    }, Qt::QueuedConnection);
     QMetaObject::invokeMethod(job, &ProcessJob::start, Qt::QueuedConnection);
 }
 
-void DashboardLoadingState::track(DashboardProcess *process)
+void DashboardProcess::cancel()
 {
-    pending_.insert(process);
-    if (pending_.size() == 1) emit loadingChanged(true);
+    if (std::exchange(settled_, true)) return;
+    emit cancelRequested();
+    emit settled();
+}
 
+void DashboardProcess::setLoading(DashboardLoad loading)
+{
+    if (settled_ || loading_ == loading) return;
+    loading_ = loading;
+    emit loadingModeChanged(loading);
+}
+
+void DashboardLoadingState::track(DashboardProcess *process, QWidget *scope, DashboardLoad loading)
+{
+    if (!scope) return;
+    pending_.insert(process, {scope, loading});
+    scope->installEventFilter(this);
+    connect(scope, &QObject::destroyed, this, &DashboardLoadingState::updateForeground, Qt::UniqueConnection);
     const auto finish = [this, process] {
-        if (pending_.remove(process) && pending_.isEmpty()) emit loadingChanged(false);
+        if (pending_.remove(process)) updateForeground();
     };
-    connect(process, &DashboardProcess::completed, this, finish);
+    connect(process, &DashboardProcess::settled, this, finish);
     connect(process, &QObject::destroyed, this, finish);
+    connect(process, &DashboardProcess::loadingModeChanged, this, [this, process](DashboardLoad mode) {
+        if (auto item = pending_.find(process); item != pending_.end()) {
+            item->loading = mode;
+            updateForeground();
+        }
+    });
+    updateForeground();
+}
+
+bool DashboardLoadingState::eventFilter(QObject *object, QEvent *event)
+{
+    if (event->type() == QEvent::Show || event->type() == QEvent::Hide)
+        updateForeground();
+    return QObject::eventFilter(object, event);
+}
+
+void DashboardLoadingState::updateForeground()
+{
+    bool active = false;
+    for (const auto &item : std::as_const(pending_)) {
+        if (item.loading == DashboardLoad::Foreground && item.scope && item.scope->isVisible()) {
+            active = true;
+            break;
+        }
+    }
+    if (active == foreground_) return;
+    foreground_ = active;
+    emit loadingChanged(active);
 }
 
 #include "dashboard_process.moc"

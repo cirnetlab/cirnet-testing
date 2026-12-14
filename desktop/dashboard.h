@@ -76,9 +76,11 @@ private:
     void applyPreferences(bool vietnamese, bool automatic);
     bool hasActiveVerification() const;
     QString visibleQuery() const;
+    QStringList visibleQueryGroup() const;
     bool refreshingVisibleQuery() const;
-    void enqueueQuery(const QString &query, bool force = false, bool priority = false);
-    void refresh(bool force = true);
+    void demoteSnapshotRefresh();
+    void enqueueQuery(const QString &query, bool force = false, DashboardLoad loading = DashboardLoad::Background);
+    void refresh(bool force = true, DashboardLoad loading = DashboardLoad::Foreground);
     void startBackgroundRefresh();
     void nextBackgroundRead();
     void requestNext();
@@ -105,6 +107,7 @@ private:
     QTimer noticeTimer_;
     QHash<QString,QJsonObject> responses_;
     QStringList requests_;
+    QSet<QString> foregroundRequests_;
     QHash<QString, qint64> observations_;
     QHash<QString, QString> queryErrors_;
     QString activeQuery_, activeCheckpoint_;
@@ -113,6 +116,7 @@ private:
     QString discoveryKey_;
     QJsonObject discoveryResponse_;
     bool backgroundReadPending_ = false;
+    QPointer<DashboardProcess> backgroundHistory_;
     unsigned workspaceGeneration_ = 0;
     qint64 discoveryObservedAt_ = 0;
     QString recordsUnavailable_;

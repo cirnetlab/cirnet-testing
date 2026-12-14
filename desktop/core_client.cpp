@@ -29,8 +29,14 @@ void CoreClient::cancel()
 {
     if (auto *process = std::exchange(process_, nullptr)) {
         process->disconnect(this);
+        process->cancel();
         process->deleteLater();
     }
+}
+
+void CoreClient::setLoading(DashboardLoad loading)
+{
+    if (process_) process_->setLoading(loading);
 }
 
 void CoreClient::fail(QString message)
@@ -39,7 +45,8 @@ void CoreClient::fail(QString message)
     emit completed({}, message);
 }
 
-void CoreClient::request(const DashboardConnection &connection, const QString &query, const QString &record)
+void CoreClient::request(const DashboardConnection &connection, const QString &query, const QString &record,
+                         DashboardLoad loading)
 {
     cancel();
     const auto repository = QDir::toNativeSeparators(QDir::cleanPath(connection.repository));
@@ -78,6 +85,7 @@ void CoreClient::request(const DashboardConnection &connection, const QString &q
     command.outputLimit = responseLimit;
     command.diagnosticLimit = diagnosticLimit;
     command.parseJson = true;
+    command.loading = loading;
     auto *process = new DashboardProcess(std::move(command), this);
     process_ = process;
     connect(process, &DashboardProcess::completed, this,

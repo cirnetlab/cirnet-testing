@@ -3,9 +3,14 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QProcessEnvironment>
-#include <QSet>
+#include <QHash>
+#include <QPointer>
 
 #include <optional>
+
+class QWidget;
+
+enum class DashboardLoad { Foreground, Background };
 
 struct DashboardCommand {
     QString program;
@@ -18,6 +23,7 @@ struct DashboardCommand {
     qsizetype diagnosticLimit = 16 * 1024;
     bool parseJson = false;
     bool terminateOnOverflow = true;
+    DashboardLoad loading = DashboardLoad::Foreground;
 };
 
 struct DashboardCommandResult {
@@ -36,9 +42,18 @@ class DashboardProcess final : public QObject {
 
 public:
     DashboardProcess(DashboardCommand command, QObject *owner, QObject *presentationOwner = nullptr);
+    void cancel();
+    void setLoading(DashboardLoad loading);
 
 signals:
     void completed(const DashboardCommandResult &result);
+    void settled();
+    void cancelRequested();
+    void loadingModeChanged(DashboardLoad loading);
+
+private:
+    DashboardLoad loading_;
+    bool settled_ = false;
 };
 
 class DashboardLoadingState final : public QObject {
@@ -46,11 +61,20 @@ class DashboardLoadingState final : public QObject {
 
 public:
     using QObject::QObject;
-    void track(DashboardProcess *process);
+    void track(DashboardProcess *process, QWidget *scope, DashboardLoad loading);
 
 signals:
     void loadingChanged(bool active);
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
-    QSet<DashboardProcess *> pending_;
+    struct Pending {
+        QPointer<QWidget> scope;
+        DashboardLoad loading;
+    };
+    void updateForeground();
+    QHash<DashboardProcess *, Pending> pending_;
+    bool foreground_ = false;
 };

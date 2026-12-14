@@ -23,8 +23,8 @@ public:
     void setRepository(const QString &path, const QString &revision);
     void setRepositoryChoices(const QStringList &paths);
     void retranslate(bool vietnamese);
-    void refresh();
-    void refreshIfStale(int seconds = 30);
+    void refresh(DashboardLoad loading = DashboardLoad::Foreground);
+    void refreshIfStale(int seconds = 30, DashboardLoad loading = DashboardLoad::Background);
     bool reuseObservation(const DashboardActivity &other);
     void setPlanObservation(const QJsonObject &observation);
     void focusRun(const QString &runId, const QString &repository = {});
@@ -45,6 +45,8 @@ private:
     void command(const QString &action);
     void exportSelection();
     void filtersChanged();
+    bool interactiveBusy() const;
+    void cancelActivityRead();
     void showColumnsMenu(const QPoint &position);
     void applySavedFilters();
     void applyFilters(const QVariantMap &filters);
@@ -59,6 +61,8 @@ private:
     qint64 observedAt_ = 0;
     unsigned requestedGeneration_ = 0;
     bool readingActivity_ = false;
+    bool foregroundRead_ = false;
+    QPointer<DashboardProcess> activityRead_;
     bool stale_ = false, drawing_ = false, inspectFocusedRun_ = false;
     QString exactRun_, displayedRun_;
     QJsonArray runs_;

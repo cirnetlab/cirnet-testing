@@ -961,8 +961,10 @@ void DashboardSettings::runGit(bool verifyRoot)
 void DashboardSettings::stopGit()
 {
     lookupTimer_.stop();
-    if (auto *process = std::exchange(git_, nullptr))
+    if (auto *process = std::exchange(git_, nullptr)) {
+        process->cancel();
         process->deleteLater();
+    }
     resolveHead_->setEnabled(true);
 }
 

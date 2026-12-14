@@ -30,13 +30,14 @@ public:
 QString chooseReportExportPath(QWidget *owner, const QString &title, const QString &filter, const QString &suffix);
 bool reportExportOverwritesSource(const QString &destination, const QString &reportPath);
 
-void requestVerification(QWidget *owner, const DashboardConnection &source, const DashboardConnection &target,
-                         bool vietnamese, const QString &action, const QJsonObject &request, WorkspaceReply reply);
+DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection &source, const DashboardConnection &target,
+                                      bool vietnamese, const QString &action, const QJsonObject &request, WorkspaceReply reply,
+                                      DashboardLoad loading = DashboardLoad::Foreground);
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent);
 void focusPlanningRecord(QWidget *workspace, const QString &id);
 void retranslatePlanningWorkspace(QWidget *workspace, bool vietnamese);
 QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent = nullptr);
 void retranslateProgressView(QWidget *view, bool vietnamese);
-void refreshProgressView(QWidget *view);
+void refreshProgressView(QWidget *view, DashboardLoad loading, bool force = false);
 VerificationWorkspace *makeVerificationWorkspace(const DashboardConnection &connection, bool vietnamese, bool benchmark,
                                                   QSettings &preferences, QWidget *parent);

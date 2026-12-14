@@ -40,6 +40,18 @@ int main(int argc, char **argv)
                       {"pendingRecordIds", QJsonArray{"plan-01"}}};
         if (action == "PreviewPublication")
             result = {{"fingerprint", QString(64, 'b')}, {"operation", "commit"}, {"recordIds", QJsonArray{"plan-01"}}};
+        if (action == "Publish") {
+            QByteArray input;
+            char chunk[1024];
+            for (size_t read = 0; (read = std::fread(chunk, 1, sizeof(chunk), stdin)) > 0;)
+                input.append(chunk, read);
+            const auto request = QJsonDocument::fromJson(input).object();
+            if (request.value("operation") != "commit" || request.value("fingerprint").toString() != QString(64, 'b')
+                || request.value("recordIds").toArray() != QJsonArray{"plan-01"} || !request.value("confirmOwner").toBool())
+                return 64;
+            QThread::msleep(650);
+            result = {{"state", "published"}};
+        }
         if (action == "Discover" && get("-ProductProfile").endsWith("reviewed-product.json"))
             result = {{"capabilities", QJsonArray{QJsonObject{{"id", "product-checked-test"}, {"kind", "test"},
                        {"availability", "AVAILABLE"}, {"label", "Product test"}}}}};
@@ -130,6 +142,8 @@ int main(int argc, char **argv)
         return 0;
     }
     const auto query = get("-Query");
+    if (query == "Continuity" && QFileInfo::exists(fixtureRoot.filePath("slow-background-continuity")))
+        QThread::msleep(1800);
     if (query == "Slow") {
         QThread::msleep(5000);
         return 0;

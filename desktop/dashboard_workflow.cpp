@@ -148,9 +148,10 @@ bool localAbsolute(const QString &path)
 enum class Workflow { planning, verification };
 using Reply = std::function<void(const QJsonObject &, const QString &)>;
 
-void invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy, Workflow workflow,
-            const QString &action, const QJsonObject &input, const QString &engine, Reply reply,
-            const DashboardConnection &target = {}, const QString &profile = {})
+DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy, Workflow workflow,
+                         const QString &action, const QJsonObject &input, const QString &engine, Reply reply,
+                         const DashboardConnection &target = {}, const QString &profile = {},
+                         DashboardLoad loading = DashboardLoad::Foreground)
 {
     const bool planning = workflow == Workflow::planning;
     const auto &selection = planning ? source : target;
@@ -163,7 +164,7 @@ void invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy,
         || (source.installed && !QFileInfo(QDir(root).filePath("operational.json")).isFile())) {
         reply({}, copy("This workflow requires a trusted workspace and the corresponding local script.",
                        "Luồng này cần không gian làm việc đáng tin cậy và tập lệnh cục bộ tương ứng."));
-        return;
+        return nullptr;
     }
     const auto deliver = [owner = QPointer<QWidget>(owner), reply = std::move(reply)]
                          (const QJsonObject &response, const QString &error) {
@@ -194,10 +195,14 @@ void invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy,
     command.diagnosticLimit = command.outputLimit;
     command.parseJson = true;
     command.terminateOnOverflow = false;
-    // A view change must not interrupt an authorized operation.
-    auto *process = new DashboardProcess(std::move(command), QCoreApplication::instance(), owner);
+    command.loading = loading;
+    // Authorized writes and verification execution outlive the originating widget.
+    const bool durable = action == "Run" || action == "Cancel" || action == "Publish"
+        || (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore"));
+    QObject *processOwner = durable ? static_cast<QObject *>(QCoreApplication::instance()) : owner;
+    auto *process = new DashboardProcess(std::move(command), processOwner, owner);
     QObject::connect(process, &DashboardProcess::completed, process,
-                     [process, copy, deliver](const DashboardCommandResult &result) {
+                     [process, copy = Copy{copy.vietnamese}, deliver](const DashboardCommandResult &result) {
         process->deleteLater();
         using Failure = DashboardCommandResult::Failure;
         if (result.failure == Failure::FailedToStart) {
@@ -223,6 +228,7 @@ void invoke(QWidget *owner, const DashboardConnection &source, const Copy &copy,
             deliver(response, {});
         }
     });
+    return process;
 }
 
 QString responseMessage(const QJsonObject &response, const QString &error)
@@ -2179,11 +2185,19 @@ public:
         if (busy_ || running_ || backgroundDiscovering_ || discoveryKey().isEmpty()) return false;
         backgroundDiscovering_ = true;
         const auto generation = discoveryGeneration_;
-        submit("Discover", {}, [this, generation, reply = std::move(reply)](const auto &response, const auto &error) {
+        backgroundDiscoveryGeneration_ = generation;
+        backgroundDiscovery_ = submit("Discover", {}, [this, generation, reply = std::move(reply)](const auto &response, const auto &error) {
+            backgroundDiscovery_.clear();
             backgroundDiscovering_ = false;
+            const bool requested = std::exchange(foregroundDiscovery_, false);
+            if (requested) {
+                busy_ = false;
+                if (generation == discoveryGeneration_) showCapabilities(response, error, true);
+                else controls();
+            }
             if (generation != discoveryGeneration_) reply({}, {});
             else reply(response, error);
-        });
+        }, DashboardLoad::Background);
         return true;
     }
 
@@ -2266,10 +2280,11 @@ private:
         return value;
     }
 
-    void submit(const QString &action, const QJsonObject &request, Reply reply) {
+    DashboardProcess *submit(const QString &action, const QJsonObject &request, Reply reply,
+                             DashboardLoad loading = DashboardLoad::Foreground) {
         // The selected tool target is data, never the origin of the verification script.
-        invoke(this, source_, copy_, Workflow::verification, action, request, engine_->text().trimmed(),
-               std::move(reply), target(), productProfile_->text().trimmed());
+        return invoke(this, source_, copy_, Workflow::verification, action, request, engine_->text().trimmed(),
+                      std::move(reply), target(), productProfile_->text().trimmed(), loading);
     }
 
     void controls() {
@@ -2586,6 +2601,15 @@ private:
     }
 
     void discover() {
+        if (backgroundDiscovery_ && discoveryGeneration_ == backgroundDiscoveryGeneration_) {
+            foregroundDiscovery_ = true;
+            busy_ = true;
+            fingerprint_.clear();
+            controls();
+            status_->setText(copy_("Discovering capabilities…", "Đang dò khả năng kiểm tra…"));
+            backgroundDiscovery_->setLoading(DashboardLoad::Foreground);
+            return;
+        }
         ++discoveryGeneration_;
         busy_ = true;
         fingerprint_.clear();
@@ -2722,7 +2746,7 @@ private:
                     .arg(id.left(8), state).arg(elapsed_.elapsed() / 1000));
                 controls();
             }
-        });
+        }, DashboardLoad::Background);
     }
 
     void cancel() {
@@ -2868,6 +2892,9 @@ private:
     QString lastCapabilityOutput_;
     WorkspaceRepository deferredRepository_;
     bool backgroundDiscovering_ = false;
+    bool foregroundDiscovery_ = false;
+    unsigned backgroundDiscoveryGeneration_ = 0;
+    QPointer<DashboardProcess> backgroundDiscovery_;
     unsigned discoveryGeneration_ = 0;
     unsigned historyGeneration_ = 0;
     bool busy_ = false;
@@ -2925,10 +2952,11 @@ bool reportExportOverwritesSource(const QString &destination, const QString &rep
     return !resolved.isEmpty() && resolved.compare(QFileInfo(reportPath).canonicalFilePath(), Qt::CaseInsensitive) == 0;
 }
 
-void requestVerification(QWidget *owner, const DashboardConnection &source, const DashboardConnection &target,
-                         bool vietnamese, const QString &action, const QJsonObject &request, WorkspaceReply reply)
+DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection &source, const DashboardConnection &target,
+                                      bool vietnamese, const QString &action, const QJsonObject &request, WorkspaceReply reply,
+                                      DashboardLoad loading)
 {
-    invoke(owner, source, Copy{vietnamese}, Workflow::verification, action, request, {}, std::move(reply), target);
+    return invoke(owner, source, Copy{vietnamese}, Workflow::verification, action, request, {}, std::move(reply), target, {}, loading);
 }
 
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
@@ -3055,7 +3083,9 @@ public:
         layout->addWidget(pages_);
         buildTimeline();
         buildDetail();
-        QTimer::singleShot(0, this, &ProgressView::refresh);
+        QTimer::singleShot(0, this, [this] {
+            refresh(isVisible() ? DashboardLoad::Foreground : DashboardLoad::Background, false);
+        });
     }
 
     void retranslate(bool vietnamese)
@@ -3082,14 +3112,26 @@ public:
         }
     }
 
-    void refresh()
+    void refresh(DashboardLoad loading, bool force)
     {
-        if (reading_) return;
+        if (reading_) {
+            if (loading == DashboardLoad::Foreground && force && readProcess_) {
+                readProcess_->setLoading(DashboardLoad::Foreground);
+                foregroundRead_ = true;
+                refresh_->setEnabled(false);
+                updateStatus();
+            }
+            return;
+        }
+        if (!force && observed_.isValid() && observed_.elapsed() < 60000) return;
         reading_ = true;
-        refresh_->setEnabled(false);
+        foregroundRead_ = loading == DashboardLoad::Foreground;
+        refresh_->setEnabled(!foregroundRead_);
         updateStatus();
-        invoke(this, source_, Copy{copy_.vietnamese}, Workflow::planning, "List", {}, {}, [this](const auto &reply, const auto &error) {
+        readProcess_ = invoke(this, source_, Copy{copy_.vietnamese}, Workflow::planning, "List", {}, {}, [this](const auto &reply, const auto &error) {
             reading_ = false;
+            readProcess_.clear();
+            observed_.start();
             refresh_->setEnabled(true);
             if (reply.value("status") != "PASS") {
                 error_ = responseMessage(reply, error);
@@ -3097,11 +3139,17 @@ public:
                 return;
             }
 
-            loaded_ = true;
+            const auto updates = reply.value("result").toObject().value("progress").toArray();
             error_.clear();
+            if (loaded_ && payload_ == updates) {
+                updateStatus();
+                return;
+            }
+            loaded_ = true;
+            payload_ = updates;
             rows_.clear();
             QMap<QString, QString> repositories, plans;
-            for (const auto &value : reply.value("result").toObject().value("progress").toArray()) {
+            for (const auto &value : updates) {
                 const auto row = value.toObject();
                 const auto name = row.value("repository").toString();
                 const auto plan = row.value("planId").toString();
@@ -3117,7 +3165,7 @@ public:
             loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), plans);
             flowFilters();
             renderTimeline();
-        });
+        }, {}, {}, loading);
     }
 
 protected:
@@ -3225,7 +3273,7 @@ private:
         updates_->setFocusPolicy(Qt::NoFocus);
         layout->addWidget(updates_, 1);
 
-        connect(refresh_, &QPushButton::clicked, this, &ProgressView::refresh);
+        connect(refresh_, &QPushButton::clicked, this, [this] { refresh(DashboardLoad::Foreground, true); });
         connect(search_, &QLineEdit::textChanged, this, &ProgressView::renderTimeline);
         for (auto *field : {repository_, plan_, period_, verdict_})
             connect(field, &QComboBox::currentIndexChanged, this, &ProgressView::renderTimeline);
@@ -3321,7 +3369,7 @@ private:
     void updateStatus()
     {
         QString message;
-        if (reading_)
+        if (reading_ && (foregroundRead_ || !loaded_))
             message = copy_("Refreshing development updates…", "Đang làm mới cập nhật phát triển…");
         else if (!error_.isEmpty())
             message = loaded_ ? copy_("Showing previous updates · %1", "Đang hiển thị cập nhật trước đó · %1").arg(error_) : error_;
@@ -3574,7 +3622,10 @@ private:
     QList<QJsonObject> rows_;
     QJsonObject detail_;
     QString error_;
-    bool loaded_ = false, reading_ = false;
+    bool loaded_ = false, reading_ = false, foregroundRead_ = false;
+    QElapsedTimer observed_;
+    QJsonArray payload_;
+    QPointer<DashboardProcess> readProcess_;
     int matching_ = 0, returnScroll_ = 0, filterColumns_ = 0;
     QStackedWidget *pages_;
     QWidget *timeline_, *details_;
@@ -3595,9 +3646,9 @@ void retranslateProgressView(QWidget *view, bool vietnamese)
     if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->retranslate(vietnamese);
 }
 
-void refreshProgressView(QWidget *view)
+void refreshProgressView(QWidget *view, DashboardLoad loading, bool force)
 {
-    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refresh();
+    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refresh(loading, force);
 }
 
 QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)

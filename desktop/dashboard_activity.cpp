@@ -672,6 +672,7 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     if (path.isEmpty())
         state_->setText(text("Select a local repository to view runs.", "Chọn kho mã cục bộ để xem lượt chạy."));
     if (isVisible()) refresh();
+    else cancelActivityRead();
 }
 
 QJsonObject DashboardActivity::selected() const
@@ -721,8 +722,9 @@ void DashboardActivity::updateActions()
     const auto selection = selected();
     const auto id = selection.value("runId").toString();
     const bool completed = !selection.value("reportPath").toString().isEmpty();
-    const bool actionable = !busy_ && !stale_;
-    previous_->setEnabled(!busy_ && offset_ > 0);
+    const bool waiting = interactiveBusy();
+    const bool actionable = !waiting && !stale_;
+    previous_->setEnabled(!waiting && offset_ > 0);
     next_->setEnabled(actionable && nextOffset_ >= 0);
     copy_->setEnabled(actionable && !id.isEmpty());
     const bool hasRuns = model_->rowCount() > 0;
@@ -731,12 +733,12 @@ void DashboardActivity::updateActions()
     const bool filtered = !exactRun_.isEmpty() || !search_->text().trimmed().isEmpty()
         || !kind_->currentData().toString().isEmpty() || !verdict_->currentData().toString().isEmpty()
         || !period_->currentData().toString().isEmpty() || !repositoryFilter_->currentData().toString().isEmpty();
-    emptyTitle_->setText(busy_ ? text("Reading local runs…", "Đang đọc lượt chạy cục bộ…")
+    emptyTitle_->setText(waiting ? text("Reading local runs…", "Đang đọc lượt chạy cục bộ…")
         : filtered ? text("No matches in this view", "Không có kết quả phù hợp")
                    : text("Local verification results", "Kết quả kiểm chứng cục bộ"));
     emptyHelp_->setText(text("Complete a check in Testing or a workload in Benchmark to collect local results. Adjust the filters to find existing runs.",
                             "Hoàn tất một lượt trong Kiểm thử hoặc Đo kiểm để lưu kết quả cục bộ. Điều chỉnh bộ lọc để tìm lượt chạy đã lưu."));
-    emptyHelp_->setVisible(!busy_);
+    emptyHelp_->setVisible(!waiting);
     if (!inspect_) return;
     if (id != displayedRun_) {
         displayedRun_ = id;
@@ -767,24 +769,52 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
     return true;
 }
 
-void DashboardActivity::refreshIfStale(int seconds)
+bool DashboardActivity::interactiveBusy() const
 {
-    if (!busy_ && QDateTime::currentMSecsSinceEpoch() - observedAt_ >= seconds * 1000) refresh();
+    return busy_ && (!readingActivity_ || foregroundRead_ || !observedAt_);
 }
 
-void DashboardActivity::refresh()
+void DashboardActivity::cancelActivityRead()
+{
+    if (!activityRead_) return;
+    activityRead_->cancel();
+    activityRead_->deleteLater();
+    activityRead_.clear();
+    readingActivity_ = false;
+    busy_ = false;
+}
+
+void DashboardActivity::refreshIfStale(int seconds, DashboardLoad loading)
+{
+    if (QDateTime::currentMSecsSinceEpoch() - observedAt_ < seconds * 1000) return;
+    if (!busy_) refresh(loading);
+}
+
+void DashboardActivity::refresh(DashboardLoad loading)
 {
     debounce_->stop();
+    const bool foreground = loading == DashboardLoad::Foreground;
     if (busy_) {
-        if (!readingActivity_ || requestedGeneration_ != observationGeneration_) queued_ = true;
-        return;
+        if (!foreground) return;
+        if (!readingActivity_) {
+            queued_ = true;
+            return;
+        }
+        if (requestedGeneration_ == observationGeneration_) {
+            foregroundRead_ = true;
+            if (activityRead_) activityRead_->setLoading(loading);
+            updateActions();
+            return;
+        }
+        cancelActivityRead();
     }
     if (target_.repository.isEmpty()) return;
     readingActivity_ = true;
+    foregroundRead_ = foreground;
     requestedGeneration_ = observationGeneration_;
     busy_ = true;
     updateActions();
-    state_->setText(text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"));
+    if (interactiveBusy()) state_->setText(text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"));
     QJsonObject request{{"limit", PageSize}, {"offset", offset_}};
     const auto kind = kind_->currentData().toString();
     const auto status = verdict_->currentData().toString();
@@ -803,7 +833,8 @@ void DashboardActivity::refresh()
     if (repository == "*") request.insert("repositories", QJsonArray::fromStringList(repositories_));
     else if (!repository.isEmpty()) request.insert("repositories", QJsonArray{repository});
     const auto generation = observationGeneration_;
-    requestVerification(this, source_, target_, vietnamese_, "Activity", request, [this, generation](const auto &response, const auto &error) {
+    activityRead_ = requestVerification(this, source_, target_, vietnamese_, "Activity", request, [this, generation](const auto &response, const auto &error) {
+        activityRead_.clear();
         busy_ = false;
         readingActivity_ = false;
         bool inspect = false;
@@ -853,7 +884,7 @@ void DashboardActivity::refresh()
         updateActions();
         if (inspect && generation == observationGeneration_) command("Status");
         if (std::exchange(queued_, false)) refresh();
-    });
+    }, loading);
 
 }
 
@@ -1000,7 +1031,8 @@ void DashboardActivity::setPlanObservation(const QJsonObject &observation)
 void DashboardActivity::command(const QString &action)
 {
     const auto row = selected();
-    if (row.isEmpty() || busy_ || stale_ || !detail_) return;
+    if (row.isEmpty() || interactiveBusy() || stale_ || !detail_) return;
+    cancelActivityRead();
     auto runTarget = target_;
     runTarget.repository = row.value("repository").toString();
     runTarget.revision = row.value("revision").toString();
@@ -1024,7 +1056,8 @@ void DashboardActivity::command(const QString &action)
 
 void DashboardActivity::exportSelection()
 {
-    if (busy_ || stale_) return;
+    if (interactiveBusy() || stale_) return;
+    cancelActivityRead();
     const auto runs = selectedRuns();
     if (runs.isEmpty()) return;
     const auto run = runs.size() == 1 ? runs.first().toObject() : QJsonObject{};
@@ -1061,6 +1094,9 @@ void DashboardActivity::exportSelection()
     }
 
     if (action == full) {
+        // The save dialog can process a scheduled refresh before the export starts.
+        if (interactiveBusy()) return;
+        cancelActivityRead();
         auto runTarget = target_;
         runTarget.repository = run.value("repository").toString();
         runTarget.revision = run.value("revision").toString();

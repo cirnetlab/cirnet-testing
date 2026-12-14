@@ -64,6 +64,7 @@ private slots:
     void workspaceSettingsAndResize();
     void presentationPolish();
     void backgroundPreloadAndRefresh();
+    void loadingPolicyMeasurement();
     void nativeSession();
     void nativeAppearance();
     void independentWorkflow();
@@ -358,8 +359,8 @@ void DashboardTest::homeDoesNotReuseFailedEvidence()
             return label->isVisible() && label->text().contains("Bound test report");
         });
     };
+    QTRY_VERIFY(showsBoundReport());
     QTRY_COMPARE(refresh->text(), "Refresh");
-    QVERIFY(showsBoundReport());
     QFile marker(settings.profile);
     QVERIFY(marker.open(QIODevice::WriteOnly));
     marker.close();
@@ -655,6 +656,71 @@ void DashboardTest::backgroundPreloadAndRefresh()
     QCOMPARE(testHistory->currentData().toString(), savedId);
     QCOMPARE(requests().count("action:History\n"), 2);
     QCOMPARE(requests().count("action:Discover\n"), 1);
+}
+
+
+void DashboardTest::loadingPolicyMeasurement()
+{
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    const QStringList markers{"trace-background", "slow-background-continuity"};
+    for (const auto &name : QStringList{"scripts/development-plan.ps1", "scripts/run-verification.ps1"} + markers) {
+        QFile marker(checkout.filePath(name));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+    }
+    const auto trace = checkout.filePath("background-requests.log");
+    QFile::remove(trace);
+    const auto cleanup = qScopeGuard([&] {
+        for (const auto &name : markers) QFile::remove(checkout.filePath(name));
+    });
+    const auto requests = [&trace] {
+        QFile log(trace);
+        return log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray{};
+    };
+    QSettings preferences(root_.filePath("loading-policy.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", true);
+    Dashboard window(connection_, preferences);
+    window.show();
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    auto *indicator = window.findChild<QWidget *>("workspaceLoadingBar");
+    auto *timer = window.findChild<QTimer *>("workspaceBackgroundRefresh");
+    auto *records = window.findChild<QTableView *>("records");
+    QVERIFY(nav && indicator && timer && records);
+    nav->setCurrentRow(11);
+    QTRY_VERIFY_WITH_TIMEOUT(requests().contains("query:Continuity\n"), 12000);
+    QTest::qWait(300);
+    const bool backgroundIndicator = indicator->isVisible();
+
+    QElapsedTimer navigation;
+    navigation.start();
+    nav->setCurrentRow(3);
+    QTRY_VERIFY_WITH_TIMEOUT(records->model()->rowCount() > 0, 6000);
+    const auto ready = navigation.elapsed();
+    QTRY_VERIFY_WITH_TIMEOUT(requests().contains("query:Overview\n"), 6000);
+    const int originalLists = requests().count("action:List\n");
+    QVERIFY(originalLists > 0);
+    QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
+    QTest::qWait(2400);
+    const int repeatedLists = requests().count("action:List\n") - originalLists;
+    const int taskReads = requests().count("query:Tasks\n");
+    qInfo() << "Loading measurement: background bar" << backgroundIndicator << "foreground data ready (ms)" << ready
+            << "additional planning reads with fresh cache" << repeatedLists << "Tasks reads" << taskReads;
+    QCOMPARE(taskReads, 1);
+    if (!qEnvironmentVariableIsSet("CIRNET_LOADING_BASELINE")) {
+        QVERIFY(!backgroundIndicator);
+        QVERIFY(ready < 1000);
+        QCOMPARE(repeatedLists, 0);
+
+        nav->setCurrentRow(11);
+        auto *automatic = window.findChild<QCheckBox *>("settingsAutoRefresh");
+        QVERIFY(automatic && automatic->isChecked());
+        automatic->setChecked(false);
+        QVERIFY(!timer->isActive());
+        const auto beforeDisabledRefresh = requests().size();
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
+        QTest::qWait(400);
+        QCOMPARE(requests().size(), beforeDisabledRefresh);
+    }
 }
 
 void DashboardTest::nativeSession()
@@ -1166,9 +1232,18 @@ void DashboardTest::operationalControls()
     records->item(0)->setCheckState(Qt::Unchecked);
     QVERIFY(!preview->isEnabled());
     QVERIFY(!apply->isEnabled());
+    records->item(0)->setCheckState(Qt::Checked);
+    preview->click();
+    QTRY_VERIFY(apply->isEnabled());
+    QTimer::singleShot(0, &window, [] {
+        if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            dialog->button(QMessageBox::Yes)->click();
+    });
+    apply->click();
     planning->findChild<QPushButton *>("planGitClose")->click();
-
     nav->setCurrentRow(6);
+    QTRY_COMPARE(state->text(), "Published");
+
     auto *testing = window.findChild<QWidget *>("testingWorkspace");
     QVERIFY(testing);
     auto *configuration = testing->findChild<QToolButton *>("verificationConfiguration");
@@ -1271,6 +1346,13 @@ void DashboardTest::loadingIndicatorTracksOperations()
     command.program = connection_.shell;
     command.arguments = {"-Query", "Slow", "-Repository", connection_.repository};
     command.timeoutMs = 5000;
+    command.loading = DashboardLoad::Background;
+    DashboardProcess background(command, &window);
+    QSignalSpy backgroundDone(&background, &DashboardProcess::completed);
+    QTest::qWait(230);
+    QVERIFY(indicator->isHidden());
+
+    command.loading = DashboardLoad::Foreground;
     DashboardProcess *first = new DashboardProcess(command, &window);
     DashboardProcess *second = new DashboardProcess(command, &window);
     QTRY_VERIFY(indicator->isVisible());
@@ -1284,7 +1366,30 @@ void DashboardTest::loadingIndicatorTracksOperations()
     delete first;
     QTest::qWait(180);
     QVERIFY(indicator->isVisible());
+    QSignalSpy cancelled(second, &DashboardProcess::settled);
+    second->cancel();
+    second->cancel();
+    QCOMPARE(cancelled.count(), 1);
+    QTRY_VERIFY(indicator->isHidden());
+    QCOMPARE(backgroundDone.count(), 0);
     delete second;
+
+    background.setLoading(DashboardLoad::Foreground);
+    QTRY_VERIFY(indicator->isVisible());
+    background.setLoading(DashboardLoad::Background);
+    QTRY_VERIFY(indicator->isHidden());
+    background.cancel();
+    QCOMPARE(backgroundDone.count(), 0);
+
+    auto *scope = new QWidget(&window);
+    scope->show();
+    DashboardProcess scoped(command, &window, scope);
+    QTRY_VERIFY(indicator->isVisible());
+    scope->hide();
+    QTRY_VERIFY(indicator->isHidden());
+    scope->show();
+    QTRY_VERIFY(indicator->isVisible());
+    scoped.cancel();
     QTRY_VERIFY(indicator->isHidden());
 
     command.timeoutMs = 600;
