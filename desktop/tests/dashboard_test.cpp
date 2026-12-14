@@ -1083,29 +1083,50 @@ void DashboardTest::nativeColorPicker()
         window.findChild<QListWidget *>("navigation")->setCurrentRow(11);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        auto *control = window.findChild<QPushButton *>("settingsAccentColor");
-        QVERIFY(control && control->isVisible());
-        control->click();
-        QPointer<QDialog> dialog = window.findChild<QDialog *>("settingsColorPicker");
-        QVERIFY(dialog && QTest::qWaitForWindowExposed(dialog.data()));
-        QCOMPARE(dialog->windowTitle(), vietnamese ? "Màu nhấn" : "Accent color");
-        QVERIFY(dialog->screen()->availableGeometry().contains(dialog->frameGeometry()));
-        auto *hex = dialog->findChild<QLineEdit *>("settingsColorHex");
-        auto *plane = dialog->findChild<QWidget *>("settingsColorPlane");
-        QVERIFY(hex && plane);
-        QVERIFY(!dialog->findChild<QWidget *>("settingsColorPreview"));
-        QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
-        const auto initialAccent = window.palette().color(QPalette::Highlight);
-        const auto initialText = control->text();
-        hex->setText(vietnamese ? "#148E86" : "#3478DD");
-        QTest::qWait(100);
-        QCOMPARE(control->text(), initialText);
-        QCOMPARE(window.palette().color(QPalette::Highlight), initialAccent);
-        const auto file = vietnamese ? "color-picker-vi-dark.png" : "color-picker-en-light.png";
-        QVERIFY(dialog->grab().save(QDir(evidence).filePath(file)));
-        QTest::keyClick(hex, Qt::Key_Escape);
-        QTRY_VERIFY(!dialog);
-        QVERIFY(!preferences.contains("appearance/accent"));
+        auto *advanced = window.findChild<QToolButton *>("settingsAdvanced");
+        QVERIFY(advanced);
+        advanced->click();
+        const struct {
+            const char *control;
+            const char *key;
+            const char *english;
+            const char *vietnamese;
+        } channels[] = {
+            {"settingsAccentColor", "accent", "Accent color", "Màu nhấn"},
+            {"settingsBackground", "background", "Background color", "Màu nền"},
+            {"settingsForeground", "foreground", "Text color", "Màu chữ"}
+        };
+        for (const auto &entry : channels) {
+            auto *control = window.findChild<QPushButton *>(entry.control);
+            QVERIFY(control && control->isVisible());
+            const auto original = control->text();
+            control->click();
+            QPointer<QDialog> dialog = window.findChild<QDialog *>("settingsColorPicker");
+            QVERIFY(dialog && QTest::qWaitForWindowExposed(dialog.data()));
+            QCOMPARE(dialog->windowTitle(), QString::fromUtf8(vietnamese ? entry.vietnamese : entry.english));
+            QVERIFY(dialog->screen()->availableGeometry().contains(dialog->frameGeometry()));
+            auto *hex = dialog->findChild<QLineEdit *>("settingsColorHex");
+            auto *plane = dialog->findChild<QWidget *>("settingsColorPlane");
+            auto *apply = dialog->findChild<QPushButton *>("settingsColorApply");
+            auto *cancel = dialog->findChild<QPushButton *>("settingsColorCancel");
+            const auto samples = dialog->findChildren<QPushButton *>("settingsSuggestedColor");
+            QVERIFY(hex && plane && apply && cancel);
+            QVERIFY(!dialog->findChild<QWidget *>("settingsColorPreview"));
+            QCOMPARE(apply->size(), cancel->size());
+            QCOMPARE(samples.size(), 7);
+            QVERIFY(samples.first()->isChecked());
+            QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
+            samples.last()->click();
+            QVERIFY(samples.last()->isChecked());
+            QVERIFY(!samples.first()->isChecked());
+            QCOMPARE(control->text(), original);
+            const auto file = QStringLiteral("color-picker-%1-%2.png")
+                .arg(QString::fromLatin1(entry.key), vietnamese ? "vi-dark" : "en-light");
+            QVERIFY(dialog->grab().save(QDir(evidence).filePath(file)));
+            QTest::keyClick(hex, Qt::Key_Escape);
+            QTRY_VERIFY(!dialog);
+            QVERIFY(!preferences.contains(QStringLiteral("appearance/") + entry.key));
+        }
     }
 }
 

@@ -54,7 +54,6 @@ public:
     std::function<bool()> connectionChangeAllowed;
 
 signals:
-    void appearancePreviewRequested(const DashboardAppearance &appearance);
     void appearanceApplied(const DashboardAppearance &appearance);
     void preferencesChanged(bool vietnamese, bool autoRefresh);
     void connectionSaved(const DashboardConnection &connection);
@@ -80,7 +79,6 @@ private:
     void commitConnection(const DashboardConnection &next, Message message);
     DashboardConnection connectionDraft() const;
     bool connectionChanged(const DashboardConnection &next) const;
-    void previewAppearance();
     void saveAppearance();
     void updateAppearanceControls();
     void pickAppearanceColor(QColor DashboardAppearance::*channel, const QColor &fallback);

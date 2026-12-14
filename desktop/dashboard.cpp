@@ -702,7 +702,6 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
         fontSize_ = value.interfaceSize;
         applyAppearance();
     };
-    connect(settings_, &DashboardSettings::appearancePreviewRequested, this, paintAppearance);
     connect(settings_, &DashboardSettings::appearanceApplied, this, [this, paintAppearance](const DashboardAppearance &value) {
         value.save(preferences_);
         preferences_.setValue("light", value.isLight());
@@ -2195,6 +2194,7 @@ void Dashboard::applyAppearance()
         {"focus", light_ ? "#165abb" : "#92c9ff"},
         {"selection", light_ ? "#dcecff" : "#274765"},
         {"primary", light_ ? "#155cbc" : "#183f6c"},
+        {"primaryHover", light_ ? "#124fa2" : "#23558b"},
         {"good", light_ ? "#166555" : "#80dac2"},
         {"warn", light_ ? "#855100" : "#ffd391"},
         {"bad", light_ ? "#a9313f" : "#ff9da8"},
@@ -2374,10 +2374,10 @@ void Dashboard::applyAppearance()
         QComboBox QAbstractItemView { background: @panel@; color: @ink@; selection-background-color: @selection@; }
         QFrame#panelDivider { color: @line@; }
         QPushButton#settingsColorDefault {
-            color: @muted@; background: transparent; border: 1px solid transparent; padding: 5px 2px;
-            font-size: @secondaryActionSize@; text-decoration: underline;
+            color: @muted@; background: transparent; border: 1px solid transparent;
+            border-radius: 8px; padding: 5px 8px; font-size: @secondaryActionSize@;
         }
-        QPushButton#settingsColorDefault:hover { color: @ink@; }
+        QPushButton#settingsColorDefault:hover { color: @ink@; background: @soft@; }
         QPushButton#settingsColorDefault:focus { border-color: @focus@; }
         QLineEdit { min-height: 19px; }
         QPushButton { min-height: 17px; }
@@ -2412,6 +2412,16 @@ void Dashboard::applyAppearance()
         QHeaderView::section:horizontal:hover { border-right-color: @focus@; }
         QTextBrowser { background: @panel@; border: 0; selection-background-color: @selection@; selection-color: @ink@; }
         QDialog { background: @panel@; }
+        QDialog#settingsColorPicker QLabel[colorPickerLabel="true"] { font-weight: 600; }
+        QLineEdit#settingsColorHex, QPushButton#settingsColorApply, QPushButton#settingsColorCancel {
+            border-radius: 8px; padding: 6px 10px; font-weight: 600;
+        }
+        QLineEdit#settingsColorHex, QPushButton#settingsColorCancel { background: @soft@; }
+        QLineEdit#settingsColorHex:hover, QPushButton#settingsColorCancel:hover { background: @selection@; }
+        QLineEdit#settingsColorHex:focus { background: @panel@; border-color: @focus@; }
+        QPushButton#settingsColorApply:enabled:hover { background: @primaryHover@; border-color: @primaryHover@; }
+        QPushButton#settingsColorApply:focus { border-color: @focus@; }
+        QPushButton#settingsColorApply:disabled { background: @soft@; color: @muted@; border-color: @line@; }
         QPlainTextEdit, QTabWidget::pane { background: @panel@; border: 1px solid @line@; border-radius: 7px; }
         QTabWidget#dashboardTabs::pane, QTabWidget#reportTabs::pane { background: @canvas@; border: 0; }
         QProgressBar { background: @soft@; border: 1px solid @line@; border-radius: 5px;

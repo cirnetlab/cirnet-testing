@@ -74,8 +74,6 @@ void AppearanceTest::previewApplyAndReset()
     settings.show();
 
     DashboardAppearance preview;
-    connect(&settings, &DashboardSettings::appearancePreviewRequested, &settings,
-        [&preview](const DashboardAppearance &appearance) { preview = appearance; });
     connect(&settings, &DashboardSettings::appearanceApplied, &settings,
         [&preferences, &preview](const DashboardAppearance &appearance) {
             preview = appearance;
@@ -127,6 +125,7 @@ void AppearanceTest::previewApplyAndReset()
         QVERIFY(control);
         const bool accent = qstrcmp(field, "settingsAccentColor") == 0;
         const auto appliedText = control->text();
+        const auto applied = preview;
         control->click();
         QPointer<QDialog> picker = settings.findChild<QDialog *>("settingsColorPicker");
         QVERIFY(picker);
@@ -137,11 +136,12 @@ void AppearanceTest::previewApplyAndReset()
         auto *apply = actions->button(QDialogButtonBox::Ok);
         auto *plane = picker->findChild<QWidget *>("settingsColorPlane");
         auto *hue = picker->findChild<QSlider *>("settingsColorHue");
-        auto *sample = picker->findChild<QWidget *>("settingsColorPreview");
-        auto *contrast = picker->findChild<QLabel *>("settingsColorContrast");
+        const auto suggestions = picker->findChildren<QPushButton *>("settingsSuggestedColor");
         QVERIFY(plane && hue);
-        QCOMPARE(sample != nullptr, !accent);
-        QCOMPARE(contrast != nullptr, !accent);
+        QVERIFY(!picker->findChild<QWidget *>("settingsColorPreview"));
+        QCOMPARE(suggestions.size(), 7);
+        QVERIFY(suggestions.first()->isChecked());
+        QCOMPARE(apply->size(), actions->button(QDialogButtonBox::Cancel)->size());
         QCOMPARE(picker->findChildren<QLineEdit *>().size(), 1);
         QCOMPARE(hue->orientation(), Qt::Vertical);
         hex->setText("#nothex");
@@ -160,29 +160,21 @@ void AppearanceTest::previewApplyAndReset()
         const auto selected = hex->text();
         QTest::keyClick(plane, Qt::Key_Up, Qt::ShiftModifier);
         QVERIFY(hex->text() != selected);
-        if (accent) {
-            QPushButton *suggestion = nullptr;
-            for (auto *candidate : picker->findChildren<QPushButton *>()) {
-                if (candidate->isCheckable() && candidate->accessibleName().endsWith("#3478DD"))
-                    suggestion = candidate;
-            }
-            QVERIFY(suggestion);
-            suggestion->click();
-            QCOMPARE(hex->text(), QString("#3478DD"));
-            QVERIFY(suggestion->isChecked());
-            suggestion->click();
-            QVERIFY(suggestion->isChecked());
-            hex->setText("#336699");
-            QVERIFY(!suggestion->isChecked());
-        }
+        auto *suggestion = suggestions.at(1);
+        suggestion->click();
+        QCOMPARE(hex->text(), suggestion->accessibleName().right(7));
+        QVERIFY(suggestion->isChecked());
+        suggestion->click();
+        for (auto *sample : suggestions)
+            QCOMPARE(sample->isChecked(), sample == suggestion);
+        suggestions.first()->click();
+        QVERIFY(suggestions.first()->isChecked());
+        QVERIFY(!suggestion->isChecked());
         hex->setText(color.name().mid(1));
+        QVERIFY(!suggestion->isChecked());
         QVERIFY(apply->isEnabled());
-        if (accent) {
-            QCOMPARE(control->text(), appliedText);
-            QVERIFY(!DashboardAppearance::load(preferences).accent.isValid());
-        } else {
-            QTRY_COMPARE(control->text(), color.name().toUpper());
-        }
+        QCOMPARE(control->text(), appliedText);
+        QVERIFY(DashboardAppearance::load(preferences) == applied);
         const auto captures = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
         if (!captures.isEmpty() && accept && accent)
             QVERIFY(picker->grab().save(QDir(captures).filePath("settings-color-picker.png")));
@@ -190,11 +182,14 @@ void AppearanceTest::previewApplyAndReset()
         QVERIFY(action);
         action->click();
         QTRY_VERIFY(!picker);
+        QCOMPARE(control->text(), accept ? color.name().toUpper() : appliedText);
     };
     customColor("settingsAccentColor", QColor("#659ee0"), false);
     QVERIFY(!preview.accent.isValid());
     customColor("settingsAccentColor", QColor("#659ee0"), true);
+    customColor("settingsBackground", QColor("#121926"), false);
     customColor("settingsBackground", QColor("#121926"), true);
+    customColor("settingsForeground", QColor("#e8f1fb"), false);
     customColor("settingsForeground", QColor("#e8f1fb"), true);
     QCOMPARE(preview.accent, QColor("#659ee0"));
     QCOMPARE(preview.background, QColor("#121926"));
