@@ -106,7 +106,14 @@ Inspect pointers and seals.
     Assert ($resumed.CheckpointId -ceq $shared.CheckpointId -and !$resumed.ReferenceProblems.Count) 'Shared resume lost the exact binding.'
     $blocked = & $manager resume @scope -TaskId storage-shared -RelatedRoot @{'cirnet-future-tool'=$primary}
     Assert ($blocked.ReferenceProblems.Count -gt 0) 'Shared resume accepted the wrong related worktree.'
-    Write-Output 'PASS resolver, discovery, namespace isolation and shared worktree seals'
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Migrate','-Area','checkpoints')
+    Assert ($catalog.items.Count -eq 1 -and $catalog.items[0].id -ceq 'storage-local') 'The repository catalog exposed the wrong checkpoint.'
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Migrate','-Area','shared')
+    Assert ($catalog.items.Count -eq 1 -and $catalog.items[0].id -ceq 'storage-shared') 'The shared catalog exposed the wrong checkpoint.'
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Archive','-Area','checkpoints')
+    Assert ($catalog.items.Count -eq 0) 'An open checkpoint appeared as an archive candidate.'
+    $null = Invoke-Storage @('-Action','List','-Operation','Cleanup','-ConfirmChange','-ExpectedPreview',('a'*64)) 'read-only'
+    Write-Output 'PASS resolver, dynamic discovery, scoped catalogs and shared worktree seals'
 
     $move = @('-Action','migrate','-Area','CHECKPOINTS','-Item','storage-local','-TargetRoot',$target)
     $preview = Invoke-Storage $move
@@ -128,14 +135,18 @@ Inspect pointers and seals.
     $file = Join-Path $artifact 'build.json'
     [IO.File]::WriteAllText($file, 'artifact fixture')
     $lock = [IO.File]::Open((Join-Path $artifact 'build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-    $archive = @('-Action','Archive','-Area','artifacts','-Item','dashboard')
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Archive','-Area','artifacts')
+    Assert ($catalog.items.Count -eq 1 -and $catalog.items[0].path -ceq $artifact) 'Artifact catalog did not select the resolved folder.'
+    $archive = @('-Action','Archive','-Area','artifacts','-Item',$catalog.items[0].id)
     try { $null = Invoke-Storage $archive 'active build' }
     finally { $lock.Dispose() }
     $preview = Invoke-Storage $archive
     [IO.File]::WriteAllText($file, 'new fixture bytes')
     $null = Apply-Storage $archive $preview 'preview changed'
     $archived = Apply-Storage $archive (Invoke-Storage $archive)
-    $restoreArgs = @('-Action','Restore','-Area','artifacts','-Item','dashboard','-TargetRoot',$restore)
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Restore','-Area','artifacts')
+    Assert ($catalog.items.Count -eq 1 -and $catalog.items[0].state -ceq 'archived') 'Archive catalog did not resolve the receipt.'
+    $restoreArgs = @('-Action','Restore','-Area','artifacts','-Item',$catalog.items[0].id,'-TargetRoot',$restore)
     $restored = Apply-Storage $restoreArgs (Invoke-Storage $restoreArgs)
     Assert ((Get-FileHash $file).Hash -ceq (Get-FileHash (Join-Path $restored.plan.destination 'build.json')).Hash) 'Restored bytes differ.'
     [IO.File]::WriteAllText((Join-Path $archived.plan.destination 'payload/build.json'), 'tampered')
@@ -166,7 +177,9 @@ Inspect pointers and seals.
     [void][IO.Directory]::CreateDirectory($stage)
     [IO.File]::WriteAllText((Join-Path $stage 'stage.json'), ('{"schemaVersion":1,"kind":"cirnet-storage-stage","id":"' + $id + '"}'))
     [IO.File]::WriteAllText((Join-Path $stage 'incomplete.tmp'), 'partial')
-    $cleanup = @('-Action','Cleanup','-Item',$id)
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Cleanup')
+    Assert ($catalog.items.Count -eq 1 -and $catalog.items[0].id -ceq $id) 'Cleanup catalog did not validate the staging transaction.'
+    $cleanup = @('-Action','Cleanup','-Item',$catalog.items[0].id)
     $preview = Invoke-Storage $cleanup
     $lock = [IO.File]::Open((Join-Path $main '.cirnet/storage-operation.lock'), 'Open', 'ReadWrite', 'None')
     try { $null = Apply-Storage $cleanup $preview 'holds this root' }
@@ -175,8 +188,18 @@ Inspect pointers and seals.
     Assert (!(Test-Path -LiteralPath $stage) -and (Test-Path -LiteralPath $file)) 'Recovery removed data outside staging.'
     if ($IsWindows) {
         $env:CIRNET_STORAGE = $env:CIRNET_LOCAL_STORAGE_ROOT = $null
-        $configure = @('-Action','Configure','-Root',$main)
-        $null = Apply-Storage $configure (Invoke-Storage $configure)
+        $null = New-Worktree 'discovery/another' 'https://github.com/cirnetlab/cirnet-discovered.git'
+        $discovery = Join-Path $fixture 'discovery'
+        $configure = @('-Action','Configure','-Root',$main,'-DiscoveryRoot',$discovery)
+        $preview = Invoke-Storage $configure
+        Assert ($preview.plan.discoveryRoot -ceq $discovery) 'The preview did not bind the discovery folder.'
+        $null = Apply-Storage @('-Action','Configure','-Root',$main,'-DiscoveryRoot',$fixture) $preview 'preview changed'
+        $null = Apply-Storage $configure $preview
+        $profileData = Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'CIRNET/storage.json') -Raw | ConvertFrom-Json -AsHashtable
+        Assert ($profileData.Count -eq 2 -and $profileData.root -ceq $main) 'Saving discovery changed the root profile schema.'
+        $configured = Invoke-Storage @('-Action','Inspect')
+        Assert ($configured.discovery -ceq $discovery -and $configured.repositories.id -ccontains 'cirnet-discovered') 'The saved discovery folder was not reused.'
+        Assert ($configured.repositories.id -cnotcontains 'cirnet-future-tool') 'The saved discovery folder was ignored.'
         Assert ((Invoke-Storage @('-Action','Inspect')).source -ceq 'profile') 'Saved profile was not selected by the CLI.'
         Assert ((& $manager resume @scope -TaskId storage-local).CheckpointId -ceq $single.CheckpointId) 'Agent cannot read saved storage configuration.'
     }

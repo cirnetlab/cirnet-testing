@@ -135,15 +135,23 @@ legacy environment configuration continues using `cirnet-rules`. Checkpoint
 namespace conflicts are reported for explicit resolution. Set TEMP, TMP and
 TMPDIR for tests that require an owned scratch directory.
 
-The Storage panel and `scripts/continuity/storage.ps1` use the same preview.
-Choose `Inspect`, `Configure`, `Migrate`, `Archive`, `Restore` or `Cleanup`.
-Migration requires `-TargetRoot`. Select `-Area checkpoints|shared|artifacts`
-and `-Item` with the task ID or a direct artifact directory name. Restore
-reads the selected root's archive and can target another root. Preview shows
-resolved paths, size, dependencies and integrity. Apply repeats the same
-arguments with `-ConfirmChange -ExpectedPreview <fingerprint>`. A changed
-preview, existing destination, unsafe path or held build/run lock blocks
-publication of the copy.
+In **General**, validate the shared root and repository discovery folder
+before saving. One confirmed profile configures all eligible repositories.
+**Repositories** lists worktrees, health and usage and opens resolved local
+folders. **Lifecycle** lists eligible data for Migrate, Archive, Restore or
+Cleanup and requires a reviewed preview before confirmation.
+
+The same preview is available through `scripts/continuity/storage.ps1`.
+Use `-Action List -Operation Migrate|Archive|Restore|Cleanup` to browse candidates
+without writing storage. Pass `-Repository` and `-Area checkpoints|shared|artifacts`
+to scope the list. If `nextOffset` is present, pass it back as `-Offset`.
+Pass the selected `-Item` to the lifecycle operation. Migration requires
+`-TargetRoot`. Restore reads the selected root's archive and can target
+another root. `Configure` accepts `-DiscoveryRoot` along with `-Root`.
+Preview shows resolved paths, size, dependencies and integrity. Apply repeats
+the same arguments with `-ConfirmChange -ExpectedPreview <fingerprint>`.
+A changed preview, existing destination, unsafe path or held build/run lock
+blocks publication of the copy.
 
 Migration and archive retain the original bytes and absolute references.
 Archive requires a closed checkpoint. Migration supports a paused checkpoint

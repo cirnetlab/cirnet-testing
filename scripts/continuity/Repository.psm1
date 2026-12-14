@@ -144,6 +144,12 @@ function Get-CirnetStorageConfigPath {
     Resolve-CirnetPath $folder 'CIRNET/storage.json'
 }
 
+function Get-CirnetStorageDiscoveryPath([string]$Root) {
+    $profileDirectory = Split-Path -Parent (Get-CirnetStorageConfigPath)
+    $identity = Get-ContinuityTextHash $Root
+    Resolve-CirnetPath $profileDirectory "storage-discovery/$identity.json"
+}
+
 function Resolve-CirnetStorageBase($Repository, [string]$Path) {
     if (!$Path -or ($IsWindows -and $Path -match '^[\\/]{2}')) {
         throw 'CIRNET storage requires an existing absolute local directory.'
@@ -455,7 +461,7 @@ function Compare-ContinuityGit($Saved, $Current) {
 }
 
 Export-ModuleMember -Function Get-ContinuityRepository, Get-ContinuityHead, Get-ContinuityLocalOrigin, Get-ContinuityLocalStorage,
-    Get-CirnetRepositoryId, Get-CirnetStorageConfigPath, Resolve-CirnetStorageBase, Get-CirnetStorageSelection, Get-CirnetStorageConfiguration,
+    Get-CirnetRepositoryId, Get-CirnetStorageConfigPath, Get-CirnetStorageDiscoveryPath, Resolve-CirnetStorageBase, Get-CirnetStorageSelection, Get-CirnetStorageConfiguration,
     Get-CirnetStorageNamespace, Assert-CirnetStoragePath, Get-ContinuityValueHash, Test-ContinuityWorktree,
     Test-ContinuityReferenceConflict, Get-ContinuityIndexEntries, Get-ContinuityTextHash,
     Assert-ContinuityDestination, Test-ContinuityInside, Resolve-ContinuityFile, Get-ContinuityFileDigest,

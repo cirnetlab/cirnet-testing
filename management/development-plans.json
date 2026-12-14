@@ -1246,6 +1246,101 @@
           }
         }
       ]
+    },
+    {
+      "versions": [
+        {
+          "revisionNumber": 1,
+          "savedAt": "2026-12-14T15:49:48.9483442Z",
+          "record": {
+            "id": "storage-management-ui-redesign",
+            "kind": "plan",
+            "title": "Storage Management UI/UX redesign",
+            "parentId": null,
+            "scope": "repository",
+            "repository": "cirnet-testing",
+            "revision": "dd1f40046192cfecbc601c32f57c28203b015d42",
+            "paths": [
+              "desktop/dashboard_settings.cpp",
+              "desktop/tests/dashboard_test.cpp",
+              "scripts/continuity/storage.ps1",
+              "scripts/continuity/Storage.psm1",
+              "scripts/continuity/Repository.psm1",
+              "tests/continuity/storage.tests.ps1",
+              "en/docs/distribution.md",
+              "vi/docs/distribution.md"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 0,
+            "description": "Owner explicitly authorized saving and approving the General, Repositories and Lifecycle redesign and necessary read-only catalog calls. Implement on the reviewed baseline, verify isolated fixtures, preserve Storage Core contracts and keep all live storage and Git publication outside execution scope.",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "r-general",
+                "text": "Provide a General tab with one shared storage root, a discovery folder, effective source and resolved locations. Separate read-only validation from explicit save. Save the optional discovery location through the same confirmed storage profile without changing root precedence."
+              },
+              {
+                "id": "r-repositories",
+                "text": "Provide automatic discovery, search, human-readable usage and health, and direct access to validated worktree, checkpoint, build and verification locations."
+              },
+              {
+                "id": "r-lifecycle",
+                "text": "Provide operation-specific lists and controls for migration, archive, restore and cleanup. Keep asynchronous preview, integrity, conflict and confirmation states. Add only necessary read-only catalog queries and keep storage mutation safeguards and existing CLI callers compatible."
+              },
+              {
+                "id": "r-native",
+                "text": "Provide a responsive, accessible native Qt interface using existing Dashboard styling in English and Vietnamese and Light and Dark modes. Build, verify against isolated fixtures, capture screenshots and report exact evidence. Do not modify live storage, global configuration or publish changes."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-general",
+                "text": "Validate and confirm a single persistent shared root and discovery folder in an isolated profile. Confirm source precedence and repository namespace resolution, including legacy aliases.",
+                "requirementIds": [
+                  "r-general"
+                ]
+              },
+              {
+                "id": "ac-repositories",
+                "text": "Discover two valid fixture repositories automatically, exclude an invalid origin, exercise search and verify resolved paths and usage/health presentation.",
+                "requirementIds": [
+                  "r-repositories"
+                ]
+              },
+              {
+                "id": "ac-lifecycle",
+                "text": "Select existing items from scoped lists and complete isolated migrate, archive, restore and interrupted-stage cleanup. Verify reduced operation-specific controls and exact reviewed previews.",
+                "requirementIds": [
+                  "r-lifecycle"
+                ]
+              },
+              {
+                "id": "ac-safeguards",
+                "text": "Reject unconfirmed, conflict, unsafe and stale operations. Preserve fingerprints, seals, configuration compatibility, source data and unaffected CLI behavior.",
+                "requirementIds": [
+                  "r-general",
+                  "r-lifecycle"
+                ]
+              },
+              {
+                "id": "ac-windows",
+                "text": "Build and launch Windows Dashboard, verify EN/VI and Light/Dark interaction, compact resizing and loading/empty/error feedback. Capture screenshots and identify candidate source and artifacts.",
+                "requirementIds": [
+                  "r-native"
+                ]
+              }
+            ],
+            "specification": "",
+            "specificationPath": "",
+            "references": [
+              "en/rules/engineering-workspace-ui.md",
+              "en/docs/distribution.md"
+            ],
+            "checkpointKey": "storage-management-ui-redesign"
+          }
+        }
+      ]
     }
   ],
   "progress": [
@@ -1705,6 +1800,72 @@
             "result": "PASS",
             "artifact": "",
             "sha256": ""
+          }
+        ]
+      }
+    },
+    {
+      "planId": "storage-management-ui-redesign",
+      "revisionNumber": 1,
+      "recordedAt": "2026-12-14T16:10:38.5885675Z",
+      "evidenceBasis": {
+        "ac-general": "6674891e3725930f76b8e8a0a494da6be6b65d3e0f942592fbca4574ef7d54ee",
+        "ac-repositories": "0f941c7bc9eca42bd440aa457cff4e3024db4c6da55226df83e8332f28960b0e",
+        "ac-lifecycle": "8fa25d2d16082cf35123d8292bed03b7be56040e7d67ff85dfff33459298f057",
+        "ac-safeguards": "5ed4ac00e29d8529e29891243700fd8088fc17ccf32b41464ab23ceecd80b7c0",
+        "ac-windows": "f679220aa638bf309b37f4eb41121792d45a43446909b6c1cf9e05a16574fa82"
+      },
+      "entry": {
+        "id": "storage-ui-windows-verification",
+        "summary": "Implemented and verified the General, Repositories and Lifecycle Storage tabs",
+        "status": "verified",
+        "checkpointKey": "storage-management-ui-redesign",
+        "repositoryRevision": "dd1f40046192cfecbc601c32f57c28203b015d42",
+        "changes": [
+          "Added separate configuration, repository inventory and operation-guided tabs.",
+          "Added bounded read-only lifecycle catalogs and root-scoped discovery preferences.",
+          "Verified the isolated confirmation flows and native Windows candidate."
+        ],
+        "decisions": [
+          "Preserved the version 1 root profile schema; discovery is a companion preference written via the same confirmed operation.",
+          "Recorded technical evidence separately from owner acceptance and publication."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-general",
+            "observation": "The isolated profile required validation and confirmation. One saved root and discovery location resolved all fixture namespaces. CLI precedence and the unchanged two-field root profile passed. Evidence bundle windows-evidence.json SHA-256 28256da72205143e49242edb67639a2d6a184980048a456668d51dd25e1d9703; source patch 8ffd6ea55f3ff1bc3e3675b8b7885489b591d2ad513bafe4aa2e4dbb3bfbccbb.",
+            "result": "PASS",
+            "artifact": "tests/continuity/storage.tests.ps1",
+            "sha256": "b99539ec4a92740faa22dff8e4bfb0a2226cde55a19e828363895145e77bef7e"
+          },
+          {
+            "criterionId": "ac-repositories",
+            "observation": "Native Windows discovery included two valid fixtures and the owning repository, excluded the invalid origin, filtered and handled empty results, and opened the resolved verification path through the Qt URL handler. Evidence bundle windows-evidence.json SHA-256 28256da72205143e49242edb67639a2d6a184980048a456668d51dd25e1d9703; source patch 8ffd6ea55f3ff1bc3e3675b8b7885489b591d2ad513bafe4aa2e4dbb3bfbccbb.",
+            "result": "PASS",
+            "artifact": "desktop/tests/dashboard_test.cpp",
+            "sha256": "7da2924d7dee430724667b60c7f161bb045456b8f94bc06f2103ce854c4e5e04"
+          },
+          {
+            "criterionId": "ac-lifecycle",
+            "observation": "Native Windows selected items from operation-scoped lists and confirmed fixture migration, archive, restore and interrupted-stage cleanup. CLI fixtures also verified owner-bound checkpoint resume. Evidence bundle windows-evidence.json SHA-256 28256da72205143e49242edb67639a2d6a184980048a456668d51dd25e1d9703; source patch 8ffd6ea55f3ff1bc3e3675b8b7885489b591d2ad513bafe4aa2e4dbb3bfbccbb.",
+            "result": "PASS",
+            "artifact": "desktop/tests/dashboard_test.cpp",
+            "sha256": "7da2924d7dee430724667b60c7f161bb045456b8f94bc06f2103ce854c4e5e04"
+          },
+          {
+            "criterionId": "ac-safeguards",
+            "observation": "Fixtures rejected listing with confirmation, stale configuration and transfer previews, occupied destinations, unsafe item paths and running locks. Recovery and original bytes were checked. Legacy alias regression passed. Evidence bundle windows-evidence.json SHA-256 28256da72205143e49242edb67639a2d6a184980048a456668d51dd25e1d9703; source patch 8ffd6ea55f3ff1bc3e3675b8b7885489b591d2ad513bafe4aa2e4dbb3bfbccbb.",
+            "result": "PASS",
+            "artifact": "tests/continuity/storage.tests.ps1",
+            "sha256": "b99539ec4a92740faa22dff8e4bfb0a2226cde55a19e828363895145e77bef7e"
+          },
+          {
+            "criterionId": "ac-windows",
+            "observation": "The Windows Release window opened. Both Qt suites passed. All three tabs ran in four language/theme combinations, with a visible confirmation action at 760×560 logical pixels. Twelve runtime screenshots and their hashes were recorded. Evidence bundle windows-evidence.json SHA-256 28256da72205143e49242edb67639a2d6a184980048a456668d51dd25e1d9703; source patch 8ffd6ea55f3ff1bc3e3675b8b7885489b591d2ad513bafe4aa2e4dbb3bfbccbb.",
+            "result": "PASS",
+            "artifact": "desktop/tests/dashboard_test.cpp",
+            "sha256": "7da2924d7dee430724667b60c7f161bb045456b8f94bc06f2103ce854c4e5e04"
           }
         ]
       }

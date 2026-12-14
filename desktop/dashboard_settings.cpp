@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -18,6 +19,8 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QTableWidget>
+#include <QTabWidget>
+#include <QUrl>
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
@@ -1056,269 +1059,670 @@ public:
           canConfigure_(std::move(canConfigure)), configurationChanged_(std::move(configurationChanged))
     {
         setObjectName("storageManager");
-        setWindowTitle(copy("Storage", "Lưu trữ"));
+        setWindowTitle(trText("Storage management", "Quản lý lưu trữ"));
         setAttribute(Qt::WA_DeleteOnClose);
-        resize(860, 690);
+        resize(900, 650);
         auto *layout = new QVBoxLayout(this);
-        layout->setSpacing(10);
-        auto *form = new QFormLayout;
-        layout->addLayout(form);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        root_ = folder(form, copy("Storage root", "Thư mục lưu trữ"), "storageRoot");
-        discovery_ = folder(form, copy("Discover repositories in", "Tìm kho mã trong"), "storageDiscovery");
-        discovery_->setText(QDir::toNativeSeparators(QFileInfo(connection_.repository).absolutePath()));
-        auto *scan = new QPushButton(copy("Inspect", "Kiểm tra"));
-        scan->setObjectName("storageInspect");
-        scan->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-        form->addRow(QString{}, scan);
+        auto *heading = label("panelTitle");
+        heading->setText(windowTitle());
+        layout->addWidget(heading);
+        tabs_ = new QTabWidget;
+        tabs_->setObjectName("storageTabs");
+        layout->addWidget(tabs_, 1);
 
-        table_ = new QTableWidget(0, 3);
-        table_->setObjectName("storageRepositories");
-        table_->setHorizontalHeaderLabels({copy("Repository", "Kho mã"), copy("Usage", "Dung lượng"), copy("Health", "Tình trạng")});
-        table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-        for (const int column : {1, 2}) {
-            table_->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Fixed);
-            const auto title = table_->horizontalHeaderItem(column)->text();
-            table_->setColumnWidth(column, qMax(116, table_->horizontalHeader()->fontMetrics().horizontalAdvance(title) + 44));
-        }
-        table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-        table_->setSelectionMode(QAbstractItemView::SingleSelection);
-        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table_->verticalHeader()->hide();
-        layout->addWidget(table_, 2);
+        buildGeneral();
+        buildRepositories();
+        buildLifecycle();
 
-        auto *controls = new QFormLayout;
-        controls->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        layout->addLayout(controls);
-        action_ = new QComboBox;
-        action_->setObjectName("storageOperation");
-        action_->addItem(copy("Save shared root", "Lưu thư mục chung"), "Configure");
-        action_->addItem(copy("Migrate", "Di chuyển"), "Migrate");
-        action_->addItem(copy("Archive", "Lưu trữ"), "Archive");
-        action_->addItem(copy("Restore", "Khôi phục"), "Restore");
-        action_->addItem(copy("Clean interrupted copy", "Dọn bản sao gián đoạn"), "Cleanup");
-        controls->addRow(copy("Operation", "Thao tác"), action_);
-        area_ = new QComboBox;
-        area_->addItem(copy("Repository checkpoints", "Điểm lưu của kho mã"), "checkpoints");
-        area_->addItem(copy("Shared checkpoints", "Điểm lưu dùng chung"), "shared");
-        area_->addItem(copy("Build output and evidence", "Bản dựng và bằng chứng"), "artifacts");
-        controls->addRow(copy("Storage area", "Vùng lưu trữ"), area_);
-        item_ = new QLineEdit;
-        item_->setObjectName("storageItem");
-        item_->setPlaceholderText(copy("Task ID, artifact folder or staging ID", "ID công việc, thư mục tạo phẩm hoặc ID giao dịch"));
-        controls->addRow(copy("Item", "Dữ liệu"), item_);
-        target_ = folder(controls, copy("Destination root", "Thư mục đích"), "storageDestination");
+        auto *footer = new QDialogButtonBox(QDialogButtonBox::Close);
+        footer->button(QDialogButtonBox::Close)->setText(trText("Close", "Đóng"));
+        connect(footer, &QDialogButtonBox::rejected, this, &StorageDialog::reject);
+        layout->addWidget(footer);
+        connect(tabs_, &QTabWidget::currentChanged, this, &StorageDialog::loadVisibleCatalog);
+        updateControls();
+        QTimer::singleShot(0, this, [this] { inspect(true); });
+    }
 
-        details_ = new QPlainTextEdit;
-        details_->setObjectName("storageDetails");
-        details_->setReadOnly(true);
-        details_->setMinimumHeight(120);
-        layout->addWidget(details_, 2);
-        status_ = new QLabel;
-        status_->setWordWrap(true);
-        status_->setTextFormat(Qt::PlainText);
-        status_->setObjectName("storageResult");
-        layout->addWidget(status_);
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-        buttons->button(QDialogButtonBox::Close)->setText(copy("Close", "Đóng"));
-        auto *preview = buttons->addButton(copy("Preview", "Xem trước"), QDialogButtonBox::ActionRole);
-        preview->setObjectName("storagePreview");
-        apply_ = buttons->addButton(copy("Apply reviewed operation", "Áp dụng thao tác đã xem"), QDialogButtonBox::ActionRole);
-        apply_->setObjectName("storageApply");
-        apply_->setEnabled(false);
-        layout->addWidget(buttons);
-
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
-        connect(scan, &QPushButton::clicked, this, [this] { inspect(); });
-        connect(preview, &QPushButton::clicked, this, [this] { submit(arguments(false)); });
-        connect(apply_, &QPushButton::clicked, this, [this] {
-            if (fingerprint_.isEmpty() || process_) return;
-            const bool configuring = action_->currentData() == "Configure";
-            if (configuring && canConfigure_ && !canConfigure_()) {
-                status_->setText(copy("Finish the active verification before switching roots.",
-                                      "Hoàn tất lượt kiểm chứng đang chạy trước khi đổi thư mục."));
-                return;
-            }
-            const auto confirmed = QMessageBox::question(this, windowTitle(),
-                copy("Apply the reviewed operation to the paths shown above?",
-                     "Áp dụng thao tác đã xem cho các đường dẫn hiển thị phía trên?"),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (confirmed == QMessageBox::Yes) submit(arguments(true), true);
-        });
-        connect(table_, &QTableWidget::currentCellChanged, this, [this](int row) { invalidate(); showRepository(row); });
-        connect(action_, &QComboBox::currentIndexChanged, this, [this] { invalidate(); });
-        connect(area_, &QComboBox::currentIndexChanged, this, [this] { invalidate(); });
-        for (auto *field : {root_, discovery_, item_, target_})
-            connect(field, &QLineEdit::textChanged, this, [this] { invalidate(); });
-        invalidate();
-        QTimer::singleShot(0, this, [this] { inspect(); });
+    void reject() override
+    {
+        if (!mutating_) QDialog::reject();
     }
 
 private:
-    QString copy(const char *english, const char *vietnamese) const {
+    struct Review {
+        QStringList arguments;
+        QString fingerprint;
+    };
+
+    QString trText(const char *english, const char *vietnamese) const
+    {
         return QString::fromUtf8(vietnamese_ ? vietnamese : english);
     }
 
-    QLineEdit *folder(QFormLayout *form, const QString &labelText, const char *name) {
+    QLabel *message(const char *name)
+    {
+        auto *widget = label(name);
+        widget->setTextFormat(Qt::PlainText);
+        widget->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        widget->setWordWrap(true);
+        return widget;
+    }
+
+    QPushButton *button(const QString &text, const char *name, bool primary = false)
+    {
+        auto *widget = new QPushButton(text);
+        widget->setObjectName(name);
+        if (primary) widget->setProperty("primary", true);
+        return widget;
+    }
+
+    QVBoxLayout *page(const QString &title, QVBoxLayout **footer = nullptr)
+    {
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->viewport()->setObjectName("dashboardViewport");
+        auto *body = new QWidget;
+        body->setObjectName("dashboardContent");
+        auto *layout = new QVBoxLayout(body);
+        layout->setContentsMargins(12, 12, 12, 8);
+        scroll->setWidget(body);
+        if (footer) {
+            auto *surface = new QWidget;
+            *footer = new QVBoxLayout(surface);
+            (*footer)->setContentsMargins(0, 0, 0, 0);
+            (*footer)->addWidget(scroll, 1);
+            tabs_->addTab(surface, title);
+        } else {
+            tabs_->addTab(scroll, title);
+        }
+        return layout;
+    }
+
+    QFormLayout *form(QVBoxLayout *parent)
+    {
+        auto *layout = new QFormLayout;
+        layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        parent->addLayout(layout);
+        return layout;
+    }
+
+    QLineEdit *folder(QFormLayout *parent, const QString &title, const char *name)
+    {
+        auto *field = new QWidget;
+        auto *line = new QHBoxLayout(field);
+        line->setContentsMargins(0, 0, 0, 0);
         auto *entry = new QLineEdit;
         entry->setObjectName(name);
-        auto *browse = new QPushButton(copy("Browse…", "Duyệt…"));
-        auto *field = new QWidget;
-        auto *row = new QHBoxLayout(field);
-        row->setContentsMargins(0, 0, 0, 0);
-        row->addWidget(entry, 1);
-        row->addWidget(browse);
-        form->addRow(labelText, field);
-        connect(browse, &QPushButton::clicked, this, [this, entry, labelText] {
-            const auto selected = QFileDialog::getExistingDirectory(this, labelText, entry->text());
-            if (!selected.isEmpty()) entry->setText(QDir::toNativeSeparators(selected));
+        entry->setAccessibleName(title);
+        auto *browse = button(trText("Browse…", "Duyệt…"), "storageBrowse");
+        browse->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+        connect(entry, &QLineEdit::textChanged, entry, &QWidget::setToolTip);
+        line->addWidget(entry, 1);
+        line->addWidget(browse);
+        parent->addRow(title, field);
+        connect(browse, &QPushButton::clicked, this, [this, title, entry] {
+            const auto chosen = QFileDialog::getExistingDirectory(this, title, entry->text());
+            if (!chosen.isEmpty()) entry->setText(QDir::toNativeSeparators(chosen));
         });
         return entry;
     }
 
-    void invalidate() {
-        ++generation_;
-        fingerprint_.clear();
-        apply_->setEnabled(false);
-        const auto action = action_->currentData().toString();
-        item_->setEnabled(action != "Configure");
-        area_->setEnabled(action != "Configure" && action != "Cleanup");
-        target_->parentWidget()->setEnabled(action == "Migrate" || action == "Restore");
+    QPlainTextEdit *readout(QVBoxLayout *parent, const QString &title, const char *name)
+    {
+        auto *heading = label("sectionTitle");
+        heading->setText(title);
+        parent->addWidget(heading);
+        auto *view = new QPlainTextEdit;
+        view->setObjectName(name);
+        view->setAccessibleName(title);
+        view->setReadOnly(true);
+        view->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        view->setMinimumHeight(120);
+        parent->addWidget(view, 1);
+        return view;
     }
 
-    QStringList arguments(bool apply) const {
-        const auto action = action_->currentData().toString();
-        const auto row = table_->currentRow();
-        const auto checkout = row >= 0 && action != "Configure" ? repositories_.at(row).toObject().value("checkout").toString()
-                                                                 : connection_.repository;
-        QStringList args{"-Repository", checkout, "-Action", action};
-        if (!root_->text().trimmed().isEmpty()) args << "-Root" << root_->text().trimmed();
-        if (action != "Configure") args << "-Area" << area_->currentData().toString() << "-Item" << item_->text().trimmed();
-        if (target_->isEnabled() && !target_->text().trimmed().isEmpty()) args << "-TargetRoot" << target_->text().trimmed();
-        if (apply) args << "-ConfirmChange" << "-ExpectedPreview" << fingerprint_;
-        return args;
+    void actions(QVBoxLayout *parent, QPushButton *first, QPushButton *second)
+    {
+        auto *row = new QHBoxLayout;
+        row->addStretch();
+        row->addWidget(first);
+        row->addWidget(second);
+        parent->addLayout(row);
     }
 
-    void inspect() {
-        QStringList args{"-Repository", connection_.repository, "-Action", "Inspect"};
-        if (!root_->text().trimmed().isEmpty() && root_->text() != inspectedRoot_)
-            args << "-Root" << root_->text().trimmed();
-        if (!discovery_->text().trimmed().isEmpty()) args << "-DiscoveryRoot" << discovery_->text().trimmed();
-        submit(args);
+    void buildGeneral()
+    {
+        auto *layout = page(trText("General", "Chung"));
+        auto *configuration = panel(layout);
+        auto *fields = form(configuration);
+        root_ = folder(fields, trText("Shared storage root", "Thư mục lưu trữ chung"), "storageRoot");
+        discovery_ = folder(fields, trText("Repository discovery root", "Thư mục dò tìm kho mã"), "storageDiscovery");
+        source_ = message("storageSource");
+        configuration->addWidget(source_);
+        generalStatus_ = message("storageGeneralStatus");
+        configuration->addWidget(generalStatus_);
+        validate_ = button(trText("Validate", "Xác thực"), "storageValidate");
+        save_ = button(trText("Save configuration", "Lưu cấu hình"), "storageSave", true);
+        actions(configuration, validate_, save_);
+        structure_ = readout(panel(layout), trText("Resolved directory structure", "Cấu trúc thư mục đã phân giải"), "storageStructure");
+        layout->setStretch(1, 1);
+        for (auto *field : {root_, discovery_})
+            connect(field, &QLineEdit::textChanged, this, [this] {
+                configuration_ = {};
+                showStructure();
+                generalStatus_->setText(trText("Validate changes before saving.", "Xác thực thay đổi trước khi lưu."));
+                updateControls();
+            });
+        connect(validate_, &QPushButton::clicked, this, &StorageDialog::validateConfiguration);
+        connect(save_, &QPushButton::clicked, this, [this] { applyReview(configuration_, generalStatus_, true); });
     }
 
-    void showRepository(int row) {
-        QStringList lines{shared_.isEmpty() ? QString{} : copy("Shared checkpoints", "Điểm lưu dùng chung") + "\n" + shared_};
-        if (!interrupted_.isEmpty()) lines << copy("Interrupted staging IDs", "ID giao dịch gián đoạn") + "\n" + interrupted_.join(", ");
-        if (row >= 0 && row < repositories_.size()) {
-            const auto repo = repositories_.at(row).toObject();
-            for (const auto &[key, name] : QList<std::pair<QString, QString>>{
-                {"checkout", copy("Worktree", "Thư mục làm việc")},
-                {"checkpoints", copy("Checkpoints", "Điểm lưu")},
-                {"artifacts", copy("Build output", "Bản dựng")},
-                {"verification", copy("Testing and Benchmark", "Kiểm thử và đo kiểm")},
-                {"legacyArtifacts", copy("Legacy build output", "Bản dựng lịch sử")},
-                {"reason", copy("Health details", "Chi tiết tình trạng")}}) {
-                const auto value = repo.value(key).toString();
-                if (!value.isEmpty()) lines << name + "\n" + QDir::toNativeSeparators(value);
+    void buildRepositories()
+    {
+        auto *layout = page(trText("Repositories", "Kho mã"));
+        auto *toolbar = new QHBoxLayout;
+        search_ = new QLineEdit;
+        search_->setObjectName("storageSearch");
+        search_->setPlaceholderText(trText("Search by repository or path", "Tìm theo kho mã hoặc đường dẫn"));
+        search_->setAccessibleName(search_->placeholderText());
+        search_->setClearButtonEnabled(true);
+        refresh_ = button(trText("Refresh", "Làm mới"), "storageInspect");
+        toolbar->addWidget(search_, 1);
+        toolbar->addWidget(refresh_);
+        layout->addLayout(toolbar);
+        table_ = new QTableWidget(0, 3);
+        table_->setObjectName("storageRepositories");
+        table_->setAccessibleName(trText("Repository storage usage", "Dung lượng lưu trữ theo kho mã"));
+        table_->setHorizontalHeaderLabels({trText("Repository", "Kho mã"), trText("Usage", "Dung lượng"), trText("Health", "Tình trạng")});
+        table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        for (int column : {1, 2}) {
+            table_->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Fixed);
+            table_->setColumnWidth(column, qMax(128, table_->horizontalHeader()->fontMetrics()
+                .horizontalAdvance(table_->horizontalHeaderItem(column)->text()) + 44));
+        }
+        table_->setMinimumHeight(140);
+        table_->setAlternatingRowColors(true);
+        table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table_->setSelectionMode(QAbstractItemView::SingleSelection);
+        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table_->verticalHeader()->hide();
+        layout->addWidget(table_, 1);
+        repositoryStatus_ = message("storageRepositoryStatus");
+        layout->addWidget(repositoryStatus_);
+
+        auto *locations = panel(layout);
+        pathType_ = new QComboBox;
+        pathType_->setObjectName("storagePathType");
+        pathType_->setAccessibleName(trText("Repository location", "Vị trí trong kho mã"));
+        locations->addWidget(pathType_);
+        auto *row = new QHBoxLayout;
+        repositoryPath_ = new QLineEdit;
+        repositoryPath_->setObjectName("storageRepositoryPath");
+        repositoryPath_->setAccessibleName(trText("Resolved path", "Đường dẫn đã phân giải"));
+        repositoryPath_->setReadOnly(true);
+        openPath_ = button(trText("Open folder", "Mở thư mục"), "storageOpenPath");
+        openPath_->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+        connect(repositoryPath_, &QLineEdit::textChanged, repositoryPath_, &QWidget::setToolTip);
+        row->addWidget(repositoryPath_, 1);
+        row->addWidget(openPath_);
+        locations->addLayout(row);
+        repositoryHealth_ = message("storageRepositoryHealth");
+        locations->addWidget(repositoryHealth_);
+        connect(refresh_, &QPushButton::clicked, this, [this] { inspect(false); });
+        connect(search_, &QLineEdit::textChanged, this, &StorageDialog::showRepositories);
+        connect(table_, &QTableWidget::currentCellChanged, this, [this] { showRepositoryPaths(); });
+        connect(pathType_, &QComboBox::currentIndexChanged, this, &StorageDialog::showPath);
+        connect(openPath_, &QPushButton::clicked, this, [this] {
+            if (!canOpenPath() || !QDesktopServices::openUrl(QUrl::fromLocalFile(repositoryPath_->text())))
+                repositoryHealth_->setText(trText("The folder could not be opened.", "Không thể mở thư mục."));
+        });
+    }
+
+    void buildLifecycle()
+    {
+        QVBoxLayout *footer = nullptr;
+        auto *layout = page(trText("Lifecycle", "Vòng đời"), &footer);
+        auto *controls = panel(layout);
+        lifecycleForm_ = form(controls);
+        const auto select = [this](const char *name, const QString &title) {
+            auto *combo = new QComboBox;
+            combo->setObjectName(name);
+            combo->setAccessibleName(title);
+            return combo;
+        };
+        operation_ = select("storageOperation", trText("Operation", "Thao tác"));
+        operation_->addItem(trText("Migrate", "Di chuyển"), "Migrate");
+        operation_->addItem(trText("Archive", "Lưu trữ"), "Archive");
+        operation_->addItem(trText("Restore", "Khôi phục"), "Restore");
+        operation_->addItem(trText("Cleanup interrupted copy", "Dọn bản sao gián đoạn"), "Cleanup");
+        owner_ = select("storageLifecycleRepository", trText("Repository worktree", "Worktree của kho mã"));
+        area_ = select("storageArea", trText("Data type", "Loại dữ liệu"));
+        area_->addItem(trText("Repository checkpoints", "Điểm lưu của kho mã"), "checkpoints");
+        area_->addItem(trText("Shared checkpoints", "Điểm lưu dùng chung"), "shared");
+        area_->addItem(trText("Build output and evidence", "Bản dựng và bằng chứng"), "artifacts");
+        for (auto *combo : {operation_, owner_, area_})
+            lifecycleForm_->addRow(combo->accessibleName(), combo);
+
+        item_ = select("storageItem", trText("Storage item", "Mục lưu trữ"));
+        item_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        item_->setMinimumContentsLength(20);
+        item_->setPlaceholderText(trText("Select an item", "Chọn một mục"));
+        auto *listing = new QWidget;
+        auto *row = new QHBoxLayout(listing);
+        row->setContentsMargins(0, 0, 0, 0);
+        reload_ = button(trText("Reload list", "Tải lại"), "storageReloadItems");
+        more_ = button(trText("Load more", "Tải thêm"), "storageMoreItems");
+        row->addWidget(item_, 1);
+        row->addWidget(reload_);
+        row->addWidget(more_);
+        lifecycleForm_->addRow(item_->accessibleName(), listing);
+        target_ = folder(lifecycleForm_, trText("Destination root", "Thư mục đích"), "storageDestination");
+        catalogStatus_ = message("storageCatalogStatus");
+        controls->addWidget(catalogStatus_);
+
+        auto *review = panel(layout);
+        transferDetails_ = readout(review, trText("Operation preview", "Xem trước thao tác"), "storageDetails");
+        lifecycleStatus_ = message("storageLifecycleStatus");
+        footer->addWidget(lifecycleStatus_);
+        preview_ = button(trText("Preview", "Xem trước"), "storagePreview");
+        apply_ = button(trText("Confirm operation", "Xác nhận thao tác"), "storageApply", true);
+        actions(footer, preview_, apply_);
+        layout->setStretch(1, 1);
+
+        for (auto *combo : {operation_, owner_, area_})
+            connect(combo, &QComboBox::currentIndexChanged, this, [this] { clearCatalog(); loadVisibleCatalog(); });
+        connect(item_, &QComboBox::currentIndexChanged, this, &StorageDialog::clearTransfer);
+        connect(target_, &QLineEdit::textChanged, this, &StorageDialog::clearTransfer);
+        connect(reload_, &QPushButton::clicked, this, [this] { clearCatalog(); loadVisibleCatalog(); });
+        connect(more_, &QPushButton::clicked, this, [this] { loadItems(nextOffset_); });
+        connect(preview_, &QPushButton::clicked, this, &StorageDialog::previewOperation);
+        connect(apply_, &QPushButton::clicked, this, [this] { applyReview(transfer_, lifecycleStatus_, false); });
+        clearCatalog();
+    }
+
+    QStringList command(const QString &action, const QString &checkout = {}) const
+    {
+        return {"-Repository", checkout.isEmpty() ? connection_.repository : checkout, "-Action", action};
+    }
+
+    QString operation() const { return operation_->currentData().toString(); }
+
+    bool overridden() const
+    {
+        return inventory_.value("source").toString().startsWith("CIRNET_");
+    }
+
+    QString size(qint64 bytes) const
+    {
+        return QLocale(vietnamese_ ? QLocale::Vietnamese : QLocale::English).formattedDataSize(bytes);
+    }
+
+    void inspect(bool syncDraft)
+    {
+        submit(command("Inspect"), repositoryStatus_, [this, syncDraft](const QJsonObject &result) {
+            if (syncDraft || inventory_.value("root") != result.value("root") || inventory_.value("source") != result.value("source"))
+                configuration_ = {};
+            inventory_ = result;
+            const auto source = result.value("source").toString();
+            const auto name = source == "profile" ? trText("Saved profile", "Hồ sơ đã lưu") :
+                source == "defaults" ? trText("Local defaults", "Đường dẫn cục bộ mặc định") : source;
+            source_->setText(trText("Effective source", "Nguồn cấu hình hiệu lực") + "  ·  " + name);
+            if (syncDraft) {
+                const QSignalBlocker rootBlock(root_), discoveryBlock(discovery_);
+                root_->setText(QDir::toNativeSeparators(result.value("root").toString()));
+                discovery_->setText(QDir::toNativeSeparators(result.value("discovery").toString()));
+                for (auto *entry : {root_, discovery_}) {
+                    entry->setToolTip(entry->text());
+                    entry->setCursorPosition(0);
+                }
+                generalStatus_->setText(overridden()
+                    ? trText("An environment override controls the root. The profile is read-only here.",
+                             "Biến môi trường xác định thư mục hiệu lực. Hồ sơ tại đây chỉ đọc.")
+                    : trText("Validate a shared root before saving.", "Xác thực thư mục chung trước khi lưu."));
             }
-        }
-        details_->setPlainText(lines.join("\n\n").trimmed());
+            showStructure();
+            showRepositories();
+            const QSignalBlocker ownerBlock(owner_);
+            const auto previous = owner_->currentData().toString();
+            owner_->clear();
+            int selected = 0;
+            for (const auto &value : result.value("repositories").toArray()) {
+                const auto repo = value.toObject();
+                const auto worktrees = repo.value("worktrees").toArray();
+                for (const auto &worktree : worktrees) {
+                    const auto path = worktree.toString();
+                    auto name = repo.value("id").toString();
+                    if (worktrees.size() > 1) name += "  ·  " + QFileInfo(path).fileName();
+                    owner_->addItem(name, path);
+                    owner_->setItemData(owner_->count() - 1, path, Qt::ToolTipRole);
+                    if (QDir::fromNativeSeparators(path).compare(QDir::fromNativeSeparators(connection_.repository), pathCase) == 0)
+                        selected = owner_->count() - 1;
+                }
+            }
+            owner_->setCurrentIndex(owner_->findData(previous) >= 0 ? owner_->findData(previous) : selected);
+            clearCatalog();
+        }, false, syncDraft ? generalStatus_ : nullptr);
     }
 
-    void showPlan(const QJsonObject &plan) {
-        QStringList lines{copy("Source", "Nguồn") + "\n" + plan.value("source").toString(),
-                          copy("Destination", "Đích") + "\n" + plan.value("destination").toString(),
-                          copy("Size", "Dung lượng") + "  " + QLocale().formattedDataSize(plan.value("bytes").toInteger()),
-                          copy("Integrity", "Toàn vẹn") + "  " + plan.value("integrity").toString()};
-        if (const auto seal = plan.value("sha256").toString(); !seal.isEmpty()) lines << "SHA-256\n" + seal;
-        for (const auto &value : plan.value("affected").toArray()) lines << value.toString();
-        if (const auto values = plan.value("dependencies").toArray(); !values.isEmpty()) {
-            lines << copy("References and original data", "Tham chiếu và dữ liệu gốc");
-            for (const auto &value : values) lines << value.toString();
+    void showStructure()
+    {
+        QStringList paths;
+        for (const auto &[key, title] : QList<std::pair<QString, QString>>{
+                {"checkpointsRoot", trText("Repository checkpoints", "Điểm lưu của kho mã")},
+                {"shared", trText("Shared checkpoints", "Điểm lưu dùng chung")},
+                {"artifactsRoot", trText("Build output and verification", "Bản dựng và kiểm chứng")},
+                {"archiveRoot", trText("Archives", "Bản lưu")},
+                {"stagingRoot", trText("Interrupted staging", "Bản sao tạm")}}) {
+            const auto path = inventory_.value(key).toString();
+            if (!path.isEmpty()) paths << title + "\n" + QDir::toNativeSeparators(path);
         }
-        details_->setPlainText(lines.join("\n"));
+        structure_->setPlainText(paths.isEmpty()
+            ? trText("Configure a shared root to resolve these paths.", "Cấu hình thư mục chung để phân giải các đường dẫn.")
+            : paths.join("\n\n"));
     }
 
-    void submit(const QStringList &arguments, bool mutation = false) {
-        if (process_) return;
-        const auto root = connection_.installed ? QDir::cleanPath(QCoreApplication::applicationDirPath() + "/..")
-                                                : connection_.repository;
-        const auto script = QDir(root).filePath("scripts/continuity/storage.ps1");
-        if (!localFile(connection_.shell, true) || !worktreeRoot(connection_.repository) || !localFile(script)
-            || (connection_.installed && !QFileInfo(QDir(root).filePath("operational.json")).isFile())) {
-            status_->setText(copy("A trusted workspace and the Storage CLI are required.",
-                                  "Cần không gian làm việc tin cậy và CLI lưu trữ."));
+    void validateConfiguration()
+    {
+        auto args = command("Configure");
+        args << "-Root" << root_->text().trimmed();
+        const auto discovery = discovery_->text().trimmed();
+        args << "-DiscoveryRoot" << (discovery.isEmpty() ? QFileInfo(connection_.repository).absolutePath() : discovery);
+        configuration_ = {};
+        submit(args, generalStatus_, [this, args](const QJsonObject &result) {
+            configuration_ = {args, result.value("fingerprint").toString()};
+            QStringList paths;
+            const auto plan = result.value("plan").toObject();
+            for (const auto &path : plan.value("affected").toArray()) paths << QDir::toNativeSeparators(path.toString());
+            structure_->setPlainText(paths.join("\n\n"));
+            generalStatus_->setText(trText("Validated. Review the paths before saving.",
+                                           "Đã xác thực. Kiểm tra các đường dẫn trước khi lưu."));
+        });
+    }
+
+    void showRepositories()
+    {
+        const auto term = QDir::fromNativeSeparators(search_->text().trimmed());
+        const auto current = table_->currentRow() >= 0 ? table_->item(table_->currentRow(), 0)->text() : QString{};
+        const QSignalBlocker blocker(table_);
+        table_->setRowCount(0);
+        rows_ = {};
+        int selected = 0;
+        const auto repositories = inventory_.value("repositories").toArray();
+        for (const auto &value : repositories) {
+            const auto repo = value.toObject();
+            const auto id = repo.value("id").toString();
+            const auto path = QDir::fromNativeSeparators(repo.value("checkout").toString());
+            if (!id.contains(term, Qt::CaseInsensitive) && !path.contains(term, Qt::CaseInsensitive)) continue;
+            const auto index = table_->rowCount();
+            table_->insertRow(index);
+            rows_.append(repo);
+            const auto health = repo.value("health").toString();
+            const auto measured = repo.value("bytes").isDouble();
+            auto *name = new QTableWidgetItem(id);
+            name->setToolTip(QDir::toNativeSeparators(path));
+            table_->setItem(index, 0, name);
+            table_->setItem(index, 1, new QTableWidgetItem(measured ? size(repo.value("bytes").toInteger()) : QStringLiteral("—")));
+            auto *state = new QTableWidgetItem(health == "PASS" ? trText("Ready", "Sẵn sàng")
+                : health == "BLOCKED" ? (measured ? trText("Partial", "Một phần") : trText("Blocked", "Bị chặn"))
+                : trText("Local defaults", "Mặc định"));
+            state->setToolTip(repo.value("reason").toString());
+            table_->setItem(index, 2, state);
+            if (id == current || (current.isEmpty() && path.compare(QDir::fromNativeSeparators(connection_.repository), pathCase) == 0))
+                selected = index;
+        }
+        if (table_->rowCount()) table_->selectRow(selected);
+        showRepositoryPaths();
+        if (!inventory_.isEmpty()) {
+            repositoryStatus_->setText(table_->rowCount()
+                ? trText("%1 of %2 repositories", "%1 trên %2 kho mã").arg(table_->rowCount()).arg(repositories.size())
+                : term.isEmpty() ? trText("No eligible repositories found.", "Không tìm thấy kho mã hợp lệ.")
+                : trText("No repositories match the search.", "Không có kho mã khớp từ khóa."));
+        }
+    }
+
+    void showRepositoryPaths()
+    {
+        const auto index = table_->currentRow();
+        const auto selected = index < 0 ? QJsonObject{} : rows_.at(index).toObject();
+        const QSignalBlocker blocker(pathType_);
+        pathType_->clear();
+        for (const auto &[key, title] : QList<std::pair<QString, QString>>{
+                {"checkout", trText("Worktree", "Thư mục làm việc")},
+                {"checkpoints", trText("Checkpoints", "Điểm lưu")},
+                {"artifacts", trText("Build output", "Bản dựng")},
+                {"verification", trText("Testing and Benchmark evidence", "Bằng chứng Kiểm thử và Đo kiểm")},
+                {"legacyArtifacts", trText("Historical build output", "Bản dựng lịch sử")}}) {
+            const auto path = selected.value(key).toString();
+            if (!path.isEmpty()) pathType_->addItem(title, path);
+        }
+        repositoryHealth_->setText(selected.value("reason").toString());
+        showPath();
+    }
+
+    bool canOpenPath() const
+    {
+        const auto path = QDir::fromNativeSeparators(repositoryPath_->text());
+        const auto canonical = canonicalDirectory(path);
+        return !canonical.isEmpty() && QDir::cleanPath(path).compare(canonical, pathCase) == 0;
+    }
+
+    void showPath()
+    {
+        repositoryPath_->setText(QDir::toNativeSeparators(pathType_->currentData().toString()));
+        openPath_->setEnabled(canOpenPath());
+        openPath_->setToolTip(openPath_->isEnabled() ? QString{} :
+            trText("This location has no accessible folder yet.", "Vị trí này chưa có thư mục có thể mở."));
+    }
+
+    void clearTransfer()
+    {
+        transfer_ = {};
+        transferDetails_->clear();
+        lifecycleStatus_->setText(trText("Select an item and preview the operation.", "Chọn một mục và xem trước thao tác."));
+        updateControls();
+    }
+
+    void clearCatalog()
+    {
+        catalogLoaded_ = false;
+        nextOffset_ = -1;
+        const QSignalBlocker blocker(item_);
+        item_->clear();
+        const auto action = operation();
+        lifecycleForm_->setRowVisible(owner_, action != "Cleanup");
+        lifecycleForm_->setRowVisible(area_, action != "Cleanup");
+        lifecycleForm_->setRowVisible(target_->parentWidget(), action == "Migrate" || action == "Restore");
+        target_->setPlaceholderText(action == "Restore" ? trText("Current root when blank", "Để trống để dùng thư mục hiện tại") : QString{});
+        catalogStatus_->clear();
+        clearTransfer();
+    }
+
+    void loadVisibleCatalog()
+    {
+        if (tabs_->currentIndex() != 2 || catalogLoaded_ || process_) return;
+        if (inventory_.value("root").toString().isEmpty()) {
+            catalogStatus_->setText(trText("Configure the shared root on General to list items.",
+                                          "Cấu hình thư mục chung ở tab Chung để xem danh sách."));
             return;
         }
-        DashboardCommand command;
-        command.program = connection_.shell;
-        command.directory = root;
-        command.arguments = QStringList{"-NoProfile", "-NonInteractive", "-File", script} + arguments;
-        command.timeoutMs = 180000;
-        command.outputLimit = 512 * 1024;
-        command.parseJson = true;
-        const auto generation = generation_;
-        const auto selectedAction = arguments.at(3);
-        status_->setText(copy("Checking storage…", "Đang kiểm tra lưu trữ…"));
-        apply_->setEnabled(false);
-        process_ = new DashboardProcess(std::move(command), this);
-        connect(process_, &DashboardProcess::completed, this, [this, generation, selectedAction, mutation]
-                (const DashboardCommandResult &reply) {
+        loadItems(0);
+    }
+
+    void loadItems(int offset)
+    {
+        if (offset < 0) return;
+        const auto action = operation();
+        auto args = command("List", action == "Cleanup" ? QString{} : owner_->currentData().toString());
+        args << "-Operation" << action << "-Area" << area_->currentData().toString() << "-Offset" << QString::number(offset);
+        catalogLoaded_ = true; // Failed reads are retried through Reload, never in a loop.
+        submit(args, catalogStatus_, [this, offset](const QJsonObject &result) {
+            if (result.value("root") != inventory_.value("root")) {
+                catalogStatus_->setText(trText("The storage root changed. Refresh Repositories.",
+                                               "Thư mục lưu trữ đã đổi. Hãy làm mới tab Kho mã."));
+                clearTransfer();
+                return;
+            }
+            const QSignalBlocker blocker(item_);
+            for (const auto &value : result.value("items").toArray()) {
+                const auto item = value.toObject();
+                const auto id = item.value("id").toString();
+                item_->addItem(id, id);
+                item_->setItemData(item_->count() - 1, QDir::toNativeSeparators(item.value("path").toString()), Qt::ToolTipRole);
+            }
+            if (offset == 0) item_->setCurrentIndex(-1);
+            nextOffset_ = result.value("nextOffset").toInt(-1);
+            auto status = item_->count() ? trText("%1 available items", "%1 mục có thể chọn").arg(item_->count())
+                : trText("No eligible items for this operation.", "Không có mục hợp lệ cho thao tác này.");
+            if (result.value("partial").toBool() || result.value("excluded").toInt())
+                status += trText(" · Some entries could not be listed.", " · Một số mục không thể liệt kê.");
+            catalogStatus_->setText(status);
+        });
+    }
+
+    void previewOperation()
+    {
+        const auto action = operation();
+        auto args = command(action, action == "Cleanup" ? QString{} : owner_->currentData().toString());
+        args << "-Item" << item_->currentData().toString();
+        if (action != "Cleanup") args << "-Area" << area_->currentData().toString();
+        if ((action == "Migrate" || action == "Restore") && !target_->text().trimmed().isEmpty())
+            args << "-TargetRoot" << target_->text().trimmed();
+        clearTransfer();
+        auto listedPath = QDir::fromNativeSeparators(item_->currentData(Qt::ToolTipRole).toString());
+        if (action == "Restore") listedPath = QDir(listedPath).filePath("payload");
+        submit(args, lifecycleStatus_, [this, args, listedPath](const QJsonObject &result) {
+            const auto plan = result.value("plan").toObject();
+            if (QDir::fromNativeSeparators(plan.value("source").toString()).compare(listedPath, pathCase) != 0) {
+                lifecycleStatus_->setText(trText("The source location changed. Reload the item list.",
+                                                 "Vị trí nguồn đã đổi. Hãy tải lại danh sách."));
+                return;
+            }
+            transfer_ = {args, result.value("fingerprint").toString()};
+            QStringList preview{trText("Integrity passed", "Kiểm tra toàn vẹn đạt"),
+                                trText("Source", "Nguồn") + "\n" + QDir::toNativeSeparators(plan.value("source").toString())};
+            const auto destination = plan.value("destination").toString();
+            if (!destination.isEmpty())
+                preview << trText("Destination", "Đích") + "\n" + QDir::toNativeSeparators(destination);
+            preview << trText("Affected data", "Dữ liệu bị tác động") + "  ·  " + size(plan.value("bytes").toInteger())
+                + trText("  ·  %1 entries", "  ·  %1 mục").arg(plan.value("entries").toInteger());
+            const auto dependencies = plan.value("dependencies").toArray();
+            if (!dependencies.isEmpty()) {
+                preview << trText("Dependencies and retained references", "Phụ thuộc và tham chiếu được giữ");
+                for (const auto &value : dependencies) preview << value.toString();
+            }
+            preview << "SHA-256  " + plan.value("sha256").toString();
+            transferDetails_->setPlainText(preview.join("\n\n"));
+            lifecycleStatus_->setText(trText("Review the preview before confirming.", "Kiểm tra bản xem trước trước khi xác nhận."));
+        });
+    }
+
+    void applyReview(const Review &review, QLabel *status, bool configuring)
+    {
+        if (review.fingerprint.isEmpty() || process_) return;
+        if (configuring && canConfigure_ && !canConfigure_()) {
+            status->setText(trText("Finish the active verification before switching roots.",
+                                   "Hoàn tất lượt kiểm chứng đang chạy trước khi đổi thư mục."));
+            return;
+        }
+        QMessageBox confirm(QMessageBox::Question, windowTitle(),
+            configuring ? trText("Save this validated configuration for all eligible repositories?",
+                                 "Lưu cấu hình đã xác thực cho tất cả kho mã hợp lệ?")
+                        : trText("Apply the operation to the paths in the reviewed preview?",
+                                 "Áp dụng thao tác cho các đường dẫn trong bản xem trước?"),
+            QMessageBox::Yes | QMessageBox::No, this);
+        confirm.setObjectName("storageConfirmation");
+        confirm.button(QMessageBox::Yes)->setText(trText("Confirm", "Xác nhận"));
+        confirm.button(QMessageBox::No)->setText(trText("Cancel", "Hủy"));
+        confirm.setDefaultButton(QMessageBox::No);
+        if (confirm.exec() != QMessageBox::Yes) return;
+        auto args = review.arguments;
+        args << "-ConfirmChange" << "-ExpectedPreview" << review.fingerprint;
+        if (configuring) configuration_ = {};
+        else transfer_ = {};
+        submit(args, status, [this, status, configuring](const QJsonObject &) {
+            if (configuring) {
+                if (configurationChanged_) configurationChanged_();
+                inspect(true);
+            } else {
+                clearCatalog();
+                status->setText(trText("Operation completed.", "Đã hoàn tất thao tác."));
+            }
+        }, true);
+    }
+
+    void updateControls()
+    {
+        if (!preview_) return;
+        const bool idle = !process_;
+        const bool editable = idle && !overridden();
+        root_->parentWidget()->setEnabled(editable);
+        discovery_->parentWidget()->setEnabled(editable);
+        validate_->setEnabled(editable && !root_->text().trimmed().isEmpty());
+        save_->setEnabled(editable && !configuration_.fingerprint.isEmpty());
+        refresh_->setEnabled(idle);
+        operation_->setEnabled(idle);
+        owner_->setEnabled(idle);
+        area_->setEnabled(idle);
+        item_->setEnabled(idle && item_->count());
+        target_->parentWidget()->setEnabled(idle);
+        reload_->setEnabled(idle && !inventory_.value("root").toString().isEmpty());
+        more_->setVisible(nextOffset_ >= 0);
+        more_->setEnabled(idle);
+        preview_->setEnabled(idle && !item_->currentData().toString().isEmpty()
+            && (operation() != "Migrate" || !target_->text().trimmed().isEmpty()));
+        apply_->setEnabled(idle && !transfer_.fingerprint.isEmpty());
+    }
+
+    void submit(const QStringList &args, QLabel *status, std::function<void(const QJsonObject &)> complete,
+                bool mutation = false, QLabel *also = nullptr)
+    {
+        if (process_) return;
+        const auto workspace = connection_.installed ? QDir::cleanPath(QCoreApplication::applicationDirPath() + "/..")
+                                                      : connection_.repository;
+        const auto script = QDir(workspace).filePath("scripts/continuity/storage.ps1");
+        if (!localFile(connection_.shell, true) || !worktreeRoot(connection_.repository) || !localFile(script)
+            || (connection_.installed && !QFileInfo(QDir(workspace).filePath("operational.json")).isFile())) {
+            const auto missing = trText("A trusted workspace and the Storage CLI are required.",
+                                        "Cần không gian làm việc tin cậy và CLI lưu trữ.");
+            status->setText(missing);
+            if (also) also->setText(missing);
+            updateControls();
+            return;
+        }
+        DashboardCommand request;
+        request.program = connection_.shell;
+        request.directory = workspace;
+        request.arguments = QStringList{"-NoProfile", "-NonInteractive", "-File", script} + args;
+        request.timeoutMs = 180000;
+        request.outputLimit = 512 * 1024;
+        request.parseJson = true;
+        request.loading = args.value(3) == "Inspect" || args.value(3) == "List" ? DashboardLoad::Background
+                                                                               : DashboardLoad::Foreground;
+        mutating_ = mutation;
+        const auto loading = mutation ? trText("Applying confirmed operation…", "Đang áp dụng thao tác đã xác nhận…")
+                                      : trText("Checking storage…", "Đang kiểm tra lưu trữ…");
+        status->setText(loading);
+        if (also) also->setText(loading);
+        process_ = new DashboardProcess(std::move(request), this);
+        updateControls();
+        connect(process_, &DashboardProcess::completed, this,
+                [this, status, also, complete = std::move(complete)](const DashboardCommandResult &reply) {
             process_->deleteLater();
             process_ = nullptr;
-            if (generation != generation_ && !mutation) {
-                status_->setText(copy("Inputs changed. Inspect or preview again.", "Thông tin đã đổi. Hãy kiểm tra hoặc xem trước lại."));
-                return;
-            }
-            if (reply.json.value("status") != "PASS") {
+            mutating_ = false;
+            if (reply.json.value("status") == "PASS") complete(reply.json.value("result").toObject());
+            else {
                 const auto reason = reply.json.value("reason").toString();
-                status_->setText(reason.isEmpty() ? copy("Storage request failed or timed out.", "Yêu cầu lưu trữ thất bại hoặc quá thời gian.") : reason);
-                fingerprint_.clear();
-                return;
+                const auto failure = reason.isEmpty() ? trText("Storage request failed or timed out.", "Yêu cầu lưu trữ thất bại hoặc quá thời gian.")
+                                                      : trText("Blocked · ", "Bị chặn · ") + reason;
+                status->setText(failure);
+                if (also) also->setText(failure);
             }
-            const auto result = reply.json.value("result").toObject();
-            if (selectedAction == "Inspect") {
-                inspectedRoot_ = QDir::toNativeSeparators(result.value("root").toString());
-                root_->setText(inspectedRoot_);
-                repositories_ = result.value("repositories").toArray();
-                shared_ = result.value("shared").toString();
-                interrupted_.clear();
-                for (const auto &id : result.value("interrupted").toArray()) interrupted_ << id.toString();
-                table_->setRowCount(repositories_.size());
-                int current = 0;
-                for (qsizetype row = 0; row < repositories_.size(); ++row) {
-                    const auto repo = repositories_.at(row).toObject();
-                    if (QDir::fromNativeSeparators(repo.value("checkout").toString())
-                            .compare(QDir::fromNativeSeparators(connection_.repository), pathCase) == 0) current = row;
-                    const auto health = repo.value("health").toString();
-                    const auto name = health == "PASS" ? copy("Ready", "Sẵn sàng") :
-                        health == "BLOCKED" ? copy("Blocked", "Bị chặn") : copy("Default paths", "Đường dẫn mặc định");
-                    table_->setItem(row, 0, new QTableWidgetItem(repo.value("id").toString()));
-                    table_->setItem(row, 1, new QTableWidgetItem(repo.value("bytes").isDouble()
-                        ? QLocale().formattedDataSize(repo.value("bytes").toInteger()) : QStringLiteral("—")));
-                    table_->setItem(row, 2, new QTableWidgetItem(name));
-                }
-                if (table_->rowCount()) table_->selectRow(current);
-                showRepository(table_->currentRow());
-                const auto source = result.value("source").toString();
-                status_->setText(copy("Configuration source", "Nguồn cấu hình") + "  ·  " +
-                    (source == "defaults" ? copy("Default local paths", "Đường dẫn cục bộ mặc định") :
-                     source == "profile" ? copy("Saved profile", "Hồ sơ đã lưu") : source));
-            } else {
-                showPlan(result.value("plan").toObject());
-                if (mutation) {
-                    fingerprint_.clear();
-                    status_->setText(copy("Confirmed operation completed. Inspect to update usage.",
-                                          "Đã hoàn tất thao tác xác nhận. Kiểm tra lại để cập nhật dung lượng."));
-                    if (selectedAction == "Configure" && configurationChanged_) configurationChanged_();
-                } else {
-                    fingerprint_ = result.value("fingerprint").toString();
-                    apply_->setEnabled(!fingerprint_.isEmpty());
-                    status_->setText(copy("Review the paths and integrity before applying.",
-                                          "Hãy xem đường dẫn và kết quả toàn vẹn trước khi áp dụng."));
-                }
-            }
+            updateControls();
+            loadVisibleCatalog();
         });
     }
 
@@ -1326,17 +1730,23 @@ private:
     bool vietnamese_;
     std::function<bool()> canConfigure_;
     std::function<void()> configurationChanged_;
-    QLineEdit *root_, *discovery_, *item_, *target_;
-    QComboBox *action_, *area_;
-    QTableWidget *table_;
-    QPlainTextEdit *details_;
-    QLabel *status_;
-    QPushButton *apply_;
-    QJsonArray repositories_;
-    QString shared_, fingerprint_, inspectedRoot_;
-    QStringList interrupted_;
+    QTabWidget *tabs_ = nullptr;
+    QLineEdit *root_ = nullptr, *discovery_ = nullptr, *search_ = nullptr, *repositoryPath_ = nullptr, *target_ = nullptr;
+    QLabel *source_ = nullptr, *generalStatus_ = nullptr, *repositoryStatus_ = nullptr, *repositoryHealth_ = nullptr;
+    QLabel *catalogStatus_ = nullptr, *lifecycleStatus_ = nullptr;
+    QPlainTextEdit *structure_ = nullptr, *transferDetails_ = nullptr;
+    QTableWidget *table_ = nullptr;
+    QComboBox *pathType_ = nullptr, *operation_ = nullptr, *owner_ = nullptr, *area_ = nullptr, *item_ = nullptr;
+    QFormLayout *lifecycleForm_ = nullptr;
+    QPushButton *validate_ = nullptr, *save_ = nullptr, *refresh_ = nullptr, *openPath_ = nullptr;
+    QPushButton *reload_ = nullptr, *more_ = nullptr, *preview_ = nullptr, *apply_ = nullptr;
     DashboardProcess *process_ = nullptr;
-    unsigned generation_ = 0;
+    QJsonObject inventory_;
+    QJsonArray rows_;
+    Review configuration_, transfer_;
+    bool mutating_ = false;
+    bool catalogLoaded_ = false;
+    int nextOffset_ = -1;
 };
 }
 

@@ -1,10 +1,12 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Inspect', 'Configure', 'Migrate', 'Archive', 'Restore', 'Cleanup')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Inspect', 'List', 'Configure', 'Migrate', 'Archive', 'Restore', 'Cleanup')][string]$Action,
     [string]$Repository = (Get-Location).ProviderPath,
     [string]$Root,
     [string]$DiscoveryRoot,
+    [ValidateSet('Migrate','Archive','Restore','Cleanup')][string]$Operation,
+    [ValidateRange(0, 4096)][int]$Offset,
     [ValidateSet('checkpoints', 'shared', 'artifacts')][string]$Area = 'checkpoints',
     [string]$Item,
     [string]$TargetRoot,
@@ -23,7 +25,9 @@ try {
     # PowerShell validates these options without regard to case.
     $parameters.Action = $Action.Substring(0, 1).ToUpperInvariant() + $Action.Substring(1).ToLowerInvariant()
     $parameters.Area = $Area.ToLowerInvariant()
-    if ($Action -eq 'Inspect' -and ($ConfirmChange -or $ExpectedPreview)) { throw 'Inspection is read-only.' }
+    if ($Operation) {
+        $parameters.Operation = $Operation.Substring(0, 1).ToUpperInvariant() + $Operation.Substring(1).ToLowerInvariant()
+    }
     $result = Invoke-CirnetStorageOperation @parameters
     @{ status = 'PASS'; result = $result } | ConvertTo-Json -Depth 13 -Compress
 }

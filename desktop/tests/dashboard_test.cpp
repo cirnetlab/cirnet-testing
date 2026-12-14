@@ -11,6 +11,8 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDialog>
+#include <QUrl>
+#include <QDesktopServices>
 #include <QFile>
 #include <QFileDialog>
 #include <QImage>
@@ -47,6 +49,15 @@
 #include <QtTest>
 
 #include <algorithm>
+
+class StorageUrlProbe final : public QObject {
+    Q_OBJECT
+public:
+    QUrl opened;
+
+public slots:
+    void reveal(const QUrl &target) { opened = target; }
+};
 
 class DashboardTest : public QObject {
     Q_OBJECT
@@ -733,22 +744,72 @@ void DashboardTest::nativeStorageWorkspace()
     const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_STORAGE_EVIDENCE");
     if (repo.isEmpty() || shell.isEmpty() || engine.isEmpty() || revision.isEmpty() || evidence.isEmpty())
         QSKIP("Set the native repository, tool paths, revision and evidence path.");
-    const auto previousStorage = qgetenv("CIRNET_STORAGE");
+    StorageUrlProbe openProbe;
+    QDesktopServices::setUrlHandler("file", &openProbe, "reveal");
+    const auto releaseOpenProbe = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto rootPath = fixture.filePath("owned-storage");
+    const auto discoveryPath = fixture.filePath("repositories");
+    const auto appData = fixture.filePath("app-data");
+    const auto profile = appData + "/CIRNET/storage.json";
+    QVERIFY(QDir().mkpath(appData));
+    QVERIFY(QDir().mkpath(rootPath));
+    const QList<QByteArray> names{"LOCALAPPDATA", "CIRNET_STORAGE", "CIRNET_LOCAL_STORAGE_ROOT"};
+    QList<QByteArray> previous;
+    for (const auto &name : names) previous << qgetenv(name.constData());
     const auto restore = qScopeGuard([&] {
-        if (previousStorage.isNull()) qunsetenv("CIRNET_STORAGE");
-        else qputenv("CIRNET_STORAGE", previousStorage);
+        for (qsizetype index = 0; index < names.size(); ++index) {
+            if (previous[index].isNull()) qunsetenv(names[index].constData());
+            else qputenv(names[index].constData(), previous[index]);
+        }
     });
-    QVERIFY(QDir(root_.path()).mkpath("storage"));
-    const auto path = root_.filePath("storage");
-    qputenv("CIRNET_STORAGE", path.toUtf8());
+    qputenv("LOCALAPPDATA", QFile::encodeName(appData));
+    qunsetenv("CIRNET_STORAGE");
+    qunsetenv("CIRNET_LOCAL_STORAGE_ROOT");
+
+    for (const auto &name : {QStringLiteral("cirnet-fixture-one"), QStringLiteral("cirnet-fixture-two"),
+                             QStringLiteral("invalid-fixture")}) {
+        const auto checkout = discoveryPath + "/" + name;
+        QVERIFY(QDir().mkpath(checkout));
+        const auto remote = name.startsWith("cirnet-") ? "https://github.com/cirnetlab/" + name + ".git"
+                                                        : QStringLiteral("https://github.com/another-lab/invalid-fixture.git");
+        QCOMPARE(QProcess::execute("git", {"-C", checkout, "init", "--quiet", "--template="}), 0);
+        QCOMPARE(QProcess::execute("git", {"-C", checkout, "remote", "add", "origin", remote}), 0);
+    }
+    const auto artifactRoot = rootPath + "/.cirnet-build-output/cirnet-testing";
+    const auto artifact = artifactRoot + "/sample-runtime";
+    const auto stageId = QString(32, 'f');
+    const auto staging = rootPath + "/.cirnet/storage-staging/" + stageId;
+    QVERIFY(QDir().mkpath(artifactRoot + "/verification/v1"));
+    QVERIFY(QDir().mkpath(artifact));
+    QVERIFY(QDir().mkpath(staging));
+    const auto put = [](const QString &file, const QByteArray &data) {
+        QFile out(file);
+        return out.open(QIODevice::WriteOnly | QIODevice::Truncate) && out.write(data) == data.size();
+    };
+    const auto payload = artifact + "/receipt.txt";
+    QVERIFY(put(payload, "initial bytes"));
+    QVERIFY(put(staging + "/stage.json", QJsonDocument(QJsonObject{{"schemaVersion", 1},
+        {"kind", "cirnet-storage-stage"}, {"id", stageId}}).toJson()));
+    const auto confirm = [](QPushButton *button, bool approve) {
+        QTimer::singleShot(0, button, [approve] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (dialog && dialog->objectName() == "storageConfirmation")
+                dialog->button(approve ? QMessageBox::Yes : QMessageBox::No)->click();
+        });
+        button->click();
+    };
+
     for (const auto vietnamese : {false, true}) {
         for (const auto dark : {false, true}) {
+            const bool first = !vietnamese && !dark;
             const auto key = QString("%1-%2").arg(vietnamese ? "vi" : "en", dark ? "dark" : "light");
-            QSettings settings(root_.filePath(key + ".ini"), QSettings::IniFormat);
-            settings.setValue("vietnamese", vietnamese);
-            settings.setValue("autoRefresh", false);
-            settings.setValue("appearance/mode", dark ? "dark" : "light");
-            Dashboard window({repo, revision, engine, shell}, settings);
+            QSettings preferences(fixture.filePath(key + ".ini"), QSettings::IniFormat);
+            preferences.setValue("vietnamese", vietnamese);
+            preferences.setValue("autoRefresh", false);
+            preferences.setValue("appearance/mode", dark ? "dark" : "light");
+            Dashboard window({repo, revision, engine, shell}, preferences);
             window.resize(1160, 790);
             window.show();
             QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -760,25 +821,142 @@ void DashboardTest::nativeStorageWorkspace()
             manage->click();
             auto *dialog = window.findChild<QDialog *>("storageManager");
             QVERIFY(dialog && dialog->isVisible());
-            auto *results = dialog->findChild<QTableWidget *>("storageRepositories");
-            auto *status = dialog->findChild<QLabel *>("storageResult");
-            auto *preview = dialog->findChild<QPushButton *>("storagePreview");
+            auto *tabs = dialog->findChild<QTabWidget *>("storageTabs");
             auto *root = dialog->findChild<QLineEdit *>("storageRoot");
+            auto *discovery = dialog->findChild<QLineEdit *>("storageDiscovery");
+            auto *source = dialog->findChild<QLabel *>("storageSource");
+            auto *validate = dialog->findChild<QPushButton *>("storageValidate");
+            auto *save = dialog->findChild<QPushButton *>("storageSave");
+            QVERIFY(tabs && root && discovery && source && validate && save);
+            QCOMPARE(tabs->count(), 3);
+            QCOMPARE(tabs->tabText(0), vietnamese ? "Chung" : "General");
+            QCOMPARE(tabs->tabText(1), vietnamese ? "Kho mã" : "Repositories");
+            QCOMPARE(tabs->tabText(2), vietnamese ? "Vòng đời" : "Lifecycle");
+            QTRY_VERIFY_WITH_TIMEOUT(!source->text().isEmpty() && root->isEnabled(), 90000);
+            if (first) {
+                QVERIFY(!QFileInfo::exists(profile));
+                root->setText(QDir::toNativeSeparators(rootPath));
+                discovery->setText(QDir::toNativeSeparators(discoveryPath));
+                QVERIFY(!save->isEnabled());
+                validate->click();
+                QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 15000);
+                QVERIFY(!QFileInfo::exists(profile));
+                confirm(save, false);
+                QVERIFY(!QFileInfo::exists(profile));
+                confirm(save, true);
+                QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(profile) && source->text().contains("Saved profile"), 20000);
+            }
+            QCOMPARE(QDir::fromNativeSeparators(root->text()), rootPath);
+            QCOMPARE(QDir::fromNativeSeparators(discovery->text()), discoveryPath);
+            QVERIFY(!save->isEnabled());
+            dialog->resize(760, 560);
+            QCoreApplication::processEvents();
+            QVERIFY(dialog->grab().save(QDir(evidence).filePath("general-" + key + ".png")));
+
+            tabs->setCurrentIndex(1);
+            auto *table = dialog->findChild<QTableWidget *>("storageRepositories");
+            auto *search = dialog->findChild<QLineEdit *>("storageSearch");
+            auto *pathType = dialog->findChild<QComboBox *>("storagePathType");
+            auto *path = dialog->findChild<QLineEdit *>("storageRepositoryPath");
+            auto *open = dialog->findChild<QPushButton *>("storageOpenPath");
+            QVERIFY(table && search && pathType && path && open);
+            QCOMPARE(table->rowCount(), 3);
+            search->setText("cirnet-fixture");
+            QCOMPARE(table->rowCount(), 2);
+            search->setText("no-such-fixture");
+            QCOMPARE(table->rowCount(), 0);
+            search->setText("cirnet-testing");
+            QCOMPARE(table->rowCount(), 1);
+            auto pathIndex = -1;
+            for (int index = 0; index < pathType->count(); ++index)
+                if (QDir::fromNativeSeparators(pathType->itemData(index).toString()) == artifactRoot + "/verification/v1") pathIndex = index;
+            QVERIFY(pathIndex >= 0);
+            pathType->setCurrentIndex(pathIndex);
+            QCOMPARE(QDir::fromNativeSeparators(path->text()), artifactRoot + "/verification/v1");
+            QVERIFY(open->isEnabled());
+            open->click();
+            QCOMPARE(QDir::fromNativeSeparators(openProbe.opened.toLocalFile()), artifactRoot + "/verification/v1");
+            QVERIFY(dialog->grab().save(QDir(evidence).filePath("repositories-" + key + ".png")));
+
+            tabs->setCurrentIndex(2);
+            auto *action = dialog->findChild<QComboBox *>("storageOperation");
+            auto *owner = dialog->findChild<QComboBox *>("storageLifecycleRepository");
+            auto *area = dialog->findChild<QComboBox *>("storageArea");
+            auto *items = dialog->findChild<QComboBox *>("storageItem");
+            auto *destination = dialog->findChild<QLineEdit *>("storageDestination");
+            auto *catalog = dialog->findChild<QLabel *>("storageCatalogStatus");
+            auto *outcome = dialog->findChild<QLabel *>("storageLifecycleStatus");
+            auto *review = dialog->findChild<QPlainTextEdit *>("storageDetails");
+            auto *preview = dialog->findChild<QPushButton *>("storagePreview");
             auto *apply = dialog->findChild<QPushButton *>("storageApply");
-            QVERIFY(results && status && preview && root && apply);
-            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("CIRNET_STORAGE") && results->rowCount() > 0, 80000);
-            QCOMPARE(QDir::fromNativeSeparators(root->text()), path);
-            QCOMPARE(dialog->windowTitle(), vietnamese ? "Lưu trữ" : "Storage");
-            QCOMPARE(results->horizontalHeaderItem(0)->text(), vietnamese ? "Kho mã" : "Repository");
-            QVERIFY(!apply->isEnabled());
-            QVERIFY(dialog->grab().save(QDir(evidence).filePath("storage-" + key + ".png")));
+            QVERIFY(action && owner && area && items && destination && catalog && outcome && review && preview && apply);
+            QVERIFY(!items->isEditable());
+            QTRY_VERIFY_WITH_TIMEOUT(area->isEnabled() && catalog->text().contains(vietnamese ? "Không có" : "No eligible"), 20000);
+            area->setCurrentIndex(area->findData("artifacts"));
+            const auto targetRoot = fixture.filePath("destination-" + key);
+            QVERIFY(QDir().mkpath(targetRoot));
+            QTRY_VERIFY_WITH_TIMEOUT(items->findData("sample-runtime") >= 0, 20000);
+            items->setCurrentIndex(items->findData("sample-runtime"));
+            QVERIFY(!preview->isEnabled());
+            destination->setText(QDir::toNativeSeparators(targetRoot));
             preview->click();
-            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("environment override"), 10000);
-            QVERIFY(!apply->isEnabled());
+            QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
+            QVERIFY(review->toPlainText().contains("SHA-256"));
+            QVERIFY(dialog->rect().contains(apply->mapTo(dialog, apply->rect().bottomRight())));
+            QVERIFY(dialog->grab().save(QDir(evidence).filePath("lifecycle-" + key + ".png")));
+            if (first) {
+                QVERIFY(put(payload, "edited after preview"));
+                confirm(apply, true);
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text().contains("preview changed"), 15000);
+                QVERIFY(!QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime"));
+                preview->click();
+                QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
+                confirm(apply, true);
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 20000);
+                QVERIFY(QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime/receipt.txt"));
+
+                action->setCurrentIndex(action->findData("Archive"));
+                QVERIFY(!destination->isVisible());
+                QTRY_VERIFY_WITH_TIMEOUT(items->findData("sample-runtime") >= 0, 15000);
+                items->setCurrentIndex(items->findData("sample-runtime"));
+                preview->click();
+                QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
+                confirm(apply, true);
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 15000);
+                QVERIFY(QFileInfo::exists(payload));
+
+                action->setCurrentIndex(action->findData("Restore"));
+                QVERIFY(destination->isVisible());
+                QTRY_VERIFY_WITH_TIMEOUT(items->findData("sample-runtime") >= 0, 15000);
+                items->setCurrentIndex(items->findData("sample-runtime"));
+                preview->click();
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text().contains("already exists"), 15000);
+                QVERIFY(!apply->isEnabled());
+                const auto restoreRoot = fixture.filePath("restored");
+                QVERIFY(QDir().mkpath(restoreRoot));
+                destination->setText(QDir::toNativeSeparators(restoreRoot));
+                preview->click();
+                QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
+                confirm(apply, true);
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 15000);
+                QVERIFY(QFileInfo::exists(restoreRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime/receipt.txt"));
+
+                action->setCurrentIndex(action->findData("Cleanup"));
+                QVERIFY(!owner->isVisible() && !area->isVisible() && !destination->isVisible());
+                QTRY_VERIFY_WITH_TIMEOUT(items->findData(stageId) >= 0, 15000);
+                items->setCurrentIndex(items->findData(stageId));
+                preview->click();
+                QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
+                confirm(apply, true);
+                QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 15000);
+                QVERIFY(!QFileInfo::exists(staging));
+                QVERIFY(QFileInfo::exists(payload));
+            }
             dialog->close();
         }
     }
 }
+
 
 void DashboardTest::nativeSession()
 {

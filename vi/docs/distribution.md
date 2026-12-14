@@ -125,16 +125,23 @@ namespace tạo phẩm, cấu hình chính tắc dùng `cirnet-testing`, còn bi
 trường cũ tiếp tục dùng `cirnet-rules`. Xung đột namespace checkpoint được báo
 để xử lý rõ ràng. Đặt TEMP, TMP và TMPDIR cho các test cần thư mục tạm riêng.
 
-Giao diện Lưu trữ và `scripts/continuity/storage.ps1` dùng cùng bản xem trước.
-Chọn `Inspect`, `Configure`, `Migrate`, `Archive`, `Restore` hoặc `Cleanup`.
-Di chuyển cần `-TargetRoot`. Dùng `-Area checkpoints|shared|artifacts` và
-`-Item` là ID công việc hoặc tên thư mục tạo phẩm trực tiếp. Khôi phục đọc
-bản lưu từ thư mục đã chọn và có thể chỉ định thư mục đích khác. Bản xem
-trước hiển thị các đường dẫn, dung lượng, phụ thuộc và kết quả toàn vẹn.
-Để áp dụng, dùng lại cùng tham số và thêm
-`-ConfirmChange -ExpectedPreview <fingerprint>`. Hệ thống chặn khi bản xem
-trước thay đổi, đích đã tồn tại, đường dẫn không an toàn hoặc bản dựng hay
-lượt chạy còn giữ khóa.
+Trong tab **Chung**, xác thực thư mục lưu trữ và thư mục dò tìm kho mã trước
+khi lưu. Một hồ sơ được xác nhận áp dụng cho tất cả kho mã hợp lệ. Tab **Kho
+mã** liệt kê worktree, tình trạng và dung lượng, đồng thời mở các thư mục cục
+bộ đã phân giải. Tab **Vòng đời** liệt kê dữ liệu hợp lệ để di chuyển, lưu trữ,
+khôi phục hoặc dọn dẹp và yêu cầu xem trước khi xác nhận.
+
+Bản xem trước cũng có trong `scripts/continuity/storage.ps1`. Dùng
+`-Action List -Operation Migrate|Archive|Restore|Cleanup` để duyệt danh sách chỉ đọc.
+Dùng `-Repository` và `-Area checkpoints|shared|artifacts` để giới hạn phạm
+vi. Khi có `nextOffset`, truyền giá trị đó qua `-Offset`. Truyền mục đã chọn
+qua `-Item` cho thao tác vòng đời. Di chuyển cần `-TargetRoot`. Khôi phục đọc
+bản lưu từ thư mục đã chọn và có thể chỉ định thư mục đích khác. `Configure`
+nhận `-DiscoveryRoot` cùng với `-Root`. Bản xem trước hiển thị đường dẫn đã
+phân giải, dung lượng, phụ thuộc và kết quả toàn vẹn. Để áp dụng, dùng lại
+cùng tham số và thêm `-ConfirmChange -ExpectedPreview <fingerprint>`. Hệ
+thống chặn khi bản xem trước thay đổi, đích đã tồn tại, đường dẫn không an
+toàn hoặc bản dựng hay lượt chạy còn giữ khóa.
 
 Di chuyển và lưu trữ giữ dữ liệu gốc cùng tham chiếu tuyệt đối. Chỉ lưu trữ
 điểm lưu đã đóng. Có thể di chuyển điểm lưu tạm dừng với niêm phong nguyên
@@ -768,4 +775,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 685089824b1d8fc4f931386c2bfe8b699fad5798c2f1dcfda68b6f8d9c49fb3b -->
+<!-- source-sha256: e0eff97cfe458e2d9604740b1aee3bb45c402c8b3afe07d600ec63e20841b6a2 -->

@@ -59,6 +59,15 @@ function Get-StorageTreeSeal($Tree) {
 }
 
 function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
+    if (!$DiscoveryRoot -and $Config -and $Config.source -ceq 'profile') {
+        $preferencePath = Get-CirnetStorageDiscoveryPath $Config.root
+        if ([IO.File]::Exists($preferencePath)) {
+            $preference = ConvertFrom-ContinuityJson (Read-ContinuityBytes $preferencePath 16384) -UniqueProperties
+            if ($preference.schemaVersion -ne 1 -or $preference.directory -isnot [string] -or
+                ![IO.Path]::IsPathFullyQualified($preference.directory)) { throw 'Invalid CIRNET discovery preference.' }
+            $DiscoveryRoot = $preference.directory
+        }
+    }
     if (!$DiscoveryRoot) { $DiscoveryRoot = Split-Path -Parent $Repository.root }
     $discovery = Resolve-CirnetRoot $DiscoveryRoot
     $owners = [ordered]@{}
@@ -126,6 +135,10 @@ function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
         root = if ($Config) { $Config.root } else { '' }
         source = if ($Config) { $Config.source } else { 'defaults' }
         discovery = $discovery; repositories = $repositories; rejectedCheckouts = $excluded
+        checkpointsRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/tasks' }
+        artifactsRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet-build-output' }
+        archiveRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/storage-archives' }
+        stagingRoot = $stages
         shared = $shared; sharedBytes = if ($shared) { (Get-StorageTree $shared -Inventory).bytes }
         interrupted = $interrupted
     }
@@ -138,7 +151,7 @@ function Enter-StorageLease([string]$Root) {
     catch [IO.IOException] { throw 'Another storage operation holds this root.' }
 }
 
-function New-StorageConfigurationPlan($Repository, [string]$Root) {
+function New-StorageConfigurationPlan($Repository, [string]$Root, [string]$DiscoveryRoot) {
     $selection = Get-CirnetStorageSelection
     if ($selection -and $selection.source -cne 'profile') {
         throw "The $($selection.source) environment override controls this process. Update it before saving a root here."
@@ -148,8 +161,27 @@ function New-StorageConfigurationPlan($Repository, [string]$Root) {
     $namespaces = @(foreach ($area in @('checkpoints','artifacts','shared')) { Get-CirnetStorageNamespace $Repository $config $area })
     $file = Get-CirnetStorageConfigPath
     $basis = if ([IO.File]::Exists($file)) { Get-CirnetHash $file } else { '' }
-    [ordered]@{ action = 'Configure'; source = $file; destination = $rootPath; basis = $basis
+    $plan = [ordered]@{ action = 'Configure'; source = $file; destination = $rootPath; basis = $basis
         affected = $namespaces; bytes = 0; integrity = 'PASS' }
+    if ($DiscoveryRoot) {
+        if ($IsWindows -and $DiscoveryRoot -match '^[\\/]{2}') { throw 'Discovery requires a local directory.' }
+        $discovery = Resolve-CirnetRoot $DiscoveryRoot
+        if (![IO.Directory]::Exists($discovery)) { throw 'The selected discovery directory is unavailable.' }
+        $preference = Get-CirnetStorageDiscoveryPath $rootPath
+        $plan.discoveryRoot = $discovery
+        $plan.discoveryBasis = if ([IO.File]::Exists($preference)) { Get-CirnetHash $preference } else { '' }
+    }
+    $plan
+}
+
+function Write-StorageProfile([string]$Path, $Value) {
+    $pending = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+        Write-ContinuityNewFile $pending (ConvertTo-ContinuityBytes $Value)
+        [IO.File]::Move($pending, $Path, $true)
+    }
+    finally { [IO.File]::Delete($pending) }
 }
 
 function Get-StorageTransfer($Repository, $Config, [string]$Action, [string]$Area, [string]$Item, [string]$TargetRoot) {
@@ -208,10 +240,8 @@ function Get-StorageTransferPlan($Repository, $Paths, [string]$Action, [string]$
         $tree = Get-StorageTree $Paths.source -Hash -HeldLock $heldLock
         $seal = Get-StorageTreeSeal $tree
         if ($Action -ceq 'Restore') {
-            $receipt = Resolve-CirnetPath $Paths.archive 'archive.json'
-            $record = ConvertFrom-ContinuityJson (Read-ContinuityBytes $receipt 16384) -UniqueProperties
-            if ($record.schemaVersion -ne 1 -or $record.repository -cne $Paths.owner -or
-                $record.area -cne $Area -or $record.item -cne $Item -or $record.sha256 -cne $seal) {
+            $record = Get-StorageArchive $Paths.archive $Paths.owner $Area $Item
+            if ($record.sha256 -cne $seal) {
                 throw 'Archive integrity or identity validation failed.'
             }
         }
@@ -228,7 +258,7 @@ function Get-StorageTransferPlan($Repository, $Paths, [string]$Action, [string]$
     finally { if ($lock) { $lock.Dispose() } }
 }
 
-function Remove-StorageStage([string]$Root, [string]$Item) {
+function Get-StorageStage([string]$Root, [string]$Item) {
     if ($Item -cnotmatch '^[a-f0-9]{32}$') { throw 'Select a valid staging transaction ID.' }
     $stage = Resolve-CirnetPath $Root ".cirnet/storage-staging/$Item"
     $marker = Resolve-CirnetPath $stage 'stage.json'
@@ -236,6 +266,87 @@ function Remove-StorageStage([string]$Root, [string]$Item) {
     if ($record.schemaVersion -ne 1 -or $record.kind -cne 'cirnet-storage-stage' -or $record.id -cne $Item) {
         throw 'The staging transaction does not belong to CIRNET storage.'
     }
+    $stage
+}
+
+function Get-StorageArchive([string]$Archive, [string]$Owner, [string]$Area, [string]$Item) {
+    $receipt = Resolve-CirnetPath $Archive 'archive.json'
+    $record = ConvertFrom-ContinuityJson (Read-ContinuityBytes $receipt 16384) -UniqueProperties
+    if ($record.schemaVersion -ne 1 -or $record.repository -cne $Owner -or
+        $record.area -cne $Area -or $record.item -cne $Item -or $record.sha256 -cnotmatch '^[a-f0-9]{64}$') {
+        throw 'Archive integrity or identity validation failed.'
+    }
+    $record
+}
+
+function Get-StorageItems($Repository, $Config, [string]$Operation, [string]$Area, [int]$Offset) {
+    if (!$Operation) { throw 'Select a lifecycle operation to list storage items.' }
+    $owner = Get-CirnetRepositoryId $Repository
+    $roots = @(switch ($Operation) {
+        'Cleanup' { Resolve-CirnetPath $Config.root '.cirnet/storage-staging' }
+        'Restore' { Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$owner/$Area" }
+        default {
+            $primary = Get-CirnetStorageNamespace $Repository $Config $Area
+            $primary
+            if ($Area -ceq 'artifacts' -and $owner -ceq 'cirnet-testing') {
+                $legacy = Resolve-CirnetPath $Config.root '.cirnet-build-output/cirnet-rules'
+                if ($legacy -cne $primary) { $legacy }
+            }
+        }
+    })
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $rows = [Collections.Generic.List[object]]::new()
+    $scanned = $excluded = $eligible = 0
+    $partial = $false
+    $next = $null
+    $budget = 32MB
+    :catalog foreach ($location in $roots) {
+        if (![IO.Directory]::Exists($location)) { continue }
+        $directories = @([IO.DirectoryInfo]::new($location).EnumerateDirectories() | Select-Object -First 4097)
+        if ($directories.Count -gt 4096) { $partial = $true }
+        foreach ($entry in ($directories | Select-Object -First 4096 | Sort-Object Name -CaseSensitive)) {
+            if (++$scanned -gt 4096 -or $budget -le 0) { $partial = $true; break catalog }
+            if (!$seen.Add($entry.Name)) { continue }
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $excluded++; continue }
+            $state = ''
+            try {
+                if ($Operation -ceq 'Cleanup') { $null = Get-StorageStage $Config.root $entry.Name }
+                elseif ($Operation -ceq 'Restore') {
+                    $null = Get-StorageArchive $entry.FullName $owner $Area $entry.Name
+                    $payload = Resolve-CirnetPath $entry.FullName 'payload'
+                    if (![IO.Directory]::Exists($payload)) { throw 'Missing archive payload.' }
+                    if ($Area -cne 'artifacts') {
+                        $checkpoint = Read-ContinuityCheckpoint $payload $entry.Name -RemainingBytes ([ref]$budget)
+                        if (!(Test-ContinuityWorktree $Repository $checkpoint.State.git)) { continue }
+                    }
+                    $state = 'archived'
+                }
+                elseif ($Area -ceq 'artifacts') {
+                    if ($entry.Name -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$') { continue }
+                }
+                else {
+                    if (![IO.File]::Exists((Resolve-CirnetPath $entry.FullName 'current.json'))) { continue }
+                    Assert-ContinuityId $entry.Name
+                    $checkpoint = Read-ContinuityCheckpoint $entry.FullName $entry.Name -RemainingBytes ([ref]$budget)
+                    if (!(Test-ContinuityWorktree $Repository $checkpoint.State.git)) { continue }
+                    $state = $checkpoint.State.lifecycle
+                    if (@($checkpoint.State.checks.psbase.Values | Where-Object phase -CEQ 'running').Count) { $state = 'running' }
+                    if ($state -ceq 'running' -or ($Operation -ceq 'Archive' -and $state -cne 'closed')) { continue }
+                }
+                # Resolve the exact spelling before returning a selectable name.
+                $path = Resolve-CirnetPath $location $entry.Name
+                if ($eligible++ -lt $Offset) { continue }
+                if ($rows.Count -eq 80) { $next = $Offset + $rows.Count; break catalog }
+                $rows.Add([ordered]@{ id = $entry.Name; path = $path; state = $state })
+            }
+            catch { $excluded++ }
+        }
+    }
+    @{ root = $Config.root; items = @($rows.ToArray()); nextOffset = $next; partial = $partial; excluded = $excluded }
+}
+
+function Remove-StorageStage([string]$Root, [string]$Item) {
+    $stage = Get-StorageStage $Root $Item
     $tree = Get-StorageTree $stage -Hash
     $plan = [ordered]@{ action = 'Cleanup'; source = $stage; destination = ''; item = $Item; bytes = $tree.bytes
         entries = $tree.rows.Count; sha256 = (Get-StorageTreeSeal $tree); integrity = 'PASS' }
@@ -280,7 +391,11 @@ function Complete-StorageTransfer($Paths, $Transfer, [string]$Action, [string]$A
 
 function Invoke-CirnetStorageOperation {
     param($Repository, [string]$Action, [string]$Root, [string]$DiscoveryRoot, [string]$Area,
-        [string]$Item, [string]$TargetRoot, [string]$ExpectedPreview, [switch]$ConfirmChange)
+        [string]$Item, [string]$TargetRoot, [string]$ExpectedPreview, [switch]$ConfirmChange,
+        [string]$Operation, [int]$Offset)
+    if ($Action -cin @('Inspect','List') -and ($ConfirmChange -or $ExpectedPreview)) {
+        throw 'Storage inspection is read-only.'
+    }
     if ($ConfirmChange -ne [bool]$ExpectedPreview -or ($ExpectedPreview -and $ExpectedPreview -cnotmatch '^[a-f0-9]{64}$')) {
         throw 'Apply requires explicit confirmation and the exact reviewed preview fingerprint.'
     }
@@ -292,16 +407,16 @@ function Invoke-CirnetStorageOperation {
             $lease = [IO.File]::Open($profileLock, 'OpenOrCreate', 'ReadWrite', 'None')
         }
         try {
-            $plan = New-StorageConfigurationPlan $Repository $Root
+            $plan = New-StorageConfigurationPlan $Repository $Root $DiscoveryRoot
             $fingerprint = Get-ContinuityValueHash $plan
             if ($ConfirmChange) {
                 if ($ExpectedPreview -cne $fingerprint) { throw 'The storage configuration preview changed.' }
-                $pending = "$profile.$([guid]::NewGuid().ToString('N')).tmp"
-                try {
-                    Write-ContinuityNewFile $pending (ConvertTo-ContinuityBytes ([ordered]@{ schemaVersion=1; root=$plan.destination }))
-                    [IO.File]::Move($pending, $profile, $true)
+                if ($plan.Contains('discoveryRoot')) {
+                    # Publish the preference before selecting its root. Old readers still consume the unchanged root profile.
+                    $preference = Get-CirnetStorageDiscoveryPath $plan.destination
+                    Write-StorageProfile $preference ([ordered]@{ schemaVersion=1; directory=$plan.discoveryRoot })
                 }
-                finally { [IO.File]::Delete($pending) }
+                Write-StorageProfile $profile ([ordered]@{ schemaVersion=1; root=$plan.destination })
             }
             return @{ plan = $plan; fingerprint = $fingerprint; applied = $ConfirmChange.IsPresent }
         }
@@ -312,6 +427,7 @@ function Invoke-CirnetStorageOperation {
         else { Get-CirnetStorageConfiguration $Repository }
     if ($Action -ceq 'Inspect') { return Get-StorageRootInfo $Repository $config $DiscoveryRoot }
     if (!$config) { throw 'Select or configure a CIRNET storage root first.' }
+    if ($Action -ceq 'List') { return Get-StorageItems $Repository $config $Operation $Area $Offset }
     if ($Action -ceq 'Migrate' -and !$TargetRoot) { throw 'Migration requires a destination storage root.' }
     $paths = $null
     if ($Action -cin @('Migrate', 'Archive', 'Restore')) {
