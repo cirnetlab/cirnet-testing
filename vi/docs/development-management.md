@@ -462,6 +462,11 @@ thanh bên, Ctrl+F để tìm nhiệm vụ hoặc tài liệu và F5 để làm 
 nhiệm vụ hoặc tài liệu để đọc nguồn đã ghim. Dùng Hủy làm mới để dừng yêu cầu
 đang chạy. Khi làm mới màn hình thất bại, quan sát trước đó được đánh dấu đã cũ.
 
+Mở ô màu nhấn để chọn màu trên bảng màu, thanh sắc độ hoặc các mẫu màu đề
+xuất. Bạn cũng có thể nhập mã HEX gồm sáu chữ số. Bản xem trước cập nhật
+khi bạn chỉnh màu. Khôi phục mặc định chọn màu nhấn của giao diện hiện tại.
+Chọn Áp dụng để lưu màu hoặc Hủy để bỏ thay đổi.
+
 Hồ sơ JSON cục bộ phiên bản 1 có thể được chọn qua --profile và cung cấp:
 
 - checkpointRoot và checkpointTask để tìm và kiểm chứng checkpoint
@@ -562,4 +567,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 3509944d72613709fe7315539e2be893b79cee1e33df09b01cebd0b22f41b63d -->
+<!-- source-sha256: da6b84063f46c2ffe508fa5817236d3784c08cb00a860b9a04b0bfe6ecc5661f -->

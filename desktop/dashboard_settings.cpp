@@ -23,11 +23,13 @@
 #include <QUrl>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPainterPath>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QProcess>
 #include <QScrollArea>
-#include <QScreen>
 #include <QSignalBlocker>
 #include <QStyleOptionButton>
 #include <QVBoxLayout>
@@ -239,6 +241,10 @@ QColor contrastingText(const QColor &background)
     return contrastRatio(Qt::black, background) >= contrastRatio(Qt::white, background) ? Qt::black : Qt::white;
 }
 
+constexpr auto tealAccent = "#148e86";
+constexpr auto violetAccent = "#9167cd";
+constexpr auto amberAccent = "#c66e28";
+
 QColor configuredColor(const QSettings &preferences, const char *key)
 {
     const auto value = preferences.value(QLatin1String(key)).toString();
@@ -260,6 +266,244 @@ QIcon colorSwatch(const QColor &color, QWidget *widget)
     painter.drawRoundedRect(QRectF(1, 1, 14, 14), 3, 3);
     return QIcon(tile);
 }
+
+class ColorPlane final : public QWidget {
+public:
+    std::function<void(qreal, qreal)> changed;
+
+    ColorPlane()
+    {
+        setFocusPolicy(Qt::StrongFocus);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setMinimumSize(216, 190);
+    }
+
+    qreal saturation() const { return saturation_; }
+    qreal brightness() const { return value_; }
+
+    void setHsv(int hue, qreal saturation, qreal value)
+    {
+        hue_ = hue;
+        saturation_ = saturation;
+        value_ = value;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto area = colorRect();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath clip;
+        clip.addRoundedRect(area, 7, 7);
+        painter.save();
+        painter.setClipPath(clip);
+        QLinearGradient saturation(area.topLeft(), area.topRight());
+        saturation.setColorAt(0, Qt::white);
+        saturation.setColorAt(1, QColor::fromHsv(hue_, 255, 255));
+        painter.fillRect(area, saturation);
+        QLinearGradient value(area.topLeft(), area.bottomLeft());
+        value.setColorAt(0, QColor(0, 0, 0, 0));
+        value.setColorAt(1, Qt::black);
+        painter.fillRect(area, value);
+        painter.restore();
+        painter.setPen(hasFocus() ? palette().color(QPalette::Highlight) : palette().color(QPalette::Mid));
+        painter.drawRoundedRect(area, 7, 7);
+        const QPointF cursor(area.left() + area.width() * saturation_, area.bottom() - area.height() * value_);
+        painter.setPen(QPen(Qt::black, 3));
+        painter.drawEllipse(cursor, 6, 6);
+        painter.setPen(QPen(Qt::white, 1.5));
+        painter.drawEllipse(cursor, 6, 6);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton) return;
+        setFocus(Qt::MouseFocusReason);
+        select(event->position());
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons().testFlag(Qt::LeftButton)) select(event->position());
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        qreal saturation = saturation_, value = value_;
+        const qreal step = event->modifiers().testFlag(Qt::ShiftModifier) ? .1 : .01;
+        switch (event->key()) {
+        case Qt::Key_Left: saturation -= step; break;
+        case Qt::Key_Right: saturation += step; break;
+        case Qt::Key_Up: value += step; break;
+        case Qt::Key_Down: value -= step; break;
+        default: QWidget::keyPressEvent(event); return;
+        }
+        if (changed) changed(qBound(0., saturation, 1.), qBound(0., value, 1.));
+    }
+
+private:
+    QRectF colorRect() const { return QRectF(rect()).adjusted(8, 8, -8, -8); }
+
+    void select(const QPointF &point)
+    {
+        const auto area = colorRect();
+        if (changed) changed(qBound(0., (point.x() - area.left()) / area.width(), 1.),
+                             qBound(0., (area.bottom() - point.y()) / area.height(), 1.));
+    }
+
+    int hue_ = 0;
+    qreal saturation_ = 0, value_ = 0;
+};
+
+class HueSlider final : public QSlider {
+public:
+    HueSlider() : QSlider(Qt::Vertical)
+    {
+        setRange(0, 359);
+        setFixedWidth(26);
+        setInvertedAppearance(true);
+        setInvertedControls(true);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto track = spectrumRect();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient spectrum(track.topLeft(), track.bottomLeft());
+        for (int stop = 0; stop <= 6; ++stop)
+            spectrum.setColorAt(stop / 6., QColor::fromHsv((stop * 60) % 360, 255, 255));
+        painter.setBrush(spectrum);
+        painter.setPen(hasFocus() ? palette().color(QPalette::Highlight) : palette().color(QPalette::Mid));
+        painter.drawRoundedRect(track, 8, 8);
+        const QPointF cursor(track.center().x(), track.top() + track.height() * value() / maximum());
+        painter.setBrush(QColor::fromHsv(value(), 255, 255));
+        painter.setPen(QPen(Qt::black, 3));
+        painter.drawEllipse(cursor, 7, 7);
+        painter.setPen(QPen(Qt::white, 1.5));
+        painter.drawEllipse(cursor, 7, 7);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton) return;
+        setFocus(Qt::MouseFocusReason);
+        select(event->position().y());
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons().testFlag(Qt::LeftButton)) select(event->position().y());
+    }
+
+private:
+    QRectF spectrumRect() const { return QRectF(rect()).adjusted(4, 8, -4, -8); }
+
+    void select(qreal y)
+    {
+        const auto track = spectrumRect();
+        setValue(qRound(qBound(0., (y - track.top()) / track.height(), 1.) * maximum()));
+    }
+};
+
+class SuggestedColor final : public QPushButton {
+public:
+    SuggestedColor(const QColor &color, const QString &name) : color_(color)
+    {
+        setFixedSize(30, 30);
+        setCheckable(true);
+        setAutoDefault(false);
+        setCursor(Qt::PointingHandCursor);
+        const auto description = name + " · " + color_.name().toUpper();
+        setAccessibleName(description);
+        setToolTip(description);
+    }
+
+    QColor color() const { return color_; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto bounds = QRectF(rect()).adjusted(1, 1, -1, -1);
+        if (isChecked() || hasFocus() || underMouse()) {
+            const auto outline = palette().color(hasFocus() ? QPalette::WindowText : QPalette::Highlight);
+            painter.setPen(QPen(outline, hasFocus() ? 2 : 1.5));
+            painter.drawRoundedRect(bounds, 7, 7);
+        }
+        painter.setPen(palette().color(QPalette::Mid));
+        painter.setBrush(color_);
+        painter.drawRoundedRect(bounds.adjusted(3, 3, -3, -3), 5, 5);
+        if (isChecked()) {
+            const auto center = bounds.center();
+            QPainterPath check;
+            check.moveTo(center + QPointF(-4, 0));
+            check.lineTo(center + QPointF(-1, 3));
+            check.lineTo(center + QPointF(5, -3));
+            painter.setPen(QPen(contrastingText(color_), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(check);
+        }
+    }
+
+private:
+    QColor color_;
+};
+
+class ColorExample final : public QWidget {
+public:
+    ColorExample(QString sample, QString action) : sample_(std::move(sample)), action_(std::move(action))
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        setAccessibleName(sample_ + " · " + action_);
+    }
+
+    QSize sizeHint() const override
+    {
+        const auto metrics = fontMetrics();
+        return QSize(metrics.horizontalAdvance(sample_) + metrics.horizontalAdvance(action_) + 50,
+                     qMax(48, metrics.height() + 22));
+    }
+
+    void showAppearance(const DashboardAppearance &appearance)
+    {
+        surface_ = appearance.effectiveBackground();
+        foreground_ = appearance.effectiveForeground();
+        accent_ = appearance.effectiveAccent();
+        setAccessibleDescription(accent_.name().toUpper());
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(palette().color(QPalette::Mid));
+        painter.setBrush(surface_);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 8, 8);
+        const auto metrics = fontMetrics();
+        const int badgeWidth = metrics.horizontalAdvance(action_) + 20;
+        const int badgeHeight = metrics.height() + 10;
+        const QRect badge(width() - badgeWidth - 10, (height() - badgeHeight) / 2, badgeWidth, badgeHeight);
+        const QRect caption(12, 0, badge.left() - 22, height());
+        painter.setPen(foreground_);
+        painter.drawText(caption, Qt::AlignVCenter, metrics.elidedText(sample_, Qt::ElideRight, caption.width()));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(accent_);
+        painter.drawRoundedRect(badge, 5, 5);
+        painter.setPen(contrastingText(accent_));
+        painter.drawText(badge, Qt::AlignCenter, action_);
+    }
+
+private:
+    QString sample_, action_;
+    QColor surface_, foreground_, accent_;
+};
 
 class ThemeCard final : public QPushButton {
 public:
@@ -501,9 +745,9 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     accentLayout->setSpacing(7);
     accentPreset_ = choice("settingsAccentPreset");
     addChoices(accentPreset_, "CIRNET", "CIRNET", QString{});
-    addChoices(accentPreset_, "Teal", "Xanh ngọc", QStringLiteral("#148e86"));
-    addChoices(accentPreset_, "Violet", "Tím", QStringLiteral("#9167cd"));
-    addChoices(accentPreset_, "Amber", "Hổ phách", QStringLiteral("#c66e28"));
+    addChoices(accentPreset_, "Teal", "Xanh ngọc", QString::fromLatin1(tealAccent));
+    addChoices(accentPreset_, "Violet", "Tím", QString::fromLatin1(violetAccent));
+    addChoices(accentPreset_, "Amber", "Hổ phách", QString::fromLatin1(amberAccent));
     addChoices(accentPreset_, "Custom", "Tùy chỉnh", QStringLiteral("custom"));
     accentLayout->addWidget(accentPreset_);
     accentColor_ = button("settingsAccentColor");
@@ -1760,113 +2004,194 @@ void DashboardSettings::openStorage()
 void DashboardSettings::pickAppearanceColor(QColor DashboardAppearance::*channel, const QColor &fallback)
 {
     const auto before = draft_.*channel;
-    const auto initial = before.isValid() ? before : fallback;
-    auto *picker = new QDialog(this, Qt::Popup);
+    const bool accent = channel == &DashboardAppearance::accent;
+    const bool background = channel == &DashboardAppearance::background;
+    const auto title = accent ? text("Accent color", "Màu nhấn")
+        : background ? text("Background color", "Màu nền") : text("Text color", "Màu chữ");
+    auto *picker = new QDialog(this);
     picker->setObjectName("settingsColorPicker");
-    picker->setAccessibleName(text("Workspace color", "Màu không gian làm việc"));
+    picker->setWindowTitle(title);
+    picker->setAccessibleName(title);
     picker->setAttribute(Qt::WA_DeleteOnClose);
     auto *layout = new QVBoxLayout(picker);
-    auto *panel = new QFrame(picker);
-    panel->setObjectName("panel");
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(panel);
-    auto *controls = new QVBoxLayout(panel);
-    controls->setContentsMargins(16, 14, 16, 14);
-    controls->setSpacing(10);
-    auto *title = new QLabel(text("Workspace color", "Màu không gian làm việc"), panel);
-    title->setObjectName("sectionTitle");
-    controls->addWidget(title);
-    auto *hex = new QLineEdit(initial.name().toUpper(), panel);
+    layout->setContentsMargins(16, 12, 18, 14);
+    layout->setSpacing(12);
+
+    auto *content = new QHBoxLayout;
+    content->setSpacing(14);
+    auto *palette = new QHBoxLayout;
+    palette->setSpacing(0);
+    auto *plane = new ColorPlane;
+    plane->setObjectName("settingsColorPlane");
+    plane->setAccessibleName(text("Saturation and brightness", "Độ bão hòa và độ sáng"));
+    plane->setToolTip(text("Use arrow keys to adjust. Hold Shift for larger steps.",
+                           "Dùng phím mũi tên để chỉnh. Giữ Shift để tăng bước."));
+    palette->addWidget(plane, 1);
+    auto *hue = new HueSlider;
+    hue->setObjectName("settingsColorHue");
+    hue->setAccessibleName(text("Hue", "Sắc độ"));
+    palette->addWidget(hue);
+    content->addLayout(palette, 1);
+
+    auto *values = new QVBoxLayout;
+    values->setSpacing(6);
+    values->setContentsMargins(0, 6, 0, 6);
+    const auto initial = before.isValid() ? before : fallback;
+    auto *hex = new QLineEdit;
     hex->setObjectName("settingsColorHex");
-    hex->setAccessibleName(text("Hexadecimal color", "Mã màu HEX"));
-    hex->setMaxLength(7);
     hex->setPlaceholderText("#RRGGBB");
+    auto *hexLabel = new QLabel(text("&HEX color", "Mã màu &HEX"));
+    hexLabel->setBuddy(hex);
+    values->addWidget(hexLabel);
     auto *hexRow = new QHBoxLayout;
-    auto *swatch = new QLabel(panel);
-    swatch->setFixedSize(24, 24);
+    hexRow->setSpacing(8);
+    auto *swatch = new QFrame;
+    swatch->setFixedSize(32, 32);
     hexRow->addWidget(swatch);
     hexRow->addWidget(hex, 1);
-    controls->addLayout(hexRow);
+    values->addLayout(hexRow);
 
-    const auto channelRow = [this, panel, controls](const QString &name, int value) {
-        auto *row = new QHBoxLayout;
-        auto *label = new QLabel(name, panel);
-        auto *slider = new QSlider(Qt::Horizontal, panel);
-        slider->setAccessibleName(name);
-        slider->setRange(0, 255);
-        slider->setValue(value);
-        label->setBuddy(slider);
-        label->setMinimumWidth(52);
-        row->addWidget(label);
-        row->addWidget(slider, 1);
-        controls->addLayout(row);
-        return slider;
-    };
-    auto *red = channelRow(text("&Red", "Đỏ"), initial.red());
-    auto *green = channelRow(text("&Green", "Lục"), initial.green());
-    auto *blue = channelRow(text("&Blue", "Lam"), initial.blue());
-    auto *error = new QLabel(text("Enter a color in #RRGGBB format.", "Nhập màu theo định dạng #RRGGBB."), panel);
+    auto *error = label("meta");
+    error->setText(text("Enter six HEX digits.", "Nhập 6 chữ số HEX."));
     error->hide();
-    controls->addWidget(error);
-    auto *actions = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, panel);
+    values->addWidget(error);
+
+    QList<SuggestedColor *> suggestions;
+    if (accent) {
+        values->addSpacing(6);
+        values->addWidget(new QLabel(text("Suggested colors", "Màu đề xuất")));
+        auto *samples = new QHBoxLayout;
+        samples->setSpacing(5);
+        const auto add = [&](const char *color, const char *english, const char *vietnamese) {
+            auto *sample = new SuggestedColor(QColor(color), text(english, vietnamese));
+            samples->addWidget(sample);
+            suggestions.append(sample);
+        };
+        add("#3478DD", "Blue", "Xanh dương");
+        add(violetAccent, "Violet", "Tím");
+        add("#C03980", "Pink", "Hồng");
+        add("#C74C51", "Red", "Đỏ");
+        add(amberAccent, "Amber", "Hổ phách");
+        add("#318047", "Green", "Xanh lá");
+        add(tealAccent, "Teal", "Xanh ngọc");
+        samples->addStretch();
+        values->addLayout(samples);
+    }
+    values->addStretch(1);
+    auto *example = new ColorExample(text("Preview", "Xem trước"), text("Selected", "Đang chọn"));
+    example->setObjectName("settingsColorPreview");
+    values->addWidget(example);
+    auto *contrast = label("meta");
+    contrast->setObjectName("settingsColorContrast");
+    contrast->setText(text("Preview adjusts colors for contrast.", "Bản xem trước điều chỉnh màu để dễ đọc."));
+    contrast->setWordWrap(true);
+    values->addWidget(contrast);
+    content->addLayout(values, 1);
+    layout->addLayout(content);
+
+    auto *divider = new QFrame;
+    divider->setObjectName("panelDivider");
+    divider->setFrameShape(QFrame::HLine);
+    layout->addWidget(divider);
+    auto *footer = new QHBoxLayout;
+    auto *reset = button("settingsColorDefault");
+    reset->setText(text("Restore default", "Khôi phục mặc định"));
+    reset->setFlat(true);
+    reset->setAutoDefault(false);
+    reset->setCursor(Qt::PointingHandCursor);
+    footer->addWidget(reset);
+    footer->addStretch();
+    auto *actions = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto *apply = actions->button(QDialogButtonBox::Ok);
     apply->setText(text("Apply", "Áp dụng"));
+    apply->setProperty("primary", true);
+    apply->setDefault(true);
     actions->button(QDialogButtonBox::Cancel)->setText(text("Cancel", "Hủy"));
-    controls->addWidget(actions);
-    picker->setMinimumWidth(300);
-    swatch->setPixmap(colorSwatch(initial, swatch).pixmap(22, 22));
+    footer->addWidget(actions);
+    layout->addLayout(footer);
 
-    auto *preview = new QTimer(picker);
-    preview->setSingleShot(true);
-    preview->setInterval(40);
+    auto *throttle = new QTimer(picker);
+    throttle->setSingleShot(true);
+    throttle->setInterval(45);
+    const auto updateSample = [this, example, contrast] {
+        example->showAppearance(draft_);
+        const bool fallbackUsed = (draft_.accent.isValid() && draft_.accent != draft_.effectiveAccent())
+            || (draft_.foreground.isValid() && draft_.foreground != draft_.effectiveForeground());
+        contrast->setVisible(fallbackUsed);
+    };
+    const auto showColor = [=](const QColor &color, bool updateHex, bool updateHue = true) {
+        const QSignalBlocker blockHex(hex), blockHue(hue);
+        const auto code = color.name().toUpper();
+        if (updateHex) hex->setText(code);
+        if (updateHue && color.hsvHue() >= 0) hue->setValue(color.hsvHue());
+        plane->setHsv(hue->value(), color.hsvSaturationF(), color.valueF());
+        swatch->setStyleSheet(QStringLiteral("QFrame { background-color: %1; border: 1px solid palette(mid); border-radius: 6px; }").arg(code));
+        for (auto *sample : suggestions)
+            sample->setChecked(sample->color().rgb() == color.rgb());
+        error->hide();
+        apply->setEnabled(true);
+    };
+    const auto changeColor = [this, channel, showColor, updateSample, throttle](const QColor &color, bool updateHex = true, bool updateHue = true) {
+        draft_.*channel = QColor::fromRgb(color.rgb());
+        showColor(color, updateHex, updateHue);
+        updateSample();
+        if (!throttle->isActive()) throttle->start();
+    };
+
+    showColor(initial, true);
+    updateSample();
     connect(hex, &QLineEdit::textChanged, picker, [=](const QString &value) {
-        static const QRegularExpression format(QStringLiteral("^#[0-9a-fA-F]{6}$"));
-        const bool valid = format.match(value).hasMatch();
-        error->setVisible(!valid);
-        apply->setEnabled(valid);
-        if (!valid) { preview->stop(); return; }
-        const QColor color(value);
-        const QSignalBlocker r(red), g(green), b(blue);
-        red->setValue(color.red());
-        green->setValue(color.green());
-        blue->setValue(color.blue());
-        swatch->setPixmap(colorSwatch(color, swatch).pixmap(22, 22));
-        if (!preview->isActive()) preview->start();
+        static const QRegularExpression format(QStringLiteral("\\A#?[0-9a-fA-F]{6}\\z"));
+        if (!format.match(value).hasMatch()) {
+            error->show();
+            apply->setEnabled(false);
+            return;
+        }
+        changeColor(QColor(value.startsWith('#') ? value : "#" + value), false);
     });
-    for (auto *slider : {red, green, blue})
-        connect(slider, &QSlider::valueChanged, picker, [=] {
-            hex->setText(QColor(red->value(), green->value(), blue->value()).name().toUpper());
-        });
-    connect(preview, &QTimer::timeout, this, [this, channel, hex] {
-        draft_.*channel = QColor(hex->text());
+    for (auto *sample : suggestions)
+        connect(sample, &QPushButton::clicked, picker, [changeColor, sample] { changeColor(sample->color()); });
+    plane->changed = [=](qreal saturation, qreal value) {
+        changeColor(QColor::fromHsvF(hue->value() / 360., saturation, value), true, false);
+    };
+    connect(hue, &QSlider::valueChanged, picker, [=](int angle) {
+        changeColor(QColor::fromHsvF(angle / 360., plane->saturation(), plane->brightness()), true, false);
+    });
+    connect(reset, &QPushButton::clicked, picker, [this, channel, accent, background, showColor, updateSample, throttle] {
+        draft_.*channel = QColor();
+        showColor(accent ? draft_.effectiveAccent() : background ? draft_.effectiveBackground() : draft_.effectiveForeground(), true);
+        updateSample();
+        if (!throttle->isActive()) throttle->start();
+    });
+    const auto syncPalette = [this, picker, plane, hue, swatch, example, suggestions] {
+        // The styled top-level dialog does not pass the Dashboard palette through to custom-painted controls.
+        const auto colors = window()->palette();
+        for (auto *control : QList<QWidget *>{picker, plane, hue, swatch, example})
+            control->setPalette(colors);
+        for (auto *sample : suggestions)
+            sample->setPalette(colors);
+    };
+    connect(throttle, &QTimer::timeout, picker, [this, syncPalette] {
         previewAppearance();
+        syncPalette();
     });
     connect(actions, &QDialogButtonBox::accepted, picker, &QDialog::accept);
     connect(actions, &QDialogButtonBox::rejected, picker, &QDialog::reject);
-    connect(picker, &QDialog::finished, this, [this, channel, before, hex, preview, apply](int result) {
-        preview->stop();
-        if (result == QDialog::Accepted && apply->isEnabled()) {
-            draft_.*channel = QColor(hex->text());
-            if (appearance_ == draft_) previewAppearance();
-            else saveAppearance();
-        } else {
-            draft_.*channel = before;
-            previewAppearance();
+    connect(picker, &QDialog::finished, this, [this, channel, before, throttle, apply](int result) {
+        throttle->stop();
+        if (result == QDialog::Accepted && apply->isEnabled() && appearance_ != draft_) {
+            saveAppearance();
+            return;
         }
+        if (result != QDialog::Accepted || !apply->isEnabled()) draft_.*channel = before;
+        previewAppearance();
     });
-    // Keep the picker near its swatch without clipping it at the monitor edge.
-    auto *anchor = channel == &DashboardAppearance::background ? backgroundColor_
-        : channel == &DashboardAppearance::foreground ? foregroundColor_ : accentColor_;
-    const auto point = anchor->mapToGlobal(QPoint(0, anchor->height() + 4));
-    const auto bounds = anchor->screen()->availableGeometry();
-    picker->adjustSize();
-    picker->move(qBound(bounds.left(), point.x(), qMax(bounds.left(), bounds.right() + 1 - picker->width())),
-                 qBound(bounds.top(), point.y(), qMax(bounds.top(), bounds.bottom() + 1 - picker->height())));
-    picker->show();
+    picker->resize(picker->sizeHint());
+    picker->open();
+    syncPalette();
     hex->setFocus();
     hex->selectAll();
 }
-
 
 DashboardConnection DashboardSettings::connectionDraft() const
 {

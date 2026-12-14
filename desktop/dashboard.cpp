@@ -2226,6 +2226,7 @@ void Dashboard::applyAppearance()
         return QString::number(fontSize_ * scale, 'f', 2) + "pt";
     };
     theme["interfaceSize"] = relativeText(1.0);
+    theme["secondaryActionSize"] = relativeText(0.9);
     const QFontMetrics interfaceMetrics(font);
     table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
     const auto rowLine = interfaceMetrics.height();
@@ -2372,6 +2373,12 @@ void Dashboard::applyAppearance()
         QMenu::left-arrow { image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 8px; height: 12px; }
         QComboBox QAbstractItemView { background: @panel@; color: @ink@; selection-background-color: @selection@; }
         QFrame#panelDivider { color: @line@; }
+        QPushButton#settingsColorDefault {
+            color: @muted@; background: transparent; border: 1px solid transparent; padding: 5px 2px;
+            font-size: @secondaryActionSize@; text-decoration: underline;
+        }
+        QPushButton#settingsColorDefault:hover { color: @ink@; }
+        QPushButton#settingsColorDefault:focus { border-color: @focus@; }
         QLineEdit { min-height: 19px; }
         QPushButton { min-height: 17px; }
         QPushButton:hover, QToolButton#settingsAdvanced:hover, QToolButton#planningGitDetails:hover, QMenu::item:selected { background: @selection@; }

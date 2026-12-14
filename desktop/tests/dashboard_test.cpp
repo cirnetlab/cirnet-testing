@@ -79,6 +79,7 @@ private slots:
     void nativeSession();
     void nativeStorageWorkspace();
     void nativeAppearance();
+    void nativeColorPicker();
     void independentWorkflow();
     void operationalControls();
     void shellAndMonitoring();
@@ -1063,6 +1064,45 @@ void DashboardTest::nativeSession()
         }
     }
 
+}
+
+void DashboardTest::nativeColorPicker()
+{
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
+    if (evidence.isEmpty() || QGuiApplication::platformName() != "windows")
+        QSKIP("A native Windows evidence directory is required.");
+    for (bool vietnamese : {false, true}) {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        QSettings preferences(fixture.filePath("color-review.ini"), QSettings::IniFormat);
+        preferences.setValue("appearance/mode", vietnamese ? "dark" : "light");
+        preferences.setValue("vietnamese", vietnamese);
+        preferences.setValue("autoRefresh", false);
+        Dashboard window(connection_, preferences);
+        window.resize(940, 670);
+        window.findChild<QListWidget *>("navigation")->setCurrentRow(11);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *control = window.findChild<QPushButton *>("settingsAccentColor");
+        QVERIFY(control && control->isVisible());
+        control->click();
+        QPointer<QDialog> dialog = window.findChild<QDialog *>("settingsColorPicker");
+        QVERIFY(dialog && QTest::qWaitForWindowExposed(dialog.data()));
+        QCOMPARE(dialog->windowTitle(), vietnamese ? "Màu nhấn" : "Accent color");
+        QVERIFY(dialog->screen()->availableGeometry().contains(dialog->frameGeometry()));
+        auto *hex = dialog->findChild<QLineEdit *>("settingsColorHex");
+        auto *plane = dialog->findChild<QWidget *>("settingsColorPlane");
+        QVERIFY(hex && plane);
+        QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
+        hex->setText(vietnamese ? "#148E86" : "#3478DD");
+        QTRY_COMPARE(control->text(), hex->text());
+        QCOMPARE(plane->palette().color(QPalette::Highlight), window.palette().color(QPalette::Highlight));
+        const auto file = vietnamese ? "color-picker-vi-dark.png" : "color-picker-en-light.png";
+        QVERIFY(dialog->grab().save(QDir(evidence).filePath(file)));
+        QTest::keyClick(hex, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog);
+        QVERIFY(!preferences.contains("appearance/accent"));
+    }
 }
 
 void DashboardTest::nativeAppearance()

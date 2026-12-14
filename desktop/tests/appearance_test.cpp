@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSlider>
 #include <QFile>
 #include <QLabel>
 #include <QProcess>
@@ -129,15 +130,59 @@ void AppearanceTest::previewApplyAndReset()
         QVERIFY(picker);
         auto *hex = picker->findChild<QLineEdit *>("settingsColorHex");
         QVERIFY(hex);
-        hex->setText(color.name());
+        const auto *actions = picker->findChild<QDialogButtonBox *>();
+        QVERIFY(actions);
+        auto *apply = actions->button(QDialogButtonBox::Ok);
+        auto *plane = picker->findChild<QWidget *>("settingsColorPlane");
+        auto *hue = picker->findChild<QSlider *>("settingsColorHue");
+        auto *sample = picker->findChild<QWidget *>("settingsColorPreview");
+        auto *contrast = picker->findChild<QLabel *>("settingsColorContrast");
+        QVERIFY(plane && hue && sample && contrast);
+        QCOMPARE(picker->findChildren<QLineEdit *>().size(), 1);
+        QCOMPARE(hue->orientation(), Qt::Vertical);
+        hex->setText("#nothex");
+        QVERIFY(!apply->isEnabled());
+        hex->setText("#123456F");
+        QVERIFY(!apply->isEnabled());
+        hex->setText("#336699");
+        QVERIFY(apply->isEnabled());
+        const auto previousHue = hue->value();
+        QTest::keyClick(hue, Qt::Key_Up);
+        QCOMPARE(hue->value(), previousHue - 1);
+        QVERIFY(hex->text() != "#336699");
+        QTest::mouseClick(hue, Qt::LeftButton, Qt::NoModifier, hue->rect().center());
+        QVERIFY(qAbs(hue->value() - 180) <= 3);
+        QTest::mouseClick(plane, Qt::LeftButton, Qt::NoModifier, plane->rect().center());
+        const auto selected = hex->text();
+        QTest::keyClick(plane, Qt::Key_Up, Qt::ShiftModifier);
+        QVERIFY(hex->text() != selected);
+        if (qstrcmp(field, "settingsAccentColor") == 0) {
+            QPushButton *suggestion = nullptr;
+            for (auto *candidate : picker->findChildren<QPushButton *>()) {
+                if (candidate->isCheckable() && candidate->accessibleName().endsWith("#3478DD"))
+                    suggestion = candidate;
+            }
+            QVERIFY(suggestion);
+            suggestion->click();
+            QCOMPARE(hex->text(), QString("#3478DD"));
+            QCOMPARE(sample->accessibleDescription(), hex->text());
+            QVERIFY(suggestion->isChecked());
+            suggestion->click();
+            QVERIFY(suggestion->isChecked());
+            const auto blocked = preview.effectiveBackground();
+            hex->setText(blocked.name());
+            QVERIFY(contrast->isVisible());
+            QVERIFY(!suggestion->isChecked());
+            QVERIFY(sample->accessibleDescription() != hex->text().toUpper());
+        }
+        hex->setText(color.name().mid(1));
+        QVERIFY(apply->isEnabled());
         QTRY_COMPARE(control->text(), color.name().toUpper());
         if (qstrcmp(field, "settingsAccentColor") == 0)
             QVERIFY(!DashboardAppearance::load(preferences).accent.isValid());
         const auto captures = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
         if (!captures.isEmpty() && accept && qstrcmp(field, "settingsAccentColor") == 0)
-            QVERIFY(picker->grab().save(QDir(captures).filePath("settings-color-popover.png")));
-        auto *actions = picker->findChild<QDialogButtonBox *>();
-        QVERIFY(actions);
+            QVERIFY(picker->grab().save(QDir(captures).filePath("settings-color-picker.png")));
         auto *action = actions->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel);
         QVERIFY(action);
         action->click();
@@ -151,6 +196,37 @@ void AppearanceTest::previewApplyAndReset()
     QCOMPARE(preview.accent, QColor("#659ee0"));
     QCOMPARE(preview.background, QColor("#121926"));
     QCOMPARE(preview.foreground, QColor("#e8f1fb"));
+    for (bool accept : {false, true}) {
+        button("settingsAccentColor")->click();
+        QPointer<QDialog> picker = settings.findChild<QDialog *>("settingsColorPicker");
+        QVERIFY(picker);
+        auto *themeDefault = picker->findChild<QPushButton *>("settingsColorDefault");
+        auto *actions = picker->findChild<QDialogButtonBox *>();
+        auto *hex = picker->findChild<QLineEdit *>("settingsColorHex");
+        QVERIFY(themeDefault && actions && hex);
+        QCOMPARE(actions->buttons().size(), 2);
+        QVERIFY(!themeDefault->autoDefault());
+        themeDefault->click();
+        QTRY_VERIFY(!preview.accent.isValid());
+        QCOMPARE(hex->text(), preview.effectiveAccent().name().toUpper());
+        QCOMPARE(DashboardAppearance::load(preferences).accent, QColor("#659ee0"));
+        actions->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+        QTRY_VERIFY(!picker);
+        QCOMPARE(preview.accent, accept ? QColor() : QColor("#659ee0"));
+        QCOMPARE(DashboardAppearance::load(preferences).accent, preview.accent);
+    }
+    auto *foreground = button("settingsForeground");
+    foreground->click();
+    QPointer<QDialog> picker = settings.findChild<QDialog *>("settingsColorPicker");
+    QVERIFY(picker);
+    auto *themeDefault = picker->findChild<QPushButton *>("settingsColorDefault");
+    QVERIFY(themeDefault);
+    themeDefault->click();
+    auto *pickerActions = picker->findChild<QDialogButtonBox *>();
+    QVERIFY(pickerActions);
+    pickerActions->button(QDialogButtonBox::Ok)->click();
+    QTRY_VERIFY(!picker);
+    QVERIFY(!preview.foreground.isValid());
     QSettings reopened(preferences.fileName(), QSettings::IniFormat);
     QVERIFY(DashboardAppearance::load(reopened) == preview);
 

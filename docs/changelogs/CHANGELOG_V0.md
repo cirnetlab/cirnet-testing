@@ -6,6 +6,9 @@
 
 ### Changed
 
+- Redesign the Dashboard accent color dialog with a color plane, hue slider,
+  suggested colors, a HEX field and a live preview in light and dark themes.
+
 - Define owner-approved canonical contract retirement for internal prerelease development in the compatibility guide and existing Skills.
 
 - Align FPGA integration guidance with DEC-007 (NHSPICE, Lab and authorized MCP); retain FPGA technical requirements and historical evidence. Clarify distinct Project ownership/local Project Manager lifecycle, registered CAD documents in Format 1.1, legacy assets and simulation transition routing. Update bilingual source provenance and hashes without changing the four approved Ecosystem/Lab-First documents.
