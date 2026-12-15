@@ -473,11 +473,14 @@ thanh bên, Ctrl+F để tìm nhiệm vụ hoặc tài liệu và F5 để làm 
 nhiệm vụ hoặc tài liệu để đọc nguồn đã ghim. Dùng Hủy làm mới để dừng yêu cầu
 đang chạy. Khi làm mới màn hình thất bại, quan sát trước đó được đánh dấu đã cũ.
 
-Để đổi độ rộng cột Dashboard, kéo đường phân cách trong tiêu đề hoặc trong
-thân bảng. Nhấp đúp vào đường phân cách để vừa nội dung cột. Nhấp phải vào
+Các cột tự động trong bảng Dashboard điều chỉnh theo nội dung và chia nhau
+chiều rộng cửa sổ khả dụng. Kéo đường phân cách ở tiêu đề hoặc thân bảng để
+đặt và lưu độ rộng cột. Khi mọi cột đang hiện đều có độ rộng đã lưu, một cột
+ở cuối bảng sẽ dùng phần còn dư. Độ rộng đã lưu vẫn được áp dụng khi cửa sổ
+thay đổi. Nhấp đúp vào đường phân cách để vừa nội dung cột. Nhấp phải vào
 tiêu đề hoặc nhấn Alt+C khi bảng có tiêu điểm để chỉnh các cột đang hiện
-vừa nội dung hoặc đặt lại độ rộng. Đặt lại giữ thứ tự và trạng thái ẩn
-của cột. Khi làm mới, bảng vẫn hiển thị dữ liệu trước đó nếu có.
+vừa nội dung hoặc đặt lại độ rộng. Đặt lại giữ thứ tự và trạng thái ẩn của
+cột. Khi làm mới, bảng vẫn hiển thị dữ liệu trước đó nếu có.
 
 Mở ô màu nhấn, màu nền hoặc màu chữ để dùng cùng một hộp thoại chọn màu.
 Chọn trên bảng màu, thanh sắc độ hoặc các mẫu màu đề xuất. Bạn cũng có thể
@@ -586,4 +589,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: c31bf394ee0c58c6686404dadbd6841ddb6e1c34ee2a5ceac1a1cad8d84ab98f -->
+<!-- source-sha256: 24aaa72964d9ab29f862c8b0fbe6be9d7511daa171af8c1023e6bafa5e95ef20 -->

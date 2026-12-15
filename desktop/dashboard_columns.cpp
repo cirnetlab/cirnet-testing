@@ -17,6 +17,8 @@
 #include <utility>
 
 namespace {
+constexpr int AutomaticFitRows = 64;
+
 class ColumnResizeGuide final : public QWidget {
 public:
     explicit ColumnResizeGuide(QWidget *parent) : QWidget(parent)
@@ -49,8 +51,11 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
     for (const auto &width : settings_.value(key_).toList())
         manual_.append(qBound(0, width.toInt(), 10000));
     manual_.resize(header_->count());
+    lastResizedColumn_ = settings_.value(key_ + "/lastResized", -1).toInt();
+    contentWidths_.fill(-1, header_->count());
 
     header_->setStretchLastSection(false);
+    header_->setResizeContentsPrecision(AutomaticFitRows);
     // The shared controller handles all pointer resizing on both surfaces.
     header_->setSectionResizeMode(QHeaderView::Fixed);
     for (auto *surface : {header_->viewport(), table_->viewport()}) {
@@ -80,16 +85,30 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
     connect(header_, &QHeaderView::geometriesChanged, this, &DashboardColumns::schedule);
     connect(header_, &QHeaderView::sectionCountChanged, this, [this](int, int count) {
         manual_.resize(count);
-        schedule();
+        invalidateContentWidths();
     });
     connect(table_->model(), &QAbstractItemModel::headerDataChanged, this, [this](Qt::Orientation orientation) {
         if (orientation == Qt::Horizontal) schedule();
     });
-    connect(table_->model(), &QAbstractItemModel::modelReset, this, &DashboardColumns::schedule);
-    connect(header_, &QHeaderView::sectionResized, this, [this] {
-        if (!applying_) updateGuide();
+    auto *model = table_->model();
+    connect(model, &QAbstractItemModel::modelReset, this, &DashboardColumns::invalidateContentWidths);
+    connect(model, &QAbstractItemModel::layoutChanged, this, &DashboardColumns::invalidateContentWidths);
+    connect(model, &QAbstractItemModel::rowsInserted, this, &DashboardColumns::invalidateContentWidths);
+    connect(model, &QAbstractItemModel::rowsRemoved, this, &DashboardColumns::invalidateContentWidths);
+    connect(model, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &first, const QModelIndex &last) {
+        for (int column = qMax(0, first.column()); column <= last.column() && column < contentWidths_.size(); ++column)
+            contentWidths_[column] = -1;
+        schedule();
     });
-    connect(header_, &QHeaderView::sectionMoved, this, &DashboardColumns::updateGuide);
+    connect(header_, &QHeaderView::sectionResized, this, [this] {
+        if (applying_) return;
+        updateGuide();
+        schedule();
+    });
+    connect(header_, &QHeaderView::sectionMoved, this, [this] {
+        updateGuide();
+        schedule();
+    });
     connect(table_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DashboardColumns::updateGuide);
     auto *rows = table_->verticalHeader();
     connect(rows, &QHeaderView::sectionCountChanged, this, &DashboardColumns::updateGuide);
@@ -131,7 +150,9 @@ bool DashboardColumns::eventFilter(QObject *target, QEvent *event)
             updateGuide();
         }
     }
-    if (type == QEvent::Resize || type == QEvent::Show || type == QEvent::FontChange || type == QEvent::StyleChange)
+    if (type == QEvent::FontChange || type == QEvent::StyleChange)
+        invalidateContentWidths();
+    else if (type == QEvent::Resize || type == QEvent::Show)
         schedule();
     return QObject::eventFilter(target, event);
 }
@@ -250,6 +271,7 @@ void DashboardColumns::endResize()
     const int width = header_->sectionSize(draggedColumn_);
     if (width > 0 && width != startWidth_ && draggedColumn_ < manual_.size()) {
         manual_[draggedColumn_] = width;
+        lastResizedColumn_ = draggedColumn_;
         saveWidths();
     }
     auto *surface = dragSurface_.data();
@@ -257,6 +279,12 @@ void DashboardColumns::endResize()
     draggedColumn_ = -1;
     if (QWidget::mouseGrabber() == surface) surface->releaseMouse();
     updateGuide();
+    schedule();
+}
+
+void DashboardColumns::invalidateContentWidths()
+{
+    contentWidths_.fill(-1, header_->count());
     schedule();
 }
 
@@ -273,10 +301,14 @@ void DashboardColumns::schedule()
 void DashboardColumns::allocate()
 {
     QList<int> visible, flexible;
-    QList<int> widths(header_->count()), minima(header_->count());
+    QList<int> widths(header_->count()), minima(header_->count()), weights(header_->count());
     int total = 0;
     int reducible = 0;
-    for (int column = 0; column < header_->count(); ++column) {
+    int flexibleWeight = 0;
+    // Use the view's delegate-based measurement, including fonts, icons and cell size hints.
+    const QAbstractItemView *view = table_;
+    for (int visual = 0; visual < header_->count(); ++visual) {
+        const int column = header_->logicalIndex(visual);
         if (header_->isSectionHidden(column)) continue;
         visible.append(column);
         minima[column] = qMax(header_->minimumSectionSize(), header_->sectionSizeHint(column) + 10);
@@ -285,30 +317,36 @@ void DashboardColumns::allocate()
             widths[column] = qMax(header_->minimumSectionSize(), manual);
         } else {
             flexible.append(column);
-            widths[column] = qMax(minima[column], preferred_.value(column, header_->defaultSectionSize()));
+            if (contentWidths_[column] < 0) contentWidths_[column] = qMax(0, view->sizeHintForColumn(column));
+            widths[column] = qMax(minima[column], contentWidths_[column]);
+            weights[column] = qMax(widths[column], preferred_.value(column, header_->defaultSectionSize()));
+            flexibleWeight += weights[column];
             reducible += widths[column] - minima[column];
         }
         total += widths[column];
     }
 
     const int spare = table_->viewport()->width() - total;
-    if (spare > 0 && !flexible.isEmpty()) {
-        const auto &recipients = flexible;
-        int weight = 0;
-        for (int column : recipients) weight += widths[column];
+    if (spare > 0 && flexibleWeight > 0) {
         int remaining = spare;
-        for (int column : recipients) {
-            const int share = remaining * widths[column] / weight;
-            weight -= widths[column];
+        for (int column : flexible) {
+            const int share = qint64(remaining) * weights[column] / flexibleWeight;
+            flexibleWeight -= weights[column];
             remaining -= share;
             widths[column] += share;
         }
+    } else if (spare > 0 && !visible.isEmpty()) {
+        // All visible columns have saved widths. Fill the viewport without overriding
+        // those preferences or visually undoing the most recent drag.
+        int fill = visible.last();
+        if (fill == lastResizedColumn_ && visible.size() > 1) fill = visible.at(visible.size() - 2);
+        widths[fill] += spare;
     } else if (spare < 0 && reducible > 0) {
         int remaining = qMin(-spare, reducible);
         for (int column : flexible) {
             if (reducible == 0) break;
             const int capacity = widths[column] - minima[column];
-            const int share = remaining * capacity / reducible;
+            const int share = qint64(remaining) * capacity / reducible;
             remaining -= share;
             reducible -= capacity;
             widths[column] -= share;
@@ -336,6 +374,7 @@ void DashboardColumns::fitContents()
         if (!header_->isSectionHidden(column))
             manual_[column] = qMax(header_->sectionSize(column), header_->sectionSizeHint(column) + 10);
     }
+    lastResizedColumn_ = -1;
     saveWidths();
     schedule();
 }
@@ -349,6 +388,7 @@ void DashboardColumns::fitColumn(int logical)
     applying_ = false;
     header_->setResizeContentsPrecision(precision);
     manual_[logical] = qMax(header_->sectionSize(logical), header_->sectionSizeHint(logical) + 10);
+    lastResizedColumn_ = logical;
     saveWidths();
     schedule();
 }
@@ -356,6 +396,7 @@ void DashboardColumns::fitColumn(int logical)
 void DashboardColumns::resetWidths()
 {
     manual_.fill(0);
+    lastResizedColumn_ = -1;
     settings_.remove(key_);
     schedule();
 }
@@ -363,6 +404,8 @@ void DashboardColumns::resetWidths()
 void DashboardColumns::useHostMenu()
 {
     // The host may have restored a header state that enabled native resizing.
+    header_->setStretchLastSection(false);
+    header_->setResizeContentsPrecision(AutomaticFitRows);
     header_->setSectionResizeMode(QHeaderView::Fixed);
     standaloneMenu_ = false;
     if (shortcut_) shortcut_->setEnabled(false);
@@ -380,4 +423,5 @@ void DashboardColumns::saveWidths()
     QVariantList entries;
     for (int width : manual_) entries.append(width);
     settings_.setValue(key_, entries);
+    settings_.setValue(key_ + "/lastResized", lastResizedColumn_);
 }

@@ -84,6 +84,7 @@ private slots:
     void homeDoesNotReuseFailedEvidence();
     void workspaceSettingsAndResize();
     void presentationPolish();
+    void adaptiveColumnWidths();
     void sharedColumnResizing_data();
     void sharedColumnResizing();
     void styledColumnResizing_data();
@@ -902,6 +903,89 @@ void DashboardTest::storagePreflightDeadline()
     QCOMPARE(answer.failure, DashboardCommandResult::Failure::TimedOut);
     QTest::qWait(320);
     QCOMPARE(completed.size(), 1);
+}
+
+void DashboardTest::adaptiveColumnWidths()
+{
+    const auto preferencesFile = root_.filePath("adaptive-columns.ini");
+    const QString key = "test/adaptiveColumns";
+    QSettings preferences(preferencesFile, QSettings::IniFormat);
+    const auto setup = [&](QTableWidget &table, QSettings &settings, int width) {
+        table.resize(width, 260);
+        table.setHorizontalHeaderLabels({"Fixed", "Label", "Detail"});
+        table.setWordWrap(false);
+        table.verticalHeader()->hide();
+        new DashboardColumns(&table, settings, key, {96, 96, 96});
+        table.show();
+    };
+    {
+        QTableWidget table(1, 3);
+        const QString longText = QStringLiteral("Repository with a much longer display name").repeated(2);
+        const int textWidth = table.fontMetrics().horizontalAdvance(longText);
+        table.setItem(0, 1, new QTableWidgetItem(longText));
+        setup(table, preferences, textWidth + 520);
+        const auto fitsViewport = [&] { return table.horizontalHeader()->length() == table.viewport()->width(); };
+        QTRY_VERIFY(fitsViewport());
+        QVERIFY(table.columnWidth(1) >= textWidth);
+        QVERIFY(table.columnWidth(1) > table.columnWidth(0));
+        table.resize(textWidth + 270, table.height());
+        QTRY_VERIFY(fitsViewport());
+        QVERIFY(table.columnWidth(1) >= textWidth);
+
+        table.item(0, 1)->setText("Short");
+        table.insertRow(1);
+        table.setItem(1, 2, new QTableWidgetItem(longText));
+        QTRY_VERIFY(table.columnWidth(2) >= textWidth && table.columnWidth(2) > table.columnWidth(1));
+        QVERIFY(fitsViewport());
+        table.removeRow(1);
+        QTRY_VERIFY(table.columnWidth(2) < textWidth);
+        QVERIFY(fitsViewport());
+        QVERIFY(!preferences.contains(key));
+    }
+
+    int pickedWidth = 0;
+    {
+        // Widths saved before the adaptive layout was introduced.
+        preferences.setValue(key, QVariantList{92, 116, 144});
+        QTableWidget table(1, 3);
+        setup(table, preferences, 820);
+        auto *header = table.horizontalHeader();
+        QTRY_COMPARE(header->length(), table.viewport()->width());
+        QCOMPARE(table.columnWidth(0), 92);
+        QCOMPARE(table.columnWidth(1), 116);
+        QVERIFY(table.columnWidth(2) > 144);
+
+        auto *surface = header->viewport();
+        const QPoint from(surface->width() - 1, surface->height() / 2);
+        const QPoint to = from - QPoint(58, 0);
+        const auto mouse = [surface](QEvent::Type type, const QPoint &at,
+                                     Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, QPointF(at), QPointF(surface->mapToGlobal(at)), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(surface, &event);
+        };
+        pickedWidth = table.columnWidth(2) - 58;
+        mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+        QTRY_COMPARE(header->length(), table.viewport()->width());
+        QCOMPARE(table.columnWidth(2), pickedWidth);
+        QCOMPARE(preferences.value(key).toList(), (QVariantList{92, 116, pickedWidth}));
+    }
+    preferences.sync();
+    QSettings reopened(preferencesFile, QSettings::IniFormat);
+    QTableWidget table(1, 3);
+    setup(table, reopened, 1000);
+    auto *header = table.horizontalHeader();
+    QTRY_COMPARE(header->length(), table.viewport()->width());
+    QCOMPARE(table.columnWidth(0), 92);
+    QCOMPARE(table.columnWidth(2), pickedWidth);
+    table.hideColumn(1);
+    QTRY_COMPARE(header->length(), table.viewport()->width());
+    QCOMPARE(table.columnWidth(2), pickedWidth);
+    table.resize(350, table.height());
+    QTRY_COMPARE(table.columnWidth(0), 92);
+    QVERIFY(table.horizontalScrollBar()->maximum() > 0);
+    QCOMPARE(table.columnWidth(2), pickedWidth);
 }
 
 void DashboardTest::sharedColumnResizing_data()

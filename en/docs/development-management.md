@@ -480,11 +480,14 @@ Tasks or documents, and F5 to refresh. Double-click a task or document to read
 its pinned source. Cancel refresh to stop a request. A failed page refresh
 marks the retained observation as stale.
 
-To resize a Dashboard column, drag its divider in the header or in the table
-body. Double-click a divider to fit that column. Right-click the header or
-press Alt+C while the table has focus to fit the visible columns or reset
-manual widths. Reset keeps column order and visibility. Refresh keeps existing
-rows visible while new data is loading where a previous result is available.
+Dashboard tables size automatic columns to their contents and share the
+available window width. Drag a divider in the header or table body to set and
+save a column width. When every visible column has a saved width, a trailing
+column takes any extra space. The saved widths still apply when space changes.
+Double-click a divider to fit that column. Right-click the header or press Alt+C
+while the table has focus to fit the visible columns or reset manual widths.
+Reset keeps column order and visibility. Refresh keeps existing rows visible
+while new data is loading where a previous result is available.
 
 Open an accent, background or text color swatch to open the same color picker.
 Choose from the color plane, hue slider or suggested colors, or enter a

@@ -30,6 +30,7 @@ protected:
 
 private:
     bool handleMouse(QWidget *surface, const QMouseEvent *mouse);
+    void invalidateContentWidths();
     void schedule();
     void allocate();
     void saveWidths();
@@ -46,12 +47,14 @@ private:
     QString key_;
     QList<int> preferred_;
     QList<int> manual_;
+    QList<int> contentWidths_;
     QPointer<QWidget> guide_;
     QPointer<QWidget> dragSurface_;
     QPointer<QWidget> hoverSurface_;
     QPoint hoverPoint_;
     QShortcut *shortcut_ = nullptr;
     int draggedColumn_ = -1;
+    int lastResizedColumn_ = -1;
     int startX_ = 0;
     int startWidth_ = 0;
     bool pending_ = false;
