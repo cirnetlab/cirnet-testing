@@ -41,6 +41,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QSpinBox>
+#include <QToolTip>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QElapsedTimer>
@@ -81,6 +82,8 @@ private slots:
     void presentationPolish();
     void sharedColumnResizing_data();
     void sharedColumnResizing();
+    void styledColumnResizing_data();
+    void styledColumnResizing();
     void incrementalTableRows();
     void backgroundPreloadAndRefresh();
     void loadingPolicyMeasurement();
@@ -1048,6 +1051,111 @@ void DashboardTest::sharedColumnResizing()
     QContextMenuEvent event(QContextMenuEvent::Mouse, cell, table.viewport()->mapToGlobal(cell));
     QApplication::sendEvent(table.viewport(), &event);
     QCOMPARE(context.size(), 1);
+}
+
+void DashboardTest::styledColumnResizing_data()
+{
+    QTest::addColumn<QString>("mode");
+    QTest::addColumn<QString>("configuredAccent");
+    QTest::newRow("default-light") << QString("light") << QString();
+    QTest::newRow("custom-dark") << QString("dark") << QString("#dc76ba");
+}
+
+void DashboardTest::styledColumnResizing()
+{
+    QFETCH(QString, mode);
+    QFETCH(QString, configuredAccent);
+    QSettings preferences(root_.filePath("styled-columns-" + mode + ".ini"), QSettings::IniFormat);
+    preferences.setValue("appearance/mode", mode);
+    preferences.setValue("appearance/accent", configuredAccent);
+    preferences.setValue("autoRefresh", false);
+    const auto fixturePath = root_.filePath("cirnet-resize-fixture");
+    QVERIFY(QDir().mkpath(fixturePath));
+    preferences.setValue("workspace/repositories", QJsonDocument(QJsonArray{
+        QJsonObject{{"path", fixturePath}}
+    }).toJson(QJsonDocument::Compact));
+
+    Dashboard window(connection_, preferences);
+    window.resize(1190, 800);
+    window.show();
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    QVERIFY(navigation);
+    const QColor accent(configuredAccent.isEmpty() ? "#135ec0" : configuredAccent);
+    const auto captures = qEnvironmentVariable("CIRNET_COLUMN_GUIDE_CAPTURES");
+    const auto check = [&](QTableView *table, const QString &name) {
+        QVERIFY(table && table->isVisible());
+        auto *header = table->horizontalHeader();
+        auto *body = table->viewport();
+        auto *headerSurface = header->viewport();
+        auto *guideWidget = table->findChild<QWidget *>("dashboardColumnGuide");
+        QVERIFY(guideWidget);
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(header->sectionSize(0) > 30 && header->sectionSize(1) > 30);
+        const auto edge = [&] { return header->sectionViewportPosition(0) + header->sectionSize(0); };
+        const auto verifyGuide = [&](const QString &capture = {}) {
+            const auto shot = table->grab();
+            const auto image = shot.toImage();
+            const qreal scale = shot.devicePixelRatio();
+            const int top = headerSurface->mapTo(table, QPoint()).y();
+            const int bottom = body->mapTo(table, QPoint(0, body->height())).y();
+            const int x = body->mapTo(table, QPoint(edge(), 0)).x();
+            const int guide = qFloor((x - 0.5) * scale);
+            if (!captures.isEmpty() && !capture.isEmpty())
+                QVERIFY(shot.save(QDir(captures).filePath(name + "-" + mode + "-" + capture + ".png")));
+            const int headerY = qFloor((top + 3) * scale);
+            const int first = qCeil(headerSurface->mapTo(table, QPoint()).x() * scale);
+            const int last = qFloor(headerSurface->mapTo(table, QPoint(headerSurface->width(), 0)).x() * scale);
+            for (int column = first; column < last; ++column) {
+                if (qAbs(column - guide) > qCeil(2 * scale))
+                    QVERIFY2(image.pixelColor(column, headerY) != accent, "A second accent line is visible in the header");
+            }
+            for (int y = qCeil(top * scale); y < qFloor(bottom * scale); ++y)
+                QCOMPARE(image.pixelColor(guide, y), accent);
+        };
+
+        const auto sendMouse = [](QWidget *surface, QEvent::Type type, const QPoint &point,
+                                  Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, point, surface->mapToGlobal(point), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(surface, &event);
+        };
+        const auto drag = [&](QWidget *surface, const QString &origin) {
+            const int width = header->sectionSize(0);
+            const QPoint start(edge() + 2, surface->height() / 2);
+            const QPoint end = start + QPoint(32, 0);
+            QVERIFY(surface->rect().contains(end));
+            sendMouse(surface, QEvent::MouseMove, start, Qt::NoButton, Qt::NoButton);
+            QVERIFY(guideWidget->isVisible());
+            verifyGuide();
+            if (!table->toolTip().isEmpty()) {
+                const auto global = surface->mapToGlobal(start);
+                QHelpEvent event(QEvent::ToolTip, table->mapFromGlobal(global), global);
+                QApplication::sendEvent(table, &event);
+                QVERIFY(!QToolTip::isVisible());
+            }
+            sendMouse(surface, QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+            sendMouse(surface, QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+            verifyGuide(origin);
+            sendMouse(surface, QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+            QCOMPARE(header->sectionSize(0), width + 32);
+            sendMouse(surface, QEvent::MouseMove, end + QPoint(16, 0), Qt::NoButton, Qt::NoButton);
+            QVERIFY(!guideWidget->isVisible());
+        };
+        drag(headerSurface, "header");
+        drag(body, "body");
+    };
+
+    navigation->setCurrentRow(1);
+    check(window.findChild<QTableView *>("repositoryTable"), "repositories");
+    navigation->setCurrentRow(11);
+    auto *manage = window.findChild<QPushButton *>("manageStorage");
+    QVERIFY(manage && manage->isVisible());
+    manage->click();
+    auto *dialog = window.findChild<QDialog *>("storageManager");
+    QVERIFY(dialog);
+    auto *tabs = dialog->findChild<QTabWidget *>("storageTabs");
+    QVERIFY(tabs);
+    tabs->setCurrentIndex(1);
+    check(dialog->findChild<QTableWidget *>("storageRepositories"), "storage");
 }
 
 void DashboardTest::incrementalTableRows()

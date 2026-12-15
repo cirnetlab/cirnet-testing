@@ -9,8 +9,10 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QStyle>
+#include <QStyleOption>
 #include <QTableView>
 #include <QTimer>
+#include <QToolTip>
 
 #include <utility>
 
@@ -30,7 +32,11 @@ protected:
     {
         auto accent = palette().color(QPalette::Highlight);
         accent.setAlpha(255);
-        QPainter(this).fillRect(rect(), accent);
+        QPainter painter(this);
+        painter.fillRect(rect(), accent);
+        QStyleOption option;
+        option.initFrom(this);
+        style()->drawPrimitive(QStyle::PE_Widget, &option, &painter, this);
     }
 };
 }
@@ -45,13 +51,14 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
     manual_.resize(header_->count());
 
     header_->setStretchLastSection(false);
-    header_->setSectionResizeMode(QHeaderView::Interactive);
-    header_->setProperty("dashboardColumnGuides", true);
-    header_->setMouseTracking(true);
-    table_->viewport()->setMouseTracking(true);
-    header_->viewport()->installEventFilter(this);
-    table_->viewport()->installEventFilter(this);
+    // The shared controller handles all pointer resizing on both surfaces.
+    header_->setSectionResizeMode(QHeaderView::Fixed);
+    for (auto *surface : {header_->viewport(), table_->viewport()}) {
+        surface->setMouseTracking(true);
+        surface->installEventFilter(this);
+    }
     header_->installEventFilter(this);
+    table_->installEventFilter(this);
     if (standaloneMenu) {
         header_->setContextMenuPolicy(Qt::CustomContextMenu);
         const auto open = [this](const QPoint &at) {
@@ -79,12 +86,8 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
         if (orientation == Qt::Horizontal) schedule();
     });
     connect(table_->model(), &QAbstractItemModel::modelReset, this, &DashboardColumns::schedule);
-    connect(header_, &QHeaderView::sectionResized, this, [this](int column, int, int width) {
-        if (!applying_ && pointerDown_ && width > 0 && column < manual_.size()) {
-            manual_[column] = width;
-            resized_ = true;
-            updateGuide();
-        }
+    connect(header_, &QHeaderView::sectionResized, this, [this] {
+        if (!applying_) updateGuide();
     });
     connect(header_, &QHeaderView::sectionMoved, this, &DashboardColumns::updateGuide);
     connect(table_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DashboardColumns::updateGuide);
@@ -93,94 +96,83 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
 
 bool DashboardColumns::eventFilter(QObject *target, QEvent *event)
 {
-    if (target == table_->viewport()) {
-        if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress
-            || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseButtonRelease) {
-            auto *mouse = static_cast<QMouseEvent *>(event);
-            const int x = qRound(mouse->position().x());
-            if (draggedColumn_ >= 0) {
-                if (event->type() == QEvent::MouseMove) {
-                    const int delta = (x - startX_) * (header_->isRightToLeft() ? -1 : 1);
-                    header_->resizeSection(draggedColumn_, qBound(header_->minimumSectionSize(), startWidth_ + delta,
-                                                               header_->maximumSectionSize()));
-                } else if (event->type() == QEvent::MouseButtonRelease && mouse->button() == Qt::LeftButton) {
-                    hoverX_ = table_->viewport()->rect().contains(mouse->position().toPoint()) ? x : -1;
-                    endBodyResize();
-                }
-                return true;
-            }
-            const int logical = separatorAt(x);
-            if (event->type() == QEvent::MouseMove && mouse->buttons() == Qt::NoButton) {
-                hoverX_ = x;
-                if (logical >= 0) table_->viewport()->setCursor(Qt::SplitHCursor);
-                else table_->viewport()->unsetCursor();
-                updateGuide();
-            }
-            if (logical >= 0 && mouse->button() == Qt::LeftButton) {
-                if (event->type() == QEvent::MouseButtonDblClick) {
-                    hoverX_ = x;
-                    fitColumn(logical);
-                    return true;
-                }
-                if (event->type() == QEvent::MouseButtonPress) {
-                    draggedColumn_ = logical;
-                    startX_ = x;
-                    startWidth_ = header_->sectionSize(logical);
-                    pointerDown_ = true;
-                    table_->viewport()->grabMouse();
-                    updateGuide();
-                    return true;
-                }
-            }
-        } else if (event->type() == QEvent::Hide
-                   || (event->type() == QEvent::UngrabMouse && draggedColumn_ >= 0)
-                   || (event->type() == QEvent::Leave && !pointerDown_)) {
+    auto *body = table_->viewport();
+    auto *headerSurface = header_->viewport();
+    const auto type = event->type();
+    if (type == QEvent::ToolTip) {
+        const auto global = static_cast<QHelpEvent *>(event)->globalPos();
+        const auto overSeparator = [this, global](QWidget *surface) {
+            const auto point = surface->mapFromGlobal(global);
+            return surface->isVisible() && surface->rect().contains(point) && separatorAt(point.x()) >= 0;
+        };
+        if (dragSurface_ || overSeparator(headerSurface) || overSeparator(body)) {
+            QToolTip::hideText();
+            return true;
+        }
+    }
+    if (type == QEvent::ContextMenu && dragSurface_) return true;
+    if (target == body || target == headerSurface) {
+        auto *surface = static_cast<QWidget *>(target);
+        if (type == QEvent::MouseMove || type == QEvent::MouseButtonPress
+            || type == QEvent::MouseButtonDblClick || type == QEvent::MouseButtonRelease)
+            return handleMouse(surface, static_cast<QMouseEvent *>(event));
+
+        if (dragSurface_ == surface && (type == QEvent::Hide || type == QEvent::UngrabMouse)) {
             hoverX_ = -1;
-            endBodyResize();
-            table_->viewport()->unsetCursor();
+            endResize();
+        } else if (!dragSurface_ && (type == QEvent::Leave || type == QEvent::Hide)) {
+            hoverX_ = -1;
+            surface->unsetCursor();
             updateGuide();
         }
     }
-    if (target == header_->viewport()) {
-        if (event->type() == QEvent::MouseMove) {
-            const auto *mouse = static_cast<QMouseEvent *>(event);
-            if (mouse->buttons() == Qt::NoButton) {
-                hoverX_ = qRound(mouse->position().x());
-                updateGuide();
-            }
-        } else if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
-            const auto *mouse = static_cast<QMouseEvent *>(event);
-            hoverX_ = qRound(mouse->position().x());
-            headerHandle_ = mouse->button() == Qt::LeftButton ? separatorAt(hoverX_) : -1;
-            if (event->type() == QEvent::MouseButtonDblClick && headerHandle_ >= 0) {
-                fitColumn(headerHandle_);
-                return true;
-            }
-            pointerDown_ = headerHandle_ >= 0;
-            updateGuide();
-        } else if (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::Hide
-                   || (event->type() == QEvent::UngrabMouse && pointerDown_ && headerHandle_ >= 0)) {
-            if (event->type() == QEvent::MouseButtonRelease) {
-                const auto point = static_cast<QMouseEvent *>(event)->position().toPoint();
-                hoverX_ = header_->viewport()->rect().contains(point) ? point.x() : -1;
-            } else {
-                hoverX_ = -1;
-            }
-            pointerDown_ = false;
-            headerHandle_ = -1;
-            if (resized_) saveWidths();
-            resized_ = false;
-            updateGuide();
-            schedule();
-        } else if (event->type() == QEvent::Leave && !pointerDown_) {
-            hoverX_ = -1;
-            updateGuide();
-        }
-    }
-    if (event->type() == QEvent::Resize || event->type() == QEvent::Show
-        || event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+    if (type == QEvent::Resize || type == QEvent::Show || type == QEvent::FontChange || type == QEvent::StyleChange)
         schedule();
     return QObject::eventFilter(target, event);
+}
+
+bool DashboardColumns::handleMouse(QWidget *surface, const QMouseEvent *mouse)
+{
+    const auto type = mouse->type();
+    const auto global = mouse->globalPosition().toPoint();
+    if (dragSurface_) {
+        if (type == QEvent::MouseMove) {
+            const int delta = (global.x() - startX_) * (header_->isRightToLeft() ? -1 : 1);
+            header_->resizeSection(draggedColumn_, qBound(header_->minimumSectionSize(), startWidth_ + delta,
+                                                         header_->maximumSectionSize()));
+        } else if (type == QEvent::MouseButtonRelease && mouse->button() == Qt::LeftButton) {
+            const auto point = dragSurface_->mapFromGlobal(global);
+            hoverX_ = dragSurface_->rect().contains(point) ? point.x() : -1;
+            endResize();
+        }
+        return true;
+    }
+
+    const bool hover = type == QEvent::MouseMove && mouse->buttons() == Qt::NoButton;
+    const bool leftPress = (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick)
+        && mouse->button() == Qt::LeftButton;
+    if (!hover && !leftPress) return false;
+
+    hoverX_ = mouse->position().toPoint().x();
+    const int logical = separatorAt(hoverX_);
+    if (logical >= 0) surface->setCursor(Qt::SplitHCursor);
+    else surface->unsetCursor();
+    if (hover || logical < 0) {
+        updateGuide();
+        return logical >= 0 && surface == header_->viewport();
+    }
+    if (type == QEvent::MouseButtonDblClick) {
+        fitColumn(logical);
+    } else {
+        draggedColumn_ = logical;
+        dragSurface_ = surface;
+        startX_ = global.x();
+        startWidth_ = header_->sectionSize(logical);
+        QToolTip::hideText();
+        surface->grabMouse(Qt::SplitHCursor);
+        updateGuide();
+    }
+    return true;
 }
 
 int DashboardColumns::edgeOf(int logical) const
@@ -196,7 +188,7 @@ int DashboardColumns::separatorAt(int x) const
     int distance = grip + 1;
     for (const int point : {x - grip, x, x + grip}) {
         const int logical = header_->logicalIndexAt(point);
-        if (logical < 0 || header_->sectionResizeMode(logical) != QHeaderView::Interactive) continue;
+        if (logical < 0) continue;
         const int edge = edgeOf(logical);
         if (edge <= 0 || edge > table_->viewport()->width()) continue;
         const int candidate = qAbs(edge - x);
@@ -211,7 +203,7 @@ int DashboardColumns::separatorAt(int x) const
 void DashboardColumns::updateGuide()
 {
     if (!guide_) return;
-    const int logical = draggedColumn_ >= 0 ? draggedColumn_ : (pointerDown_ ? headerHandle_ : separatorAt(hoverX_));
+    const int logical = dragSurface_ ? draggedColumn_ : separatorAt(hoverX_);
     const int x = logical >= 0 && logical < header_->count() && !header_->isSectionHidden(logical) ? edgeOf(logical) : -1;
     auto *viewport = table_->viewport();
     if (x <= 0 || x > viewport->width() || !viewport->isVisible()) {
@@ -223,32 +215,35 @@ void DashboardColumns::updateGuide()
     const int top = header_->isVisible() ? header_->viewport()->mapTo(table_, QPoint(0, 0)).y() : body.y();
     guide_->setGeometry(body.x(), top, qMin(2, viewport->width() - x + 1), body.y() + viewport->height() - top);
     if (guide_->isHidden()) {
+        QToolTip::hideText();
         guide_->raise();
         guide_->show();
     }
 }
 
-void DashboardColumns::endBodyResize()
+void DashboardColumns::endResize()
 {
-    if (draggedColumn_ < 0) return;
+    const int width = header_->sectionSize(draggedColumn_);
+    if (width > 0 && width != startWidth_ && draggedColumn_ < manual_.size()) {
+        manual_[draggedColumn_] = width;
+        saveWidths();
+    }
+    auto *surface = dragSurface_.data();
+    dragSurface_.clear();
     draggedColumn_ = -1;
-    pointerDown_ = false;
-    if (QWidget::mouseGrabber() == table_->viewport()) table_->viewport()->releaseMouse();
-    if (resized_) saveWidths();
-    resized_ = false;
-    if (separatorAt(hoverX_) >= 0) table_->viewport()->setCursor(Qt::SplitHCursor);
-    else table_->viewport()->unsetCursor();
+    if (QWidget::mouseGrabber() == surface) surface->releaseMouse();
+    if (separatorAt(hoverX_) < 0) surface->unsetCursor();
     updateGuide();
     schedule();
 }
 
 void DashboardColumns::schedule()
 {
-    if (pending_ || applying_ || pointerDown_) return;
+    if (pending_ || applying_ || dragSurface_) return;
     pending_ = true;
     QTimer::singleShot(0, this, [this] {
         pending_ = false;
-        if (!pointerDown_ && table_->isVisible()) allocate();
+        if (!dragSurface_ && table_->isVisible()) allocate();
     });
 }
 
@@ -344,6 +339,8 @@ void DashboardColumns::resetWidths()
 
 void DashboardColumns::useHostMenu()
 {
+    // The host may have restored a header state that enabled native resizing.
+    header_->setSectionResizeMode(QHeaderView::Fixed);
     standaloneMenu_ = false;
     if (shortcut_) shortcut_->setEnabled(false);
 }

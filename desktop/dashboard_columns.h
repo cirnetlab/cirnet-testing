@@ -7,6 +7,7 @@
 
 class QHeaderView;
 class QMenu;
+class QMouseEvent;
 class QSettings;
 class QShortcut;
 class QTableView;
@@ -27,13 +28,14 @@ protected:
     bool eventFilter(QObject *target, QEvent *event) override;
 
 private:
+    bool handleMouse(QWidget *surface, const QMouseEvent *mouse);
     void schedule();
     void allocate();
     void saveWidths();
     int separatorAt(int x) const;
     int edgeOf(int logical) const;
     void updateGuide();
-    void endBodyResize();
+    void endResize();
     void fitColumn(int logical);
 
     QTableView *table_;
@@ -43,15 +45,13 @@ private:
     QList<int> preferred_;
     QList<int> manual_;
     QPointer<QWidget> guide_;
+    QPointer<QWidget> dragSurface_;
     QShortcut *shortcut_ = nullptr;
     int draggedColumn_ = -1;
-    int headerHandle_ = -1;
     int hoverX_ = -1;
     int startX_ = 0;
     int startWidth_ = 0;
     bool pending_ = false;
     bool standaloneMenu_;
     bool applying_ = false;
-    bool pointerDown_ = false;
-    bool resized_ = false;
 };
