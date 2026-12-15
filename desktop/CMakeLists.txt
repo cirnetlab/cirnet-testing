@@ -20,7 +20,7 @@ set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies d
 add_library(cirnet_dashboard STATIC
     core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_registry.cpp
     dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
-    dashboard_cards.cpp dashboard_columns.cpp)
+    dashboard_cards.cpp dashboard_columns.cpp dashboard_typography.cpp)
 target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
 qt_add_resources(cirnet_dashboard "dashboard_glyphs"
     PREFIX "/cirnet"
@@ -60,10 +60,13 @@ if(BUILD_TESTING)
     set_tests_properties(dashboard-preferences PROPERTIES TIMEOUT 120)
     add_test(NAME dashboard-storage-loading COMMAND dashboard_test storageLoadingStates storagePreflightDeadline)
     add_test(NAME dashboard-table-ux COMMAND dashboard_test sharedColumnResizing styledColumnResizing incrementalTableRows)
+    add_test(NAME dashboard-localized-text COMMAND dashboard_test localizedTextLayout)
     add_test(NAME dashboard-concurrent-runs COMMAND dashboard_test concurrentVerificationWorkspaces)
     add_test(NAME dashboard-ui-ipc COMMAND dashboard_test backendFailures supersededRequest navigationAndFiltering failedSectionClearsCounts homeDoesNotReuseFailedEvidence workspaceSettingsAndResize backgroundPreloadAndRefresh operationalControls shellAndMonitoring loadingIndicatorTracksOperations boundedProcessQueue responsiveWhileBackendBusy)
-    set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux dashboard-concurrent-runs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
+    set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     if(WIN32)
-        set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux dashboard-concurrent-runs PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        # Qt's offscreen backend needs actual fonts for the bilingual width assertions.
+        set_property(TEST dashboard-localized-text APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
     endif()
 endif()

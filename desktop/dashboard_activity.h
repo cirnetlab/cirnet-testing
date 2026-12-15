@@ -17,10 +17,12 @@ class QSettings;
 class QStandardItemModel;
 class QTableView;
 class QTimer;
+class QVBoxLayout;
 
 class DashboardActivity final : public QWidget {
 public:
     DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, bool monitor, QWidget *parent);
+    QVBoxLayout *contentLayout() const { return contentLayout_; }
     void setRepository(const QString &path, const QString &revision);
     void setRepositoryChoices(const QStringList &paths);
     void retranslate(bool vietnamese);
@@ -70,6 +72,7 @@ private:
     QString exactRun_, displayedRun_;
     QJsonArray runs_;
     QJsonObject aggregate_;
+    QVBoxLayout *contentLayout_;
     DashboardStatus *state_;
     QLabel *summary_, *plans_ = nullptr, *benchmarkTrend_ = nullptr;
     QLabel *emptyTitle_ = nullptr;

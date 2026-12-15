@@ -134,7 +134,7 @@ QLabel *note(const char *name)
     return result;
 }
 
-QPushButton *action(QBoxLayout *layout, const char *name)
+QPushButton *action(QLayout *layout, const char *name)
 {
     auto *result = new QPushButton;
     result->setObjectName(name);
@@ -331,7 +331,7 @@ struct RepositoryWorkspace::State : QObject {
         layout->setContentsMargins(0, 3, 0, 0);
         layout->setSpacing(10);
 
-        auto *toolbar = new QHBoxLayout;
+        auto *toolbar = new DashboardControlRow;
         search = new QLineEdit;
         search->setObjectName("repositorySearch");
         toolbar->addWidget(search, 1);
@@ -367,7 +367,7 @@ struct RepositoryWorkspace::State : QObject {
         revision = input(form, &revisionLabel, "repositoryRevisionOverride", nullptr, nullptr);
         profile = input(form, &profileLabel, "repositoryProfile", &profileBrowse, "repositoryProfileBrowse");
         review->addLayout(form);
-        auto *buttons = new QHBoxLayout;
+        auto *buttons = new DashboardControlRow;
         add = action(buttons, "repositoryAdd");
         update = action(buttons, "repositoryEdit");
         validate = action(buttons, "repositoryValidate");
@@ -1133,7 +1133,7 @@ struct ToolsWorkspace::State : QObject {
         layout->addWidget(tabs);
         auto *tools = new QWidget;
         auto *toolsLayout = new QVBoxLayout(tools);
-        auto *controls = new QHBoxLayout;
+        auto *controls = new DashboardControlRow;
         toolSearch = new QLineEdit;
         toolSearch->setObjectName("toolSearch");
         controls->addWidget(toolSearch, 1);
@@ -1182,11 +1182,9 @@ struct ToolsWorkspace::State : QObject {
         editorLayout->addWidget(binding);
         profileStatus = note("productProfileStatus");
         editorLayout->addWidget(profileStatus);
-        auto *recommendations = new QHBoxLayout;
-        suggestions = new QComboBox;
+        auto *recommendations = new DashboardControlRow;
+        suggestions = new DashboardComboBox;
         suggestions->setObjectName("repositoryWorkloadSuggestions");
-        suggestions->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        suggestions->setMinimumContentsLength(18);
         recommendations->addWidget(suggestions, 1);
         applySuggestion = action(recommendations, "useRepositoryWorkload");
         editorLayout->addLayout(recommendations);
@@ -1199,18 +1197,18 @@ struct ToolsWorkspace::State : QObject {
         left->setContentsMargins(0, 0, 0, 0);
         auto *form = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        checkList = new QComboBox;
+        checkList = new DashboardComboBox;
         checkList->setObjectName("profileCheckList");
         listLabel = new QLabel;
         listLabel->setBuddy(checkList);
         form->addRow(listLabel, checkList);
-        adapter = new QComboBox;
+        adapter = new DashboardComboBox;
         adapter->setObjectName("productProfileAdapter");
         adapterLabel = new QLabel;
         adapterLabel->setBuddy(adapter);
         form->addRow(adapterLabel, adapter);
         id = input(form, &idLabel, "productProfileCheckId", nullptr, nullptr);
-        selector = new QComboBox;
+        selector = new DashboardComboBox;
         selector->setEditable(true);
         selector->setObjectName("productProfileSelector");
         selectorLabel = new QLabel;
@@ -1221,13 +1219,13 @@ struct ToolsWorkspace::State : QObject {
         dependencies = input(form, &dependencyLabel, "productProfileDependencyRoot", &dependencyBrowse, "productProfileDependencyBrowse");
         browsers = input(form, &browserLabel, "productProfileBrowserRoot", &browserBrowse, "productProfileBrowserBrowse");
         left->addLayout(form);
-        auto *edit = new QHBoxLayout;
+        auto *edit = new DashboardControlRow;
         update = action(edit, "productProfileStoreCheck");
         remove = action(edit, "productProfileRemoveCheck");
         blank = action(edit, "productProfileNewCheck");
         left->addLayout(edit);
         left->addStretch(1);
-        auto *loadbar = new QHBoxLayout;
+        auto *loadbar = new DashboardControlRow;
         load = action(loadbar, "productProfileLoad");
         validate = action(loadbar, "productProfileValidate");
         preview = action(loadbar, "productProfilePreview");

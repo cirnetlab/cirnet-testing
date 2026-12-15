@@ -38,6 +38,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStyleOptionHeader>
+#include <QStyleOptionComboBox>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QSpinBox>
@@ -99,6 +100,8 @@ private slots:
     void independentWorkflow();
     void operationalControls();
     void shellAndMonitoring();
+    void localizedTextLayout_data();
+    void localizedTextLayout();
     void responsiveWhileBackendBusy();
     void loadingIndicatorTracksOperations();
     void boundedProcessQueue();
@@ -2108,6 +2111,92 @@ void DashboardTest::operationalControls()
     nav->setCurrentRow(6);
     QVERIFY(testing->isVisible());
     QCOMPARE(testing->findChild<QLineEdit *>("verificationProductProfile")->text(), root_.filePath("another-product.json"));
+}
+
+void DashboardTest::localizedTextLayout_data()
+{
+    QTest::addColumn<bool>("vietnamese");
+    QTest::addColumn<int>("fontSize");
+    QTest::newRow("en-default") << false << 10;
+    QTest::newRow("vi-default") << true << 10;
+    QTest::newRow("en-large") << false << 16;
+    QTest::newRow("vi-large") << true << 16;
+}
+
+void DashboardTest::localizedTextLayout()
+{
+    QFETCH(bool, vietnamese);
+    QFETCH(int, fontSize);
+    QSettings preferences(root_.filePath(QStringLiteral("text-layout-%1.ini").arg(QTest::currentDataTag())),
+                          QSettings::IniFormat);
+    preferences.setValue("vietnamese", vietnamese);
+    preferences.setValue("fontSize", fontSize);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection_, preferences);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *activity = window.findChild<QWidget *>("monitoringActivity");
+    QVERIFY(activity);
+    auto *repository = activity->findChild<QComboBox *>("activityRepositoryFilter");
+    QVERIFY(repository);
+    QVERIFY(repository->findData("*") >= 0);
+    repository->setCurrentIndex(repository->findData("*"));
+    QTRY_COMPARE(repository->currentText(), vietnamese ? QStringLiteral("Mọi kho mã đã đăng ký")
+                                                       : QStringLiteral("All registered repositories"));
+
+    const auto fits = [](const QComboBox *combo) {
+        QStyleOptionComboBox option;
+        option.initFrom(combo);
+        option.rect = combo->rect();
+        option.frame = combo->hasFrame();
+        option.currentText = combo->currentText();
+        const auto field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                          QStyle::SC_ComboBoxEditField, combo);
+        return field.width() >= combo->fontMetrics().horizontalAdvance(option.currentText);
+    };
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_UX_OUTPUT");
+    const auto *scroll = activity->findChild<QScrollArea *>("activityScroll");
+    const auto *state = activity->findChild<QLabel *>("activityState");
+    QVERIFY(scroll && state);
+    for (const int width : {1600, 780}) {
+        window.resize(width, width == 1600 ? 900 : 660);
+        QCoreApplication::processEvents();
+        QCOMPARE(window.width(), width);
+        for (const auto *name : {"activityKind", "activityVerdict", "activityPeriod", "activityRepositoryFilter"}) {
+            const auto *choice = activity->findChild<QComboBox *>(name);
+            QVERIFY(choice && choice->isVisible());
+            QVERIFY2(fits(choice), qPrintable(QStringLiteral("%1: %2").arg(choice->objectName(), choice->currentText())));
+            const QRect bounds(choice->mapTo(scroll->widget(), QPoint{}), choice->size());
+            QVERIFY(scroll->widget()->rect().contains(bounds));
+            QVERIFY(bounds.bottom() < state->mapTo(scroll->widget(), QPoint{}).y());
+        }
+        if (!evidence.isEmpty())
+            QVERIFY(window.grab().save(QDir(evidence).filePath(QStringLiteral("text-layout-%1-%2.png")
+                                                          .arg(QTest::currentDataTag()).arg(width))));
+    }
+
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    QVERIFY(navigation);
+    for (const int page : {1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12}) {
+        navigation->setCurrentRow(page);
+        QCoreApplication::processEvents();
+        const auto *heading = window.findChild<QLabel *>("heading");
+        const auto *search = window.findChild<QPushButton *>("workspaceSearch");
+        QVERIFY(heading->wordWrap());
+        QVERIFY(heading->height() >= heading->heightForWidth(heading->width()));
+        QVERIFY(window.rect().contains(QRect(search->mapTo(&window, QPoint{}), search->size())));
+    }
+    auto *reports = window.findChild<QWidget *>("reportLibrary");
+    navigation->setCurrentRow(8);
+    QTRY_VERIFY(reports && reports->isVisible());
+    const auto *reportKind = reports->findChild<QComboBox *>("activityKind");
+    const auto *reportExport = reports->findChild<QPushButton *>("activityExport");
+    QVERIFY(reportKind && fits(reportKind));
+    const auto *reportScroll = reports->findChild<QScrollArea *>("activityScroll");
+    QVERIFY(reportExport && reportScroll);
+    QVERIFY(reportScroll->widget()->rect().contains(QRect(reportExport->mapTo(reportScroll->widget(), QPoint{}),
+                                                         reportExport->size())));
 }
 
 void DashboardTest::loadingIndicatorTracksOperations()

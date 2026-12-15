@@ -226,6 +226,12 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         auto size = QStyledItemDelegate::sizeHint(option, index);
+        if (const auto *view = qobject_cast<const QListWidget *>(option.widget)) {
+            const int textWidth = qMax(1, view->viewport()->width() - view->iconSize().width() - 26);
+            const auto bounds = option.fontMetrics.boundingRect(0, 0, textWidth, 0, Qt::TextWordWrap,
+                                                               index.data().toString());
+            size.setHeight(qMax(size.height(), bounds.height() + 12));
+        }
         if (startsGroup(index.row())) size.rheight() += 8;
         return size;
     }
@@ -279,7 +285,7 @@ QScrollArea *scrollingPage()
     area->viewport()->setObjectName("dashboardViewport");
     area->viewport()->setAttribute(Qt::WA_StyledBackground);
     area->setFrameShape(QFrame::NoFrame);
-    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     area->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
     return area;
 }
@@ -580,6 +586,8 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     navigation_->setObjectName("navigation");
     navigation_->setItemDelegate(new NavigationGroups(navigation_));
     navigation_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navigation_->setWordWrap(true);
+    navigation_->setResizeMode(QListView::Adjust);
     navigation_->setIconSize({20, 20});
     for (size_t index = 0; index < pages.size(); ++index)
         navigation_->addItem(new QListWidgetItem);
@@ -592,9 +600,9 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     main->setContentsMargins(22, 17, 22, 13);
     main->setSpacing(11);
     layout->addWidget(workspace, 1);
-    auto *bar = new QHBoxLayout;
+    auto *bar = new DashboardControlRow;
     heading_ = plainLabel("heading");
-    heading_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    heading_->setWordWrap(true);
     refresh_ = new QPushButton;
     refresh_->setObjectName("refresh");
     searchButton_ = new QPushButton;
@@ -755,14 +763,12 @@ QWidget *Dashboard::makeRecordWorkspace()
     auto *layout = new QVBoxLayout(body);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(11);
-    auto *toolbar = new QHBoxLayout;
+    auto *toolbar = new DashboardControlRow;
     filter_ = new QLineEdit;
     filter_->setObjectName("filter");
     filter_->setClearButtonEnabled(true);
-    stateFilter_ = new QComboBox;
+    stateFilter_ = new DashboardComboBox;
     stateFilter_->setObjectName("taskStateFilter");
-    stateFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    stateFilter_->setMinimumContentsLength(13);
     recordCount_ = plainLabel("meta");
     recordCount_->setWordWrap(false);
     recordCount_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
@@ -837,7 +843,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     detail_->setObjectName("detail");
     panel->addWidget(detail_, 1);
 
-    auto *actions = new QHBoxLayout;
+    auto *actions = new DashboardControlRow;
     actions->addStretch(1);
     related_ = new QPushButton;
     related_->setObjectName("related");
@@ -1553,7 +1559,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             auto *archive = new QPushButton(label("Historical tasks", "Nhiệm vụ lịch sử"));
             archive->setObjectName("legacyTaskRecords");
             connect(archive, &QPushButton::clicked, this, [this] { navigate("Tasks"); });
-            planning->findChild<QHBoxLayout *>("planToolbar")->insertWidget(0, archive);
+            planning->findChild<DashboardControlRow *>("planToolbar")->insertWidget(0, archive);
             layout->addWidget(planning, 1);
             page = container;
         } else if (key == "Quality" || key == "Benchmark") {
@@ -2304,7 +2310,11 @@ void Dashboard::updateChrome()
 
 void Dashboard::adaptLayout()
 {
-    const int railWidth = (width() < 960 ? 190 : 225) + 15 * qMax(0, fontSize_ - 10);
+    int railWidth = width() < 960 ? 190 : 225;
+    const auto metrics = navigation_->fontMetrics();
+    const int chrome = navigation_->iconSize().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 48;
+    for (const auto &page : pages)
+        railWidth = qMax(railWidth, metrics.horizontalAdvance(label(page.english, page.vietnamese)) + chrome);
     rail_->setFixedWidth(compact_ ? 66 : qMin(railWidth, width() / 3));
     const auto direction = width() - rail_->width() < 816 ? Qt::Vertical : Qt::Horizontal;
     if (recordsSplit_->orientation() != direction) {

@@ -52,7 +52,6 @@
 #include <QSettings>
 #include <QSet>
 #include <QStackedWidget>
-#include <QStyleOptionComboBox>
 #include <QStylePainter>
 #include <QTabBar>
 #include <QSignalBlocker>
@@ -121,7 +120,7 @@ QFrame *card(QVBoxLayout *parent)
     return frame;
 }
 
-QPushButton *button(QBoxLayout *layout, const QString &text, const char *name, bool primary = false)
+QPushButton *button(QLayout *layout, const QString &text, const char *name, bool primary = false)
 {
     auto *control = new QPushButton(text);
     control->setObjectName(name);
@@ -312,7 +311,7 @@ public:
         auto *extra = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         extra->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        scope_ = new QComboBox;
+        scope_ = new DashboardComboBox;
         scope_->setObjectName("planScope");
         scope_->addItem(copy("Organization", "Tổ chức"), "organization");
         scope_->addItem(copy("Repository", "Kho mã"), "repository");
@@ -367,7 +366,7 @@ public:
             for (int column = 0; column < headers.size(); ++column)
                 table->horizontalHeaderItem(column)->setToolTip(headers.at(column));
             new DashboardColumns(table, preferences, "workspace/columns/" + name, {45, 300, 175});
-            auto *actions = new QHBoxLayout;
+            auto *actions = new DashboardControlRow;
             auto *add = button(actions, copy("Add row", "Thêm dòng"), "");
             auto *remove = button(actions, copy("Remove selected row", "Xóa dòng đã chọn"), "");
             actions->addStretch();
@@ -509,25 +508,6 @@ QString planningDateLabel(const QString &timestamp, const QTimeZone &zone)
     const auto date = planningTimestamp(timestamp, zone);
     return date.isValid() ? date.toString("yyyy-MM-dd HH:mm t") : timestamp;
 }
-
-class PlanningChoice final : public QComboBox {
-public:
-    QSize sizeHint() const override
-    {
-        auto size = QComboBox::sizeHint();
-        QStyleOptionComboBox option;
-        initStyleOption(&option);
-        option.rect = QRect(QPoint{}, size.expandedTo(QSize(320, 32)));
-        const auto field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
-        const int chrome = option.rect.width() - field.width();
-        const auto metrics = fontMetrics();
-        for (int index = 0; index < count(); ++index)
-            size.setWidth(qMax(size.width(), metrics.horizontalAdvance(itemText(index)) + chrome + 8));
-        return size;
-    }
-
-    QSize minimumSizeHint() const override { return sizeHint(); }
-};
 
 class PlanningRecordButton final : public QPushButton {
 public:
@@ -696,7 +676,7 @@ public:
                 combo->setItemText(index, translate(combo->itemText(index)));
         }
         for (int i = 0; i < tabs_->count(); ++i) tabs_->setTabText(i, translate(tabs_->tabText(i)));
-        updateFilterFlow();
+
         editorHeading_->setText(loaded_.isEmpty() ? copy_("Create new record", "Tạo hồ sơ mới")
                                                   : copy_("Edit planning record", "Sửa hồ sơ kế hoạch"));
         updateEditorKind();
@@ -719,17 +699,6 @@ protected:
         if (!detailResult_.isEmpty() && displayZone_ != planningTimeZone(preferences_).id()) renderDetail();
     }
 
-    void resizeEvent(QResizeEvent *event) override {
-        QWidget::resizeEvent(event);
-        updateFilterFlow();
-    }
-
-    void changeEvent(QEvent *event) override {
-        QWidget::changeEvent(event);
-        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
-            QTimer::singleShot(0, this, &PlanningWorkspace::updateFilterFlow);
-    }
-
     bool eventFilter(QObject *object, QEvent *event) override {
         if (object == window() && event->type() == QEvent::Close && !confirmDiscard()) {
             event->ignore();
@@ -741,14 +710,6 @@ protected:
 private:
     using Rows = QList<QJsonObject>;
 
-    void updateFilterFlow() {
-        if (!filterLayout_ || !filterChoices_) return;
-        const int searchRoom = search_->fontMetrics().horizontalAdvance(QStringLiteral("MMMMMMMMMMMM"));
-        const int preferred = searchRoom + filterChoices_->sizeHint().width() + filterLayout_->spacing();
-        const auto direction = width() < preferred ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
-        if (filterLayout_->direction() != direction) filterLayout_->setDirection(direction);
-    }
-
     void buildList() {
         auto *page = new QWidget;
         listPage_ = page;
@@ -756,7 +717,7 @@ private:
         auto *layout = new QVBoxLayout(page);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(6);
-        auto *actions = new QHBoxLayout;
+        auto *actions = new DashboardControlRow;
         actions->setObjectName("planToolbar");
         actions->setSpacing(6);
         actions->addStretch();
@@ -780,42 +741,37 @@ private:
             summary->addWidget(surface, 1);
         }
         layout->addLayout(summary);
-        filterLayout_ = new QBoxLayout(QBoxLayout::LeftToRight);
-        filterLayout_->setSpacing(7);
+        auto *filters = new DashboardControlRow;
+        filters->setSpacing(7);
         search_ = new QLineEdit;
         search_->setObjectName("planSearch");
         search_->setClearButtonEnabled(true);
         search_->setPlaceholderText(copy_("Search title, ID or repository", "Tìm tiêu đề, ID hoặc kho mã"));
         search_->setAccessibleName(copy_("Search planning records", "Tìm hồ sơ kế hoạch"));
-        filterLayout_->addWidget(search_, 1);
-        filterChoices_ = new QWidget;
-        auto *choices = new QHBoxLayout(filterChoices_);
-        choices->setContentsMargins(0, 0, 0, 0);
-        choices->setSpacing(7);
-        stateFilter_ = new PlanningChoice;
+        filters->addWidget(search_, 1);
+        stateFilter_ = new DashboardComboBox;
         stateFilter_->setObjectName("planStatusFilter");
         stateFilter_->setAccessibleName(copy_("Filter by status", "Lọc theo trạng thái"));
         stateFilter_->addItem(copy_("All statuses", "Mọi trạng thái"));
         stateFilter_->addItem(copy_("Draft", "Bản nháp"), "draft");
         stateFilter_->addItem(copy_("Approved", "Đã duyệt"), "approved");
-        choices->addWidget(stateFilter_);
-        lifecycleFilter_ = new PlanningChoice;
+        filters->addWidget(stateFilter_);
+        lifecycleFilter_ = new DashboardComboBox;
         lifecycleFilter_->setObjectName("planLifecycleFilter");
         lifecycleFilter_->setAccessibleName(copy_("Filter by lifecycle", "Lọc theo vòng đời"));
         lifecycleFilter_->addItem(copy_("All inactive records", "Mọi hồ sơ ngừng hoạt động"));
         lifecycleFilter_->addItem(copy_("Archived", "Đã lưu trữ"), "archived");
         lifecycleFilter_->addItem(copy_("Deleted", "Đã xóa"), "deleted");
-        choices->addWidget(lifecycleFilter_);
+        filters->addWidget(lifecycleFilter_);
         lifecycleFilter_->hide();
-        sort_ = new PlanningChoice;
+        sort_ = new DashboardComboBox;
         sort_->setObjectName("planSort");
         sort_->setAccessibleName(copy_("Sort records", "Sắp xếp hồ sơ"));
         sort_->addItem(copy_("Plan order", "Thứ tự kế hoạch"));
         sort_->addItem(copy_("Title A to Z", "Tiêu đề A đến Z"), "title");
         sort_->addItem(copy_("Recently saved", "Lưu gần đây"), "latest");
-        choices->addWidget(sort_);
-        filterLayout_->addWidget(filterChoices_, 0, Qt::AlignLeft);
-        layout->addLayout(filterLayout_);
+        filters->addWidget(sort_);
+        layout->addLayout(filters);
         tabs_ = new QTabBar;
         tabs_->setObjectName("planListTabs");
         tabs_->setAccessibleName(copy_("Record type and archive", "Loại hồ sơ và lưu trữ"));
@@ -835,7 +791,7 @@ private:
             const bool inactive = tabs_->currentIndex() == 3;
             stateFilter_->setVisible(!inactive);
             lifecycleFilter_->setVisible(inactive);
-            updateFilterFlow();
+
             rebuildRoadmap();
             controls();
         });
@@ -898,14 +854,14 @@ private:
         form->setRowWrapPolicy(QFormLayout::WrapAllRows);
         form->setVerticalSpacing(7);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        kind_ = new QComboBox;
+        kind_ = new DashboardComboBox;
         kind_->setObjectName("planKind");
         for (const auto &kind : {QString("roadmap"), QString("milestone"), QString("plan")})
             kind_->addItem(kindName(kind), kind);
         auto *choices = new QWidget;
         kind_->setParent(choices);
         kind_->hide();
-        auto *typeCards = new QHBoxLayout(choices);
+        auto *typeCards = new DashboardControlRow(choices);
         typeCards->setContentsMargins(0, 0, 0, 0);
         for (int i = 0; i < kind_->count(); ++i) {
             auto *type = button(typeCards, kind_->itemText(i), "");
@@ -925,10 +881,8 @@ private:
         id_->setObjectName("planId");
         id_->setPlaceholderText(copy_("Enter a stable ID", "Nhập ID ổn định"));
         form->addRow(copy_("Record ID", "ID hồ sơ"), id_);
-        parent_ = new QComboBox;
+        parent_ = new DashboardComboBox;
         parent_->setObjectName("planParent");
-        parent_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        parent_->setMinimumContentsLength(18);
         form->addRow(copy_("Parent", "Hồ sơ cha"), parent_);
         parentLabel_ = form->labelForField(parent_);
         description_ = textArea(false, "planDescription");
@@ -944,7 +898,7 @@ private:
         order_ = new QLineEdit;
         order_->setObjectName("planOrder");
         options->addRow(copy_("Order", "Thứ tự"), order_);
-        state_ = new QComboBox;
+        state_ = new DashboardComboBox;
         state_->setObjectName("planState");
         state_->addItem(copy_("Draft", "Bản nháp"), "draft");
         state_->addItem(copy_("Approved", "Đã duyệt"), "approved");
@@ -952,7 +906,7 @@ private:
         stateLabel_ = options->labelForField(state_);
         scopeEditor_->advancedOptions()->addLayout(options);
         editor->addStretch(1);
-        auto *footer = new QHBoxLayout;
+        auto *footer = new DashboardControlRow;
         review_ = button(footer, copy_("Review latest revision", "Rà soát bản mới nhất"), "planReviewConflict");
         footer->addStretch();
         auto *cancel = button(footer, copy_("Cancel", "Hủy"), "planCancel");
@@ -1004,7 +958,7 @@ private:
         syncEmpty_->setObjectName("planningSyncEmpty");
         syncEmpty_->hide();
         syncLayout->addWidget(syncEmpty_);
-        auto *syncActions = new QHBoxLayout;
+        auto *syncActions = new DashboardControlRow;
         syncRefresh_ = button(syncActions, copy_("Refresh local Git state", "Làm mới trạng thái Git cục bộ"), "planningSyncRefresh");
         syncCommit_ = button(syncActions, copy_("Preview master commit", "Xem trước commit vào master"), "planningPreviewCommit");
         syncPush_ = button(syncActions, copy_("Preview push to master", "Xem trước push lên master"), "planningPreviewPush");
@@ -1027,7 +981,7 @@ private:
         });
         connect(syncCommit_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
         connect(syncPush_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
-        auto *applyRow = new QHBoxLayout;
+        auto *applyRow = new DashboardControlRow;
         applyRow->addStretch();
         syncApply_ = button(applyRow, copy_("Apply reviewed preview", "Áp dụng bản xem trước đã duyệt"), "planningApplyPublication", true);
         syncLayout->addLayout(applyRow);
@@ -1970,8 +1924,6 @@ QString synchronizationDetails(const QJsonObject &result) const {
     std::array<QLabel *, 3> counts_{};
     QLabel *detailTitle_ = nullptr, *detailMeta_ = nullptr, *editorHeading_ = nullptr, *status_ = nullptr;
     QScrollArea *catalogScroll_ = nullptr;
-    QBoxLayout *filterLayout_ = nullptr;
-    QWidget *filterChoices_ = nullptr;
     QWidget *parentLabel_ = nullptr, *stateLabel_ = nullptr;
     QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *lifecycleFilter_ = nullptr, *sort_ = nullptr;
     QLineEdit *search_ = nullptr, *id_ = nullptr, *title_ = nullptr, *order_ = nullptr;
@@ -2041,7 +1993,7 @@ public:
         productProfile_->setObjectName("verificationProductProfile");
         productProfile_->setPlaceholderText(copy_("Optional reviewed product JSON", "Hồ sơ JSON sản phẩm đã duyệt, tùy chọn"));
         addPicker(form, copy_("Product profile", "Hồ sơ sản phẩm"), productProfile_, "verificationBrowseProfile", false);
-        capabilities_ = new QComboBox;
+        capabilities_ = new DashboardComboBox;
         capabilities_->setObjectName("verificationCapability");
         capabilities_->setPlaceholderText(copy_("Discover available commands first", "Dò các lệnh khả dụng trước"));
         auto *workload = new QFormLayout;
@@ -2049,7 +2001,7 @@ public:
         workload->addRow(benchmark ? copy_("Workload", "Tác vụ đo") : copy_("Check", "Phép kiểm"), capabilities_);
         configuration->addLayout(workload);
 
-        auto *commands = new QHBoxLayout;
+        auto *commands = new DashboardControlRow;
         discover_ = button(commands, benchmark ? copy_("Find benchmarks", "Tìm benchmark")
                                               : copy_("Find checks", "Tìm phép kiểm"), "verificationDiscover");
         preview_ = button(commands, copy_("Preview", "Xem trước"), "verificationPreview");
@@ -2093,12 +2045,10 @@ public:
                                                  "Lọc theo tác vụ, trạng thái, commit hoặc mã lượt chạy"));
         historySearch_->setClearButtonEnabled(true);
         historyLayout->addWidget(historySearch_);
-        auto *historyActions = new QHBoxLayout;
-        historyRun_ = new QComboBox;
+        auto *historyActions = new DashboardControlRow;
+        historyRun_ = new DashboardComboBox;
         historyRun_->setObjectName("verificationHistoryRun");
         historyRun_->setAccessibleName(copy_("Selected run", "Lượt chạy đã chọn"));
-        historyRun_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        historyRun_->setMinimumContentsLength(10);
         historyActions->addWidget(historyRun_, 1);
         historyLoad_ = button(historyActions, copy_("Refresh history", "Làm mới lịch sử"), "verificationHistory");
         historyOpen_ = button(historyActions, copy_("Inspect", "Xem kết quả"), "verificationInspect");
@@ -2107,12 +2057,10 @@ public:
         historyStatus_ = new DashboardStatus("verificationHistoryStatus");
         historyLayout->addWidget(historyStatus_);
         if (benchmark_) {
-            auto *comparison = new QHBoxLayout;
-            compareBase_ = new QComboBox;
+            auto *comparison = new DashboardControlRow;
+            compareBase_ = new DashboardComboBox;
             compareBase_->setObjectName("verificationComparisonBaseline");
             compareBase_->setAccessibleName(copy_("Baseline run", "Lượt chạy cơ sở"));
-            compareBase_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            compareBase_->setMinimumContentsLength(10);
             comparison->addWidget(caption(copy_("Baseline run", "Lượt chạy cơ sở")));
             comparison->addWidget(compareBase_, 1);
             compare_ = button(comparison, copy_("Compare", "So sánh"), "verificationCompare");
@@ -2449,7 +2397,7 @@ private:
             table->setItem(row, 3, new QTableWidgetItem(p95.isDouble() ? QString::number(p95.toDouble(), 'g', 8) : "—"));
         }
         layout->addWidget(table, 1);
-        auto *actions = new QHBoxLayout;
+        auto *actions = new DashboardControlRow;
         actions->addStretch();
         auto *close = button(actions, copy_("Close", "Đóng"), "benchmarkTrendClose");
         connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
@@ -2542,7 +2490,7 @@ private:
         table->verticalHeader()->hide();
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         layout->addWidget(table, 1);
-        auto *navigation = new QHBoxLayout;
+        auto *navigation = new DashboardControlRow;
         auto *page = new QSpinBox(dialog);
         page->setObjectName("benchmarkSamplePage");
         auto *pageLabel = caption(copy_("Page", "Trang"));
@@ -3096,9 +3044,14 @@ public:
         text.setHeight(metrics.lineSpacing());
         painter->setFont(option.font);
         painter->setPen(muted);
-        painter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, index.data(timelineTime).toString());
+        const auto status = index.data(timelineStatus).toString();
+        const int statusWidth = qMin(text.width() / 2, metrics.horizontalAdvance(status));
+        auto timeRect = text;
+        timeRect.setWidth(qMax(0, text.width() - statusWidth - 8));
+        painter->drawText(timeRect, Qt::AlignLeft | Qt::AlignVCenter,
+                          metrics.elidedText(index.data(timelineTime).toString(), Qt::ElideRight, timeRect.width()));
         painter->setPen(statusColor);
-        painter->drawText(text, Qt::AlignRight | Qt::AlignVCenter, index.data(timelineStatus).toString());
+        painter->drawText(text, Qt::AlignRight | Qt::AlignVCenter, metrics.elidedText(status, Qt::ElideRight, statusWidth));
 
         auto title = option.font;
         title.setWeight(QFont::DemiBold);
@@ -3152,7 +3105,6 @@ public:
             const auto text = detailTabs_->tabText(i);
             detailTabs_->setTabText(i, vietnamese ? translations_.value(text, text) : translations_.key(text, text));
         }
-        flowFilters();
         renderTimeline();
         if (!detail_.isEmpty()) {
             updateDetailHeading();
@@ -3211,16 +3163,8 @@ public:
             });
             loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), repositories);
             loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), plans);
-            flowFilters();
             renderTimeline();
         }, {}, {}, loading);
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QWidget::resizeEvent(event);
-        flowFilters();
     }
 
 private:
@@ -3253,7 +3197,7 @@ private:
         }
         layout->addLayout(counts);
 
-        auto *toolbar = new QHBoxLayout;
+        auto *toolbar = new DashboardControlRow;
         search_ = new QLineEdit;
         search_->setObjectName("progressSearch");
         search_->setPlaceholderText(copy_("Search development updates", "Tìm cập nhật phát triển"));
@@ -3263,8 +3207,7 @@ private:
         refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
         layout->addLayout(toolbar);
 
-        filters_ = new QGridLayout;
-        filters_->setSpacing(6);
+        auto *filters = new DashboardControlRow;
         repository_ = makeFilter("progressRepository", copy_("Repository", "Kho mã"));
         loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), {});
         plan_ = makeFilter("progressPlan", copy_("Plan", "Kế hoạch"));
@@ -3283,8 +3226,9 @@ private:
         options_->setObjectName("progressFilterOptions");
         options_->setCheckable(true);
         setDashboardDisclosureIcon(options_, false);
-        layout->addLayout(filters_);
-        flowFilters();
+        for (auto *filter : {repository_, plan_, period_, verdict_}) filters->addWidget(filter);
+        filters->addWidget(options_);
+        layout->addLayout(filters);
 
         auto *zoneOptions = new QWidget;
         zoneOptions->setObjectName("progressZoneOptions");
@@ -3338,34 +3282,12 @@ private:
         connect(updates_, &QListWidget::itemActivated, this, &ProgressView::openDetail);
     }
 
-    void flowFilters()
-    {
-        const QList<QWidget *> controls{repository_, plan_, period_, verdict_, options_};
-        const auto requiredWidth = [this, &controls](int columns) {
-            QList<int> widths(columns, 0);
-            for (int i = 0; i < controls.size(); ++i)
-                widths[i % columns] = qMax(widths[i % columns], controls.at(i)->minimumSizeHint().width());
-            int total = filters_->spacing() * (columns - 1);
-            for (const int width : widths) total += width;
-            return total;
-        };
-        const int columns = width() >= requiredWidth(5) ? 5 : width() >= requiredWidth(3) ? 3 : 2;
-        if (columns == filterColumns_) return;
-        filterColumns_ = columns;
-        for (int i = 0; i < controls.size(); ++i) {
-            filters_->removeWidget(controls.at(i));
-            filters_->addWidget(controls.at(i), i / columns, i % columns);
-        }
-    }
-
     QComboBox *makeFilter(const char *id, const QString &label)
     {
-        auto *filter = new PlanningChoice;
+        auto *filter = new DashboardComboBox;
         filter->setObjectName(id);
         filter->setAccessibleName(label);
         filter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        filter->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        filter->setMinimumContentsLength(9);
         return filter;
     }
 
@@ -3674,10 +3596,9 @@ private:
     QElapsedTimer observed_;
     QJsonArray payload_;
     QPointer<DashboardProcess> readProcess_;
-    int matching_ = 0, returnScroll_ = 0, filterColumns_ = 0;
+    int matching_ = 0, returnScroll_ = 0;
     QStackedWidget *pages_;
     QWidget *timeline_, *details_;
-    QGridLayout *filters_;
     QLineEdit *search_;
     QPushButton *refresh_, *options_;
     QComboBox *repository_, *plan_, *period_, *verdict_, *zone_;

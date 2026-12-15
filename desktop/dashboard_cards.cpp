@@ -1,4 +1,5 @@
 #include "dashboard_cards.h"
+#include "dashboard_activity.h"
 #include "dashboard_icons.h"
 
 #include <QFrame>
@@ -22,7 +23,7 @@ int columnsFor(int width)
 }
 }
 
-DashboardCards::DashboardCards(QWidget *activity, QSettings &settings)
+DashboardCards::DashboardCards(DashboardActivity *activity, QSettings &settings)
     : QWidget(activity), settings_(settings)
 {
     setObjectName("dashboardCards");
@@ -57,7 +58,7 @@ DashboardCards::DashboardCards(QWidget *activity, QSettings &settings)
         {"tests", {"activitySummary", "activityChart"}},
         {"benchmark", {"benchmarkTrend"}}
     };
-    auto *original = static_cast<QVBoxLayout *>(activity->layout());
+    auto *original = activity->contentLayout();
     for (const auto &[id, widgets] : groups) {
         auto *card = new QFrame(this);
         card->setObjectName("panel");

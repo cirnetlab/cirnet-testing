@@ -35,6 +35,7 @@
 #include <QTextDocument>
 #include <QStandardItemModel>
 #include <QTableView>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -42,6 +43,7 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QXmlStreamWriter>
+#include <QtMath>
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -87,6 +89,10 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const auto ink = palette().color(QPalette::Text);
         const qreal widthPer = qMax<qreal>(0.01, (width() - 24.0) / qMax<qsizetype>(1, days_.size()));
+        const auto metrics = fontMetrics();
+        const int axis = height() - metrics.height() - 8;
+        const int labelWidth = metrics.horizontalAdvance(QStringLiteral("00-00")) + 8;
+        const int labelInterval = qMax(1, qCeil(labelWidth / widthPer));
         int max = 1;
         for (const auto &day : days_) {
             int total = 0;
@@ -94,23 +100,24 @@ protected:
             max = qMax(max, total);
         }
         p.setPen(palette().color(QPalette::Mid));
-        p.drawLine(12, height() - 24, width() - 12, height() - 24);
+        p.drawLine(12, axis, width() - 12, axis);
         const QMap<QString,QColor> colors{{"PASS", QColor("#16836f")}, {"FAIL", QColor("#c34458")},
             {"BLOCKED", QColor("#c28623")}, {"CANCELLED", QColor("#677d9b")}, {"NOT_RUN", QColor("#617587")}};
         int group = 0;
         for (auto day = days_.cbegin(); day != days_.cend(); ++day, ++group) {
-            int bottom = height() - 25;
+            int bottom = axis - 1;
             const qreal left = 12 + group * widthPer;
             for (auto status = day->cbegin(); status != day->cend(); ++status) {
-                const int bar = qMax(2, (height() - 36) * status.value() / max);
+                const int bar = qMax(2, (axis - 12) * status.value() / max);
                 const auto inset = qMin<qreal>(3, widthPer / 5);
                 const QRectF rect(left + inset, bottom - bar, widthPer - 2 * inset, bar);
                 p.fillRect(rect, colors.value(status.key(), palette().color(QPalette::Highlight)));
                 bottom -= bar;
             }
-            if (widthPer > 50 || group == 0 || group == days_.size() - 1) {
+            if (group % labelInterval == 0 && width() >= labelWidth) {
                 p.setPen(ink);
-                p.drawText(QRectF(left, height() - 20, qMax<qreal>(45, widthPer), 17), Qt::AlignCenter, day.key().right(5));
+                const auto labelLeft = qBound(0., left + (widthPer - labelWidth) / 2, qreal(width() - labelWidth));
+                p.drawText(QRectF(labelLeft, axis + 5, labelWidth, metrics.height()), Qt::AlignCenter, day.key().right(5));
             }
         }
     }
@@ -265,24 +272,35 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
       monitor_(monitor)
 {
     setObjectName(monitor ? "monitoringActivity" : "reportLibrary");
-    auto *layout = new QVBoxLayout(this);
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto *scroll = new QScrollArea;
+    scroll->setObjectName("activityScroll");
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->viewport()->setObjectName("dashboardViewport");
+    scroll->viewport()->setAttribute(Qt::WA_StyledBackground);
+    outer->addWidget(scroll);
+    auto *body = new QWidget;
+    body->setObjectName("dashboardContent");
+    auto *layout = new QVBoxLayout(body);
+    contentLayout_ = layout;
+    scroll->setWidget(body);
     layout->setContentsMargins(14, 12, 14, 12);
     layout->setSpacing(9);
-    auto *filters = new QHBoxLayout;
+    auto *filters = new DashboardControlRow;
     search_ = new QLineEdit;
     search_->setClearButtonEnabled(true);
     search_->setObjectName("activitySearch");
     search_->setMaxLength(256);
-    kind_ = new QComboBox;
+    kind_ = new DashboardComboBox;
     kind_->setObjectName("activityKind");
-    verdict_ = new QComboBox;
+    verdict_ = new DashboardComboBox;
     verdict_->setObjectName("activityVerdict");
-    period_ = new QComboBox;
+    period_ = new DashboardComboBox;
     period_->setObjectName("activityPeriod");
-    repositoryFilter_ = new QComboBox;
+    repositoryFilter_ = new DashboardComboBox;
     repositoryFilter_->setObjectName("activityRepositoryFilter");
-    repositoryFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    repositoryFilter_->setMinimumContentsLength(14);
     customDates_ = new QWidget;
     auto *dates = new QHBoxLayout(customDates_);
     dates->setContentsMargins(0, 0, 0, 0);
@@ -296,25 +314,24 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     customDates_->hide();
     refresh_ = new QPushButton;
     refresh_->setObjectName("activityRefresh");
-    filters->addWidget(search_, 1);
-    filters->addWidget(refresh_);
     if (!monitor_) {
         back_ = new QPushButton;
         back_->setObjectName("activityReturnToDashboard");
         back_->hide();
-        filters->insertWidget(0, back_);
+        filters->addWidget(back_);
         connect(back_, &QPushButton::clicked, this, [this] {
             setReturnToDashboard(false);
             if (returnToDashboard) returnToDashboard();
         });
     }
+    filters->addWidget(search_, 1);
+    filters->addWidget(refresh_);
     layout->addLayout(filters);
-    auto *facets = new QHBoxLayout;
+    auto *facets = new DashboardControlRow;
     facets->addWidget(kind_);
     facets->addWidget(verdict_);
     facets->addWidget(period_);
     facets->addWidget(repositoryFilter_);
-    facets->addStretch();
     layout->addLayout(facets);
     layout->addWidget(customDates_, 0, Qt::AlignLeft);
     state_ = new DashboardStatus("activityState");
@@ -396,7 +413,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     emptyLayout->addWidget(emptyHelp_);
     layout->addWidget(empty, 1, Qt::AlignTop);
 
-    auto *actions = new QHBoxLayout;
+    auto *actions = new DashboardControlRow;
     previous_ = new QPushButton;
     next_ = new QPushButton;
     columns_ = new QPushButton;
@@ -423,11 +440,9 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
         if (!run.isEmpty()) QApplication::clipboard()->setText(run);
     });
     if (!monitor_) {
-        auto *reportActions = new QHBoxLayout;
-        baseline_ = new QComboBox;
+        auto *reportActions = new DashboardControlRow;
+        baseline_ = new DashboardComboBox;
         baseline_->setObjectName("activityBaseline");
-        baseline_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        baseline_->setMinimumContentsLength(10);
         inspect_ = new QPushButton;
         inspect_->setObjectName("activityInspect");
         compare_ = new QPushButton;

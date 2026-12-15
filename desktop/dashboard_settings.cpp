@@ -1,4 +1,5 @@
 #include "dashboard_settings.h"
+#include "dashboard_typography.h"
 #include "dashboard_color_contrast.h"
 #include "dashboard_color_picker.h"
 #include "dashboard_columns.h"
@@ -262,8 +263,11 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
 
-    QSize sizeHint() const override { return {150, fontMetrics().height() + 70}; }
-    QSize minimumSizeHint() const override { return {82, sizeHint().height()}; }
+    QSize sizeHint() const override
+    {
+        return {qMax(150, fontMetrics().horizontalAdvance(text()) + 46), fontMetrics().height() + 70};
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -434,7 +438,7 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     appearanceHeader->addWidget(reset);
     appearance->addLayout(appearanceHeader);
 
-    auto *themes = new QHBoxLayout;
+    auto *themes = new DashboardControlRow;
     themes->setSpacing(10);
     themes_ = new QButtonGroup(this);
     using Mode = DashboardAppearance::Mode;
@@ -474,10 +478,8 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
         panel->addLayout(layout);
     };
     const auto choice = [](const char *name) {
-        auto *box = new QComboBox;
+        auto *box = new DashboardComboBox;
         box->setObjectName(name);
-        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        box->setMinimumContentsLength(11);
         return box;
     };
     const auto addChoices = [this](QComboBox *box, const char *english, const char *vietnamese, const QVariant &data) {
@@ -631,7 +633,7 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
         auto *row = new QVBoxLayout;
         row->setSpacing(4);
         row->addWidget(title);
-        auto *controls = new QHBoxLayout;
+        auto *controls = new DashboardControlRow;
         controls->setSpacing(8);
         controls->addWidget(entry, 1);
         controls->addWidget(action);
@@ -1260,7 +1262,7 @@ private:
     void buildRepositories()
     {
         auto *layout = page(trText("Repositories", "Kho mã"), nullptr, true);
-        auto *toolbar = new QHBoxLayout;
+        auto *toolbar = new DashboardControlRow;
         search_ = new QLineEdit;
         search_->setObjectName("storageSearch");
         search_->setPlaceholderText(trText("Search by repository or path", "Tìm theo kho mã hoặc đường dẫn"));
@@ -1303,7 +1305,7 @@ private:
         repositoryStatus_->attachPlaceholder(table_->viewport());
 
         auto *locations = panel(layout);
-        pathType_ = new QComboBox;
+        pathType_ = new DashboardComboBox;
         pathType_->setObjectName("storagePathType");
         pathType_->setAccessibleName(trText("Repository location", "Vị trí trong kho mã"));
         locations->addWidget(pathType_);
@@ -1338,7 +1340,7 @@ private:
         auto *controls = panel(layout);
         lifecycleForm_ = form(controls);
         const auto select = [this](const char *name, const QString &title) {
-            auto *combo = new QComboBox;
+            auto *combo = new DashboardComboBox;
             combo->setObjectName(name);
             combo->setAccessibleName(title);
             return combo;
@@ -1357,11 +1359,9 @@ private:
             lifecycleForm_->addRow(combo->accessibleName(), combo);
 
         item_ = select("storageItem", trText("Storage item", "Mục lưu trữ"));
-        item_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        item_->setMinimumContentsLength(20);
         item_->setPlaceholderText(trText("Select an item", "Chọn một mục"));
         auto *listing = new QWidget;
-        auto *row = new QHBoxLayout(listing);
+        auto *row = new DashboardControlRow(listing);
         row->setContentsMargins(0, 0, 0, 0);
         reload_ = button(trText("Reload list", "Tải lại"), "storageReloadItems");
         more_ = button(trText("Load more", "Tải thêm"), "storageMoreItems");

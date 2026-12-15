@@ -12,10 +12,11 @@ class QPushButton;
 class QResizeEvent;
 class QSettings;
 class QScrollArea;
+class DashboardActivity;
 
 class DashboardCards final : public QWidget {
 public:
-    DashboardCards(QWidget *activity, QSettings &settings);
+    DashboardCards(DashboardActivity *activity, QSettings &settings);
     void retranslate(bool vietnamese);
 
     std::function<void(QString)> drilledDown;

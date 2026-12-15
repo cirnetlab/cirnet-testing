@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QComboBox>
 #include <QEvent>
+#include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextDocument>
 
@@ -8,6 +10,55 @@ inline bool dashboardFontEvent(QEvent::Type type)
 {
     return type == QEvent::Polish || type == QEvent::FontChange || type == QEvent::StyleChange;
 }
+
+class DashboardComboBox final : public QComboBox {
+public:
+    explicit DashboardComboBox(QWidget *parent = nullptr);
+
+    QSize sizeHint() const override;
+    void showPopup() override;
+
+protected:
+    bool event(QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    QString caption() const;
+    int textWidth(const QStyleOptionComboBox &option) const;
+};
+
+class DashboardControlRow final : public QLayout {
+    Q_OBJECT
+
+public:
+    explicit DashboardControlRow(QWidget *parent = nullptr);
+    ~DashboardControlRow() override;
+
+    void addItem(QLayoutItem *item) override;
+    void addWidget(QWidget *widget, int stretch = 0);
+    void insertWidget(int index, QWidget *widget, int stretch = 0);
+    void addStretch(int stretch = 1);
+    int count() const override;
+    QLayoutItem *itemAt(int index) const override;
+    QLayoutItem *takeAt(int index) override;
+    QSize sizeHint() const override;
+    QSize minimumSize() const override;
+    Qt::Orientations expandingDirections() const override;
+    bool hasHeightForWidth() const override;
+    int heightForWidth(int width) const override;
+    int minimumHeightForWidth(int width) const override;
+    void setGeometry(const QRect &rect) override;
+
+private:
+    struct Entry {
+        QLayoutItem *item = nullptr;
+        int stretch = 0;
+    };
+    QSize measure(bool minimum) const;
+    int arrange(const QRect &bounds, bool place) const;
+
+    QList<Entry> entries_;
+};
 
 class DashboardCodeView final : public QPlainTextEdit {
 public:

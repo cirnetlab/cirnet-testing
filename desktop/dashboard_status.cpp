@@ -68,7 +68,10 @@ DashboardStatus::DashboardStatus(const char *name)
     setTextInteractionFlags(Qt::TextSelectableByMouse);
     setWordWrap(true);
     setContentsMargins(statusInset, 0, 0, 0);
-    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto policy = sizePolicy();
+    policy.setHorizontalPolicy(QSizePolicy::Ignored);
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
     setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     setProperty("statusState", "idle");
     reveal_.setSingleShot(true);
@@ -119,7 +122,10 @@ QSize DashboardStatus::sizeHint() const
 }
 
 QSize DashboardStatus::minimumSizeHint() const { return sizeHint(); }
-int DashboardStatus::heightForWidth(int) const { return sizeHint().height(); }
+int DashboardStatus::heightForWidth(int width) const
+{
+    return qMax(sizeHint().height(), QLabel::heightForWidth(width));
+}
 
 bool DashboardStatus::eventFilter(QObject *watched, QEvent *event)
 {

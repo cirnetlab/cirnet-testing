@@ -1,4 +1,5 @@
 #include "dashboard_pages.h"
+#include "dashboard_typography.h"
 
 #include <QBoxLayout>
 #include <QColor>
@@ -1001,16 +1002,14 @@ void checkpointSelector(QVBoxLayout *layout, const Copy &copy, const QJsonObject
     if (candidates.isEmpty())
         return;
 
-    auto *familyFilter = new QComboBox;
+    auto *familyFilter = new DashboardComboBox;
     familyFilter->setObjectName("checkpointAgentFamily");
     familyFilter->setAccessibleName(copy("Agent family", "Nhóm tác nhân"));
     familyFilter->addItem(copy("All agents", "Mọi tác nhân"), QString{});
     familyFilter->addItem("Codex", "codex");
     familyFilter->addItem("Claude Code", "claude-code");
     layout->addWidget(familyFilter);
-    auto *selection = new QComboBox;
-    selection->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    selection->setMinimumContentsLength(14);
+    auto *selection = new DashboardComboBox;
     selection->setAccessibleName(copy("Eligible checkpoint task", "Nhiệm vụ có checkpoint đủ điều kiện"));
     selection->setObjectName("checkpointCandidate");
     selection->setPlaceholderText(copy("Select a checkpoint task", "Chọn nhiệm vụ có checkpoint"));

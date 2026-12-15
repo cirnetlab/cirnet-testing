@@ -353,8 +353,8 @@ ColorPickerDialog::ColorPickerDialog(const Options &options, QWidget *parent)
     layout->addLayout(footer);
     actions->layout()->setSpacing(inlineGap);
     const auto actionSize = apply->sizeHint().expandedTo(cancel->sizeHint()).expandedTo(QSize(84, controlHeight));
-    apply->setFixedSize(actionSize);
-    cancel->setFixedSize(actionSize);
+    apply->setMinimumSize(actionSize);
+    cancel->setMinimumSize(actionSize);
 
     const auto showColor = [this, hex, hue, plane, swatch, suggestions, error, apply](
         const QColor &color, bool updateHex, bool updateHue = true) {
