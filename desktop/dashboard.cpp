@@ -2513,6 +2513,7 @@ void Dashboard::applyAppearance()
         QHeaderView::section:horizontal { border-right: 1px solid @line@; border-bottom: 1px solid @line@; }
         QHeaderView::section:horizontal:checked { padding-right: 28px; }
         QHeaderView::section:horizontal:hover { border-right-color: @focus@; }
+        QHeaderView[dashboardColumnGuides="true"]::section:horizontal:hover { border-right-color: @line@; }
         QTextBrowser { background: @panel@; border: 0; selection-background-color: @selection@; selection-color: @ink@; }
         QDialog { background: @panel@; }
         QDialog#settingsColorPicker QLabel[colorPickerLabel="true"] { font-weight: 600; }

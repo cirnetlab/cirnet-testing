@@ -32,7 +32,7 @@ private:
     void saveWidths();
     int separatorAt(int x) const;
     int edgeOf(int logical) const;
-    void showGuide(int logical);
+    void updateGuide();
     void endBodyResize();
     void fitColumn(int logical);
 
@@ -46,6 +46,7 @@ private:
     QShortcut *shortcut_ = nullptr;
     int draggedColumn_ = -1;
     int headerHandle_ = -1;
+    int hoverX_ = -1;
     int startX_ = 0;
     int startWidth_ = 0;
     bool pending_ = false;

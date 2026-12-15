@@ -908,6 +908,8 @@ void DashboardTest::sharedColumnResizing()
     preferences.remove(key);
     preferences.setValue("vietnamese", dark);
     QPalette colors = QApplication::palette();
+    const QColor accent(dark ? "#76b8ff" : "#135ec0");
+    colors.setColor(QPalette::Highlight, accent);
     if (dark) {
         colors.setColor(QPalette::Window, QColor("#172535"));
         colors.setColor(QPalette::Button, QColor("#1e3147"));
@@ -916,7 +918,6 @@ void DashboardTest::sharedColumnResizing()
         colors.setColor(QPalette::Text, QColor("#e3edf8"));
         colors.setColor(QPalette::WindowText, QColor("#e3edf8"));
         colors.setColor(QPalette::ButtonText, QColor("#e3edf8"));
-        colors.setColor(QPalette::Highlight, QColor("#76b8ff"));
     }
     int manualWidth = 0;
     const auto mouse = [](QWidget *widget, QEvent::Type type, const QPoint &point,
@@ -951,6 +952,18 @@ void DashboardTest::sharedColumnResizing()
         const auto edge = [&](int column) {
             return header->sectionViewportPosition(column) + header->sectionSize(column) - 1;
         };
+        const auto verifyDivider = [&](int column, const QString &captureName = {}) {
+            const QPixmap screenshot = table.grab();
+            const QImage image = screenshot.toImage();
+            const qreal scale = screenshot.devicePixelRatio();
+            const int x = qFloor((viewport->mapTo(&table, QPoint(edge(column), 0)).x() + 0.5) * scale);
+            const int top = header->viewport()->mapTo(&table, QPoint(0, 0)).y();
+            const int bottom = viewport->mapTo(&table, QPoint(0, viewport->height())).y();
+            for (int y = qCeil(top * scale); y < qFloor(bottom * scale); ++y)
+                QCOMPARE(image.pixelColor(x, y), accent);
+            if (!captureDirectory.isEmpty() && !captureName.isEmpty())
+                QVERIFY(screenshot.save(QDir(captureDirectory).filePath(captureName)));
+        };
         table.setCurrentCell(1, 1);
         const int previous = header->sectionSize(0);
         const QPoint from(edge(0), viewport->height() - 24);
@@ -958,11 +971,14 @@ void DashboardTest::sharedColumnResizing()
         QTRY_COMPARE(viewport->cursor().shape(), Qt::SplitHCursor);
         auto *guide = table.findChild<QWidget *>("dashboardColumnGuide");
         QTRY_VERIFY(guide && guide->isVisible());
-        QCOMPARE(guide->height(), viewport->height());
-        if (!captureDirectory.isEmpty())
-            QVERIFY(table.grab().save(QDir(captureDirectory).filePath(dark ? "body-resize-vi-dark.png" : "body-resize-en-light.png")));
+        verifyDivider(0);
+        mouse(viewport, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        verifyDivider(0);
+        mouse(viewport, QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+        verifyDivider(0, dark ? "body-resize-vi-dark.png" : "body-resize-en-light.png");
         mouse(viewport, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
         mouse(viewport, QEvent::MouseMove, from + QPoint(58, 0), Qt::NoButton, Qt::LeftButton);
+        verifyDivider(0);
         mouse(viewport, QEvent::MouseButtonRelease, from + QPoint(58, 0), Qt::LeftButton, Qt::NoButton);
         QTRY_COMPARE(header->sectionSize(0), previous + 58);
         QCOMPARE(table.currentRow(), 1);
@@ -985,12 +1001,21 @@ void DashboardTest::sharedColumnResizing()
         const int beforeHeaderDrag = header->sectionSize(0);
         const QPoint headerEdge(edge(0), header->height() / 2);
         QVERIFY(headerEdge.x() > 0 && headerEdge.x() < header->viewport()->width());
+        mouse(header->viewport(), QEvent::MouseMove, headerEdge, Qt::NoButton, Qt::NoButton);
+        verifyDivider(0);
+        mouse(header->viewport(), QEvent::MouseButtonPress, headerEdge, Qt::LeftButton, Qt::LeftButton);
+        verifyDivider(0);
+        mouse(header->viewport(), QEvent::MouseButtonRelease, headerEdge, Qt::LeftButton, Qt::NoButton);
+        verifyDivider(0, dark ? "header-resize-vi-dark.png" : "header-resize-en-light.png");
         mouse(header->viewport(), QEvent::MouseButtonPress, headerEdge, Qt::LeftButton, Qt::LeftButton);
         mouse(header->viewport(), QEvent::MouseMove, headerEdge + QPoint(-26, 0), Qt::NoButton, Qt::LeftButton);
+        verifyDivider(0);
         mouse(header->viewport(), QEvent::MouseButtonRelease, headerEdge + QPoint(-26, 0), Qt::LeftButton, Qt::NoButton);
         QTRY_VERIFY(header->sectionSize(0) < beforeHeaderDrag);
         manualWidth = header->sectionSize(0);
         QCOMPARE(preferences.value(key).toList().at(0).toInt(), manualWidth);
+        mouse(header->viewport(), QEvent::MouseMove, QPoint(edge(0) - 12, headerEdge.y()), Qt::NoButton, Qt::NoButton);
+        QVERIFY(!guide->isVisible());
     }
     QTableWidget table(18, 4);
     setup(table);
