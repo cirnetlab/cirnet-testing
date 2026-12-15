@@ -2067,6 +2067,71 @@
           }
         ]
       }
+    },
+    {
+      "planId": "dashboard-table-ux",
+      "revisionNumber": 2,
+      "recordedAt": "2026-12-15T01:43:36.2639800Z",
+      "evidenceBasis": {
+        "ac-resize": "4568db3fbd7674c110df5e683d84d4a9c7f27134c18fc825d312ad5d12c54b5d",
+        "ac-data": "917ae2882a0e3f710a58e40d82c8726f4579a8ddc1cf422e3d990b57f51fca5c",
+        "ac-loading": "67ea6fb0984eb1828a9b21f478d6cdf29204522e03b163ce9146c9befacdf7f1",
+        "ac-measure": "cc9273a517cee05da4ff671bd7fd1cadf4eadd0337f980412b65a92ffe1a2687",
+        "ac-native": "a307117c0a46ed0d58e9263afaac34e3df25320b8eb841e79430ec47b5cc47a9"
+      },
+      "entry": {
+        "id": "dashboard-table-ux-windows-verified",
+        "summary": "Verified shared columns, incremental table updates, and loading behavior on Windows.",
+        "status": "verified",
+        "checkpointKey": "dashboard-table-ux",
+        "repositoryRevision": "52da86fd2ece22bb373ce62ccd97689c6ffd8ba8",
+        "changes": [
+          "Added header and body resizing with shared fit and reset commands. Retained width, section state, and stable selection.",
+          "Changed core table projections to incremental updates where measured. Deferred large task filtering and repository scanning. Extended DashboardStatus to table refresh and history reads."
+        ],
+        "decisions": [
+          "The production registry cap and Activity pagination remain in place. Larger synthetic fixtures measure model behavior separately from CLI and filesystem work.",
+          "The owner remains responsible for independent acceptance."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-resize",
+            "observation": "Native sharedColumnResizing verified header and body drag, double-click sizing, fit/reset, persisted widths, hidden/reordered sections, scrolling, selection, editing and context menus. EN Light and VI Dark passed at Qt scale 1, 1.25, 1.5 and 2.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-data",
+            "observation": "Incremental row tests preserve record IDs and persistent indexes across changes and insertion/removal. The 4,002-task IPC regression retained the saved filter after reopen. Stale requests did not replace current records.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-loading",
+            "observation": "Native Storage loading tests verified cancellation, concurrent independent actions and stable bounds. Native IPC covered timeout, failed launch, stale replies and background/foreground priority. Reduced-motion probe covered brief requests, hidden views and terminal error.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-measure",
+            "observation": "Matched synthetic workloads at 100, 1,000 and 10,000 rows include elapsed and GUI callback time, CPU, working set and private bytes. At 10,000 rows the one-row refresh medians improved from 45.66 to 5.48 ms for task rows and from 49.61 to 8.46 ms for registry rows. Local CSV SHA-256 c1277afb061d702194441d078e8ee68b77a974e49210b5836cd6bcf4b9f7cb26.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          },
+          {
+            "criterionId": "ac-native",
+            "observation": "Windows Qt Release build and launcher check passed. CTest 4/4, native integration 14/14, four DPI configurations and bilingual documentation validation passed. Native log SHA-256 09b55baa1e78900098a2103919e9d3bd8eb391a370f18ce420550958f91e0743. Captures and logs are in the local build output.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
