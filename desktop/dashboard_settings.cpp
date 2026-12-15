@@ -1,4 +1,5 @@
 #include "dashboard_settings.h"
+#include "dashboard_color_contrast.h"
 #include "dashboard_color_picker.h"
 #include "dashboard_process.h"
 #include "dashboard_icons.h"
@@ -43,7 +44,6 @@
 #include <QStyleHints>
 #include <QToolButton>
 
-#include <cmath>
 
 
 namespace {
@@ -220,23 +220,8 @@ QString pickerStart(const QString &path, bool folder)
 }
 
 
-double contrastRatio(const QColor &first, const QColor &second)
-{
-    const auto luminance = [](const QColor &color) {
-        const auto linear = [](double value) {
-            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-        };
-        return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
-    };
-    const auto one = luminance(first) + .05;
-    const auto two = luminance(second) + .05;
-    return qMax(one, two) / qMin(one, two);
-}
-
-QColor contrastingText(const QColor &background)
-{
-    return contrastRatio(Qt::black, background) >= contrastRatio(Qt::white, background) ? Qt::black : Qt::white;
-}
+using DashboardColorContrast::contrastRatio;
+using DashboardColorContrast::contrastingText;
 
 constexpr auto tealAccent = "#148e86";
 constexpr auto violetAccent = "#9167cd";

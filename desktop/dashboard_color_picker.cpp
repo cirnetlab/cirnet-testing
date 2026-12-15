@@ -1,4 +1,5 @@
 #include "dashboard_color_picker.h"
+#include "dashboard_color_contrast.h"
 
 #include <QDialogButtonBox>
 #include <QFrame>
@@ -238,9 +239,8 @@ protected:
             check.moveTo(center + QPointF(-4, 0));
             check.lineTo(center + QPointF(-1, 3));
             check.lineTo(center + QPointF(5, -3));
-            painter.setPen(QPen(Qt::black, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            painter.drawPath(check);
-            painter.setPen(QPen(Qt::white, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const auto ink = DashboardColorContrast::contrastingText(color_);
+            painter.setPen(QPen(ink, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.drawPath(check);
         }
     }

@@ -1091,10 +1091,11 @@ void DashboardTest::nativeColorPicker()
             const char *key;
             const char *english;
             const char *vietnamese;
+            bool whiteTickInLightTheme;
         } channels[] = {
-            {"settingsAccentColor", "accent", "Accent color", "Màu nhấn"},
-            {"settingsBackground", "background", "Background color", "Màu nền"},
-            {"settingsForeground", "foreground", "Text color", "Màu chữ"}
+            {"settingsAccentColor", "accent", "Accent color", "Màu nhấn", true},
+            {"settingsBackground", "background", "Background color", "Màu nền", false},
+            {"settingsForeground", "foreground", "Text color", "Màu chữ", true}
         };
         QList<QRect> referenceGeometry;
         for (const auto &entry : channels) {
@@ -1130,6 +1131,20 @@ void DashboardTest::nativeColorPicker()
             if (referenceGeometry.isEmpty()) referenceGeometry = geometry;
             else QCOMPARE(geometry, referenceGeometry);
             QVERIFY(samples.first()->isChecked());
+            const auto selectedSwatch = samples.first()->grab().toImage();
+            const qreal ratio = selectedSwatch.devicePixelRatio();
+            bool blackTick = false;
+            bool whiteTick = false;
+            for (int y = qRound(10 * ratio); y < qRound(21 * ratio); ++y) {
+                for (int x = qRound(9 * ratio); x < qRound(22 * ratio); ++x) {
+                    const auto pixel = selectedSwatch.pixelColor(x, y);
+                    blackTick |= pixel.red() <= 5 && pixel.green() <= 5 && pixel.blue() <= 5;
+                    whiteTick |= pixel.red() >= 250 && pixel.green() >= 250 && pixel.blue() >= 250;
+                }
+            }
+            const bool expectWhite = entry.whiteTickInLightTheme != vietnamese;
+            QCOMPARE(whiteTick, expectWhite);
+            QCOMPARE(blackTick, !expectWhite);
             QCOMPARE(plane->palette().color(QPalette::Mid), window.palette().color(QPalette::Mid));
             samples.last()->click();
             QCOMPARE(well->accessibleName(), hex->text());
