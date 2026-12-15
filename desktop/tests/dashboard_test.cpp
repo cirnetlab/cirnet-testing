@@ -5,6 +5,7 @@
 #include "dashboard_process.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
+#include "dashboard_workflow.h"
 
 #include <QAction>
 #include <QApplication>
@@ -101,6 +102,8 @@ private slots:
     void nativeColorPicker();
     void independentWorkflow();
     void operationalControls();
+    void testingListAndDetail();
+    void nativeTestingListAndDetail();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -2199,12 +2202,15 @@ void DashboardTest::operationalControls()
     QVERIFY(!configuredRepo->isVisible());
     configuration->click();
     QVERIFY(configuredRepo->isVisible());
+    auto *configurationDialog = testing->findChild<QDialog *>("testingConfigurationDialog");
+    QVERIFY(configurationDialog && configurationDialog->isVisible());
     auto *selector = testing->findChild<QComboBox *>("verificationCapability");
     auto *profile = testing->findChild<QLineEdit *>("verificationProductProfile");
     auto *previewRun = testing->findChild<QPushButton *>("verificationPreview");
     auto *run = testing->findChild<QPushButton *>("verificationRun");
     QTRY_VERIFY(profile->isEnabled());
     profile->setText(root_.filePath("reviewed-product.json"));
+    configurationDialog->accept();
     testing->findChild<QPushButton *>("verificationDiscover")->click();
     QTRY_COMPARE(selector->currentData().toString(), "product-checked-test");
     QVERIFY(previewRun->isEnabled());
@@ -2565,6 +2571,241 @@ void DashboardTest::boundedProcessQueue()
     QCOMPARE(calls->load(), 1);
 }
 
+void DashboardTest::testingListAndDetail()
+{
+    const QDir checkout(root_.filePath("testing-layout"));
+    QVERIFY(checkout.mkpath("scripts"));
+    const auto put = [&](const QString &name) {
+        QFile file(checkout.filePath(name));
+        return file.open(QIODevice::WriteOnly);
+    };
+    QVERIFY(put("scripts/run-verification.ps1"));
+    QVERIFY(put("testing-layout-fixture"));
+    QVERIFY(put("source-report.json"));
+    auto connection = connection_;
+    connection.repository = checkout.absolutePath();
+    QSettings preferences(root_.filePath("testing-layout.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("appearance/mode", "light");
+    preferences.setValue("verificationRustc", connection.shell);
+    Dashboard window(connection, preferences);
+    window.resize(1360, 900);
+    window.show();
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    navigation->setCurrentRow(6);
+    auto *testing = static_cast<VerificationWorkspace *>(window.findChild<QWidget *>("testingWorkspace"));
+    QVERIFY(testing);
+    auto *explorer = testing->findChild<QListWidget *>("testingCheckList");
+    auto *explorerState = testing->findChild<QLabel *>("testingExplorerStatus");
+    auto *discover = testing->findChild<QPushButton *>("verificationDiscover");
+    auto *preview = testing->findChild<QPushButton *>("verificationPreview");
+    auto *run = testing->findChild<QPushButton *>("verificationRun");
+    auto *cancel = testing->findChild<QPushButton *>("verificationCancel");
+    auto *status = testing->findChild<QLabel *>("verificationStatus");
+    auto *details = testing->findChild<QTabWidget *>("testingDetailTabs");
+    auto *tabs = testing->findChild<QTabWidget *>("testingWorkspaceTabs");
+    auto *split = testing->findChild<QSplitter *>("testingWorkspaceSplit");
+    QVERIFY(explorer && explorerState && discover && preview && run && cancel && status && details && tabs && split);
+    QCOMPARE(details->count(), 3);
+    QCOMPARE(split->orientation(), Qt::Horizontal);
+    QCOMPARE(explorerState->property("statusState").toString(), "empty");
+    QVERIFY(!preview->isEnabled() && !run->isEnabled() && !cancel->isEnabled());
+    const auto captures = qEnvironmentVariable("CIRNET_TESTING_LAYOUT_CAPTURES");
+    const auto capture = [&](const QString &name) {
+        QCoreApplication::processEvents();
+        return captures.isEmpty() || window.grab().save(QDir(captures).filePath(name + ".png"));
+    };
+    const auto approve = [&](QMessageBox::StandardButton choice) {
+        QTimer::singleShot(0, &window, [choice] {
+            if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                prompt->button(choice)->click();
+        });
+        run->click();
+    };
+    discover->click();
+    QCOMPARE(explorerState->property("statusState").toString(), "loading");
+    QTRY_COMPARE(explorer->count(), 3);
+    QVERIFY(explorer->visualItemRect(explorer->item(0)).width() > 80);
+    auto *availability = testing->findChild<QComboBox *>("testingAvailabilityFilter");
+    availability->setCurrentIndex(availability->findData("BLOCKED"));
+    QCOMPARE(explorer->count(), 1);
+    explorer->setCurrentRow(0);
+    QVERIFY(!preview->isEnabled() && !run->isEnabled());
+    QVERIFY(testing->findChild<QLabel *>("testingReason")->text().contains("Documentation sources missing"));
+    QVERIFY(testing->findChild<QLabel *>("testingRequirements")->text().contains("Pinned revision"));
+    QVERIFY(capture("01-testing-overview-en-light"));
+    availability->setCurrentIndex(0);
+    auto *category = testing->findChild<QComboBox *>("testingCategoryFilter");
+    category->setCurrentIndex(category->findData("analysis"));
+    QCOMPARE(explorer->count(), 1);
+    QCOMPARE(explorer->item(0)->text(), "Clippy");
+    category->setCurrentIndex(0);
+    auto *search = testing->findChild<QLineEdit *>("testingCheckSearch");
+    search->setText("no-result-fixture");
+    QCOMPARE(explorer->count(), 0);
+    QCOMPARE(explorerState->property("statusState").toString(), "empty");
+    search->setText("Cargo");
+    QCOMPARE(explorer->count(), 1);
+    explorer->setCurrentRow(0);
+    QVERIFY(preview->isEnabled());
+    preview->click();
+    QTRY_VERIFY(run->isEnabled());
+    QCOMPARE(details->currentIndex(), 2);
+    auto *output = testing->findChild<QPlainTextEdit *>("verificationOutput");
+    QVERIFY(output->toPlainText().contains("reviewed fixture command"));
+    approve(QMessageBox::Cancel);
+    QVERIFY(run->isEnabled());
+    approve(QMessageBox::Yes);
+    QCOMPARE(details->currentIndex(), 1);
+    QCOMPARE(status->property("statusState").toString(), "loading");
+    QTRY_VERIFY_WITH_TIMEOUT(cancel->isEnabled(), 2200);
+    QVERIFY(capture("02-testing-running"));
+    cancel->click();
+    QTRY_COMPARE(status->property("statusState").toString(), "cancelled");
+    QVERIFY(!run->isEnabled());
+    preview->click();
+    QTRY_VERIFY(run->isEnabled());
+    approve(QMessageBox::Yes);
+    QTRY_COMPARE_WITH_TIMEOUT(status->property("statusState").toString(), "success", 6000);
+    auto *summary = testing->findChild<QLabel *>("verificationSummary");
+    QVERIFY(summary->isVisible() && summary->text().contains("Pass rate") && summary->text().contains("Report saved"));
+    QVERIFY(capture("03-testing-results"));
+    details->setCurrentIndex(2);
+    QVERIFY(output->toPlainText().contains("Fixture stdout"));
+
+    tabs->setCurrentIndex(1);
+    auto *table = testing->findChild<QTableWidget *>("testingReportsTable");
+    auto *reportStatus = testing->findChild<QComboBox *>("testingReportStatusFilter");
+    QTRY_COMPARE(table->rowCount(), 2);
+    table->sortItems(3, Qt::AscendingOrder);
+    QCOMPARE(table->item(0, 0)->text(), "cargo-test");
+    reportStatus->setCurrentIndex(reportStatus->findData("FAIL"));
+    QCOMPARE(table->rowCount(), 1);
+    QCOMPARE(table->item(0, 0)->text(), "other-check");
+    auto *reportSearch = testing->findChild<QLineEdit *>("verificationHistorySearch");
+    reportSearch->setText("missing");
+    QCOMPARE(table->rowCount(), 0);
+    reportSearch->clear();
+    auto *inspect = testing->findChild<QPushButton *>("verificationInspect");
+    inspect->click();
+    auto *report = testing->findChild<QPlainTextEdit *>("verificationHistoryOutput");
+    QTRY_VERIFY(report->isVisible() && report->toPlainText().contains(QString(32, 'b')));
+    testing->findChild<QPushButton *>("testingCloseReport")->click();
+    QVERIFY(capture("04-testing-reports"));
+
+    const bool nativeDialogs = !QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    const auto restoreDialogs = qScopeGuard([&] {
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, !nativeDialogs);
+    });
+    auto *write = testing->findChild<QPushButton *>("verificationExport");
+    const auto destination = checkout.filePath("exported.json");
+    QTimer answerSave;
+    answerSave.setInterval(25);
+    connect(&answerSave, &QTimer::timeout, &window, [&] {
+        if (auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+            answerSave.stop();
+            dialog->selectFile(destination);
+            QMetaObject::invokeMethod(dialog, "accept");
+        }
+    });
+    answerSave.start();
+    write->click();
+    QTRY_VERIFY(QFileInfo::exists(destination));
+    QFile exported(destination);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(exported.readAll()).object().value("runId").toString(), QString(32, 'b'));
+    QCOMPARE(QFileInfo(checkout.filePath("source-report.json")).size(), 0);
+
+    tabs->setCurrentIndex(0);
+    QVERIFY(put("fail-testing-discovery"));
+    discover->click();
+    QTRY_COMPARE(explorerState->property("statusState").toString(), "stale");
+    QVERIFY(!preview->isEnabled() && !run->isEnabled());
+    QVERIFY(QFile::remove(checkout.filePath("fail-testing-discovery")));
+    discover->click();
+    QTRY_VERIFY(preview->isEnabled());
+    testing->retranslate(true);
+    QCOMPARE(details->tabText(0), QString::fromUtf8("Tổng quan"));
+    QCOMPARE(tabs->tabText(1), QString::fromUtf8("Báo cáo kiểm thử"));
+    window.resize(940, 760);
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QVERIFY(split->widget(0)->geometry().bottom() < split->widget(1)->geometry().top());
+    QVERIFY(preview->geometry().right() < preview->parentWidget()->width());
+    QVERIFY(capture("05-testing-narrow-vi"));
+}
+
+void DashboardTest::nativeTestingListAndDetail()
+{
+    const auto repository = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
+    const auto compiler = qEnvironmentVariable("CIRNET_TESTING_DEMO_RUSTC");
+    const auto revision = qEnvironmentVariable("CIRNET_DASHBOARD_REVISION");
+    const auto shell = qEnvironmentVariable("CIRNET_DASHBOARD_SHELL");
+    const auto captures = qEnvironmentVariable("CIRNET_TESTING_LAYOUT_CAPTURES");
+    if (repository.isEmpty() || compiler.isEmpty() || revision.isEmpty() || shell.isEmpty() || captures.isEmpty())
+        QSKIP("Select the native checkout, revision, compiler, PowerShell and capture directory.");
+    const DashboardConnection native{repository, revision, qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), shell};
+    QSettings preferences(root_.filePath("native-testing-layout.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("appearance/mode", "dark");
+    preferences.setValue("appearance/accent", "#5dbbaa");
+    preferences.setValue("vietnamese", true);
+    preferences.setValue("verificationRustc", compiler);
+    Dashboard window(native, preferences);
+    window.resize(1450, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(6);
+    auto *page = static_cast<VerificationWorkspace *>(window.findChild<QWidget *>("testingWorkspace"));
+    QVERIFY(page);
+    auto *preview = page->findChild<QPushButton *>("verificationPreview");
+    auto *run = page->findChild<QPushButton *>("verificationRun");
+    auto *status = page->findChild<QLabel *>("verificationStatus");
+    auto *checks = page->findChild<QListWidget *>("testingCheckList");
+    page->findChild<QPushButton *>("verificationDiscover")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(checks->count() > 0, 45000);
+    QVERIFY(checks->palette().color(QPalette::Base).lightness() < 128);
+    const auto documentationCheck = [&] {
+        for (int row = 0; row < checks->count(); ++row)
+            if (checks->item(row)->data(Qt::UserRole) == "rust-test") return row;
+        return -1;
+    }();
+    QVERIFY(documentationCheck >= 0);
+    checks->setCurrentRow(documentationCheck);
+    QVERIFY2(preview->isEnabled(), qPrintable(page->findChild<QLabel *>("testingReason")->text()));
+    preview->click();
+    QTRY_VERIFY_WITH_TIMEOUT(run->isEnabled(), 60000);
+    QVERIFY(window.grab().save(QDir(captures).filePath("06-native-preview-vi-dark.png")));
+    QTimer::singleShot(0, &window, [] {
+        if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            prompt->button(QMessageBox::Yes)->click();
+    });
+    run->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!page->isRunning(), 180000);
+    QVERIFY2(status->text().startsWith("PASS"), qPrintable(status->text()));
+    QVERIFY(page->findChild<QLabel *>("verificationSummary")->isVisible());
+    const auto runOutput = page->findChild<QPlainTextEdit *>("verificationOutput")->toPlainText();
+    const auto evidence = QJsonDocument::fromJson(runOutput.toUtf8()).object();
+    const auto runId = evidence.value("runId").toString();
+    QVERIFY(!runId.isEmpty());
+    qInfo() << "Native verification" << runId << evidence.value("counts").toObject()
+            << "duration (ms)" << evidence.value("durationMs").toDouble();
+    QVERIFY(window.grab().save(QDir(captures).filePath("07-native-results-vi-dark.png")));
+    page->findChild<QPushButton *>("testingFindReport")->click();
+    auto *table = page->findChild<QTableWidget *>("testingReportsTable");
+    auto *inspect = page->findChild<QPushButton *>("verificationInspect");
+    QTRY_VERIFY_WITH_TIMEOUT(table->rowCount() > 0 && inspect->isEnabled(), 45000);
+    QVERIFY(table->palette().color(QPalette::AlternateBase).lightness() < 128);
+    inspect->click();
+    auto *report = page->findChild<QPlainTextEdit *>("verificationHistoryOutput");
+    QTRY_VERIFY_WITH_TIMEOUT(report->isVisible() && report->toPlainText().contains(runId), 45000);
+    auto *selected = table->currentItem();
+    QVERIFY(selected && selected->data(Qt::UserRole).toString() == runId);
+    QCOMPARE(table->item(selected->row(), 3)->data(Qt::DisplayRole).toDouble(), evidence.value("durationMs").toDouble());
+    QVERIFY(table->viewport()->height() >= table->rowHeight(0));
+    QVERIFY(window.grab().save(QDir(captures).filePath("08-native-reports-vi-dark.png")));
+}
+
 void DashboardTest::concurrentVerificationWorkspaces()
 {
     const QDir checkout(connection_.repository);
@@ -2684,7 +2925,7 @@ void DashboardTest::responsiveWhileBackendBusy()
     QVERIFY(warning && warning->isVisible());
     QCOMPARE(warning->property("severity").toString(), "warning");
     window.findChild<QPushButton *>("workspaceToastClose")->click();
-    testing->findChild<QTabWidget *>()->setCurrentIndex(1);
+    testing->findChild<QTabWidget *>("testingWorkspaceTabs")->setCurrentIndex(1);
     auto *history = testing->findChild<QLineEdit *>("verificationHistorySearch");
     QVERIFY(history->isEnabled());
     QTest::keyClicks(history, "recent");
@@ -2714,7 +2955,8 @@ void DashboardTest::responsiveWhileBackendBusy()
     QTRY_VERIFY_WITH_TIMEOUT(profile->isEnabled(), 6000);
     QTRY_VERIFY(indicator->isHidden());
     nav->setCurrentRow(6);
-    testing->findChild<QTabWidget *>()->setCurrentIndex(0);
+    testing->findChild<QTabWidget *>("testingWorkspaceTabs")->setCurrentIndex(0);
+    testing->findChild<QTabWidget *>("testingDetailTabs")->setCurrentIndex(2);
     auto *report = testing->findChild<QTreeWidget *>("verificationResultTree");
     QVERIFY(report && report->isVisible());
     QCOMPARE(report->topLevelItemCount(), 3);

@@ -142,12 +142,20 @@ validate its binding. Use **Tools & Environments** to locate tools and work
 with the product profile for that checkout. Detection and profile validation
 report prerequisites. Test results come from executing the reviewed workload.
 
-In **Testing** or **Benchmark**, select the worktree, exact commit and workload.
-Discover compatible operations, inspect the command preview, then authorize
-the run. The workspace retains its selection and run controls when you navigate
-to other pages. **History and reports** filters recent runs by workload,
-result, revision or run ID and keeps the selection on refresh. Benchmark
-reports show published samples or summary measurements with millisecond
+In **Testing**, check the repository, exact commit and Product profile in the
+context panel. Open **Configuration** to edit those inputs or choose a reviewed
+compiler. Use **Find checks** in **Test Explorer**, then search or filter by
+category and execution availability. Overview shows adapter requirements and
+blockers. Preview the command in Diagnostics, then authorize **Run approved
+command**. **Cancel run** becomes available when the engine observes an active
+run. Results shows the recorded outcome and any counts or timing supplied by
+the engine. Diagnostics shows the recorded failures, steps, and log excerpts.
+
+Use **Test reports** to search by check, commit or run ID, filter by result,
+and sort or resize table columns. Select a row to inspect its evidence or
+export its JSON report. Testing retains active runs when you navigate away.
+In **Benchmark**, choose a workload and preview it before authorizing the run.
+Benchmark history shows saved samples or summary measurements with millisecond
 tooltips. Open **Reports & Evidence** to filter and inspect stored results or compare
 compatible measurements. Select rows to export a summary as CSV, JSON,
 Excel-compatible XML, or PDF. A single completed run can also be exported

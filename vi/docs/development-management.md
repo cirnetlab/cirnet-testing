@@ -138,12 +138,21 @@ Dùng **Công cụ & Môi trường** để tìm công cụ và làm việc vớ
 checkout đó. Bước dò tìm và kiểm tra hồ sơ báo các điều kiện cần có. Kết quả
 kiểm thử đến từ việc chạy workload đã được xem trước.
 
-Trong **Kiểm thử** hoặc **Benchmark**, chọn worktree, commit chính xác và
-workload. Dò tìm thao tác tương thích, kiểm tra bản xem trước lệnh rồi cho phép
-chạy. Không gian làm việc giữ lựa chọn và nút điều khiển lượt chạy khi chuyển
-trang. **Lịch sử và báo cáo** lọc lượt gần đây theo workload, kết quả, revision
-hoặc ID lượt chạy và giữ lựa chọn khi làm mới. Báo cáo benchmark hiển thị các
-mẫu đã công bố hoặc số đo tổng hợp, với chú giải theo mili giây. Mở **Báo cáo &
+Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩm ở khung
+thông tin. Mở **Cấu hình** để sửa các đầu vào đó hoặc chọn trình biên dịch đã
+đối chiếu. Chọn **Tìm phép kiểm** trong **Danh sách phép kiểm**, sau đó tìm kiếm
+hoặc lọc theo loại và khả năng thực thi. **Tổng quan** hiển thị các điều kiện
+và lý do adapter bị chặn. Xem trước lệnh trong **Chẩn đoán**, rồi cấp quyền qua
+**Chạy lệnh đã duyệt**. Nút **Hủy lượt chạy** khả dụng khi engine ghi nhận lượt
+đang chạy. **Kết quả** hiển thị kết luận cùng số liệu và thời lượng do engine
+cung cấp. **Chẩn đoán** hiển thị lỗi, các bước và trích đoạn log đã ghi.
+
+Dùng **Báo cáo kiểm thử** để tìm phép kiểm, commit hoặc mã lượt chạy, lọc theo
+kết quả, sắp xếp và điều chỉnh độ rộng cột. Chọn một hàng để xem bằng chứng
+hoặc xuất báo cáo JSON. Lượt kiểm thử đang chạy vẫn tiếp tục khi chuyển
+trang. Trong **Benchmark**, chọn tác vụ đo và xem trước lệnh trước khi cấp
+quyền. Lịch sử benchmark hiển thị mẫu đã lưu hoặc số đo tổng hợp, với chú
+giải theo mili giây. Mở **Báo cáo &
 Bằng chứng** để lọc và xem kết quả đã lưu hoặc so sánh số đo tương thích. Chọn
 các hàng để xuất bản tóm tắt dưới dạng CSV, JSON, XML tương thích Excel hoặc
 PDF. Với một lượt đã hoàn tất, có thể xuất báo cáo JSON đầy đủ. Lựa chọn
@@ -589,4 +598,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 24aaa72964d9ab29f862c8b0fbe6be9d7511daa171af8c1023e6bafa5e95ef20 -->
+<!-- source-sha256: 5396876fef318a1762e792b1c94116fc4e2f07b2d891b6129173fe0ac5854bc6 -->

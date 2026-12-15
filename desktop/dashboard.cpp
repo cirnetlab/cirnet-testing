@@ -2594,6 +2594,13 @@ void Dashboard::applyAppearance()
             selection-background-color: @selection@; selection-color: @ink@;
         }
         QListWidget#documents { show-decoration-selected: 1; }
+        QListWidget#testingCheckList, QTableWidget#testingReportsTable, QTreeWidget#verificationResultTree {
+            background: @panel@; alternate-background-color: @soft@; color: @ink@;
+            border: 1px solid @line@; border-radius: 7px;
+            selection-background-color: @selection@; selection-color: @ink@;
+        }
+        QListWidget#testingCheckList::item:selected { background: @selection@; color: @ink@; }
+        QListWidget#testingCheckList::item:focus { border: 1px solid @focus@; }
         QListWidget#documents::item { min-height: 37px; padding: 2px 9px; }
         QListWidget#documents::item:focus, QListWidget#planningPendingRecords::item:focus {
             border: 1px solid @focus@;

@@ -52,6 +52,76 @@ int main(int argc, char **argv)
     }
     if (!action.isEmpty()) {
         const auto root = QDir(get("-Repository"));
+        if (QFileInfo::exists(root.filePath("testing-layout-fixture"))) {
+            QByteArray input;
+            char bytes[1024];
+            for (size_t read = 0; (read = std::fread(bytes, 1, sizeof(bytes), stdin)) > 0;)
+                input.append(bytes, read);
+            const auto request = QJsonDocument::fromJson(input).object();
+            const auto runId = request.value("runId").toString();
+            const auto fingerprint = QString(64, 'd');
+            const auto cancelFile = root.filePath("testing-cancel-" + runId);
+            const auto successful = QString(32, 'a');
+            const auto failed = QString(32, 'b');
+            QString status = "PASS";
+            QString reason;
+            QJsonObject result;
+            const auto report = [&](const QString &id) {
+                return QJsonObject{{"runId", id}, {"checkId", id == failed ? "other-check" : "cargo-test"},
+                    {"revision", get("-Revision")}, {"status", id == failed ? "FAIL" : "PASS"}, {"state", "Finished"},
+                    {"reportPath", root.filePath("source-report.json")}, {"completedAt", "2026-12-16T01:00:00Z"},
+                    {"durationMs", id == failed ? 2050 : 980}, {"counts", QJsonObject{{"total", 3}, {"passed", 3}, {"failed", 0}}},
+                    {"steps", QJsonArray{QJsonObject{{"id", "check"}, {"state", "Finished"},
+                        {"stdout", QJsonObject{{"path", "fixture/stdout.log"}, {"excerpt", "Fixture stdout"}}}}}}};
+            };
+            if (action == "Discover") {
+                QThread::msleep(220);
+                if (QFileInfo::exists(root.filePath("fail-testing-discovery"))) {
+                    status = "BLOCKED";
+                    reason = "Fixture discovery unavailable.";
+                } else {
+                    result = {{"capabilities", QJsonArray{
+                        QJsonObject{{"id", "rust-test"}, {"label", "Rust documentation checker"}, {"kind", "test"},
+                            {"availability", "BLOCKED"}, {"integration", "native"},
+                            {"reason", "Documentation sources missing."}, {"prerequisites", QJsonArray{"Pinned revision"}}},
+                        QJsonObject{{"id", "cargo-test"}, {"label", "Cargo tests"}, {"kind", "test"},
+                            {"availability", "AVAILABLE"}, {"integration", "native"}, {"prerequisites", QJsonArray{"Reviewed tool"}}},
+                        QJsonObject{{"id", "clippy"}, {"label", "Clippy"}, {"kind", "analysis"},
+                            {"availability", "NOT_RUN"}, {"integration", "separate"}},
+                        QJsonObject{{"id", "benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
+                }
+            } else if (action == "Preview") {
+                if (request.value("checkId") != "cargo-test") return 64;
+                result = {{"fingerprint", fingerprint}, {"commands", QJsonArray{"reviewed fixture command"}}};
+            } else if (action == "Run") {
+                if (request.value("checkId") != "cargo-test" || request.value("fingerprint") != fingerprint
+                    || request.value("authorized") != true || runId.isEmpty()) return 64;
+                for (int attempt = 0; attempt < 50 && !QFileInfo::exists(cancelFile); ++attempt)
+                    QThread::msleep(60);
+                if (QFile::remove(cancelFile)) {
+                    status = "CANCELLED";
+                    reason = "Fixture cancellation observed.";
+                } else {
+                    result = report(runId);
+                }
+            } else if (action == "Cancel") {
+                QFile file(cancelFile);
+                if (runId.isEmpty() || !file.open(QIODevice::WriteOnly)) return 64;
+                result = {{"state", "Cancelling"}};
+            } else if (action == "Status") {
+                result = runId == successful || runId == failed ? report(runId) : QJsonObject{{"state", "Running"}};
+            } else if (action == "History") {
+                QThread::msleep(220);
+                result = {{"runs", QJsonArray{report(successful), report(failed)}}};
+            } else if (action == "Export") {
+                if (runId != successful && runId != failed) return 64;
+                result = {{"report", report(runId)}};
+            }
+            const auto output = QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"status", status},
+                {"reason", reason}, {"result", result}}).toJson(QJsonDocument::Compact);
+            std::fwrite(output.constData(), 1, output.size(), stdout);
+            return 0;
+        }
         if ((action == "SyncStatus" || action == "Run") && QFileInfo::exists(root.filePath("slow-workflow")))
             QThread::msleep(2500);
         if (action == "List" && QFileInfo::exists(root.filePath("slow-planning-list")))
