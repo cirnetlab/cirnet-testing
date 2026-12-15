@@ -254,7 +254,8 @@ function Invoke-QualityFixtureCheck($Prepared, $Plan, [string]$EngineDigest) {
             [Environment]::SetEnvironmentVariable($name,$null)
         }
         [Environment]::SetEnvironmentVariable('CIRNET_QUALITY_BASIS',$receipt.basisSha256)
-        $null = & $continuity run @argsForContinuity -ConfirmScope -Kind test -Executable $Prepared.node `
+        # The repository, fixed check and owner receipt were validated above.
+        $null = & $continuity run @argsForContinuity -ConfirmScope -IsolatedFixture -Kind test -Executable $Prepared.node `
             -Arguments $Prepared.arguments -InputPath $Prepared.inputPaths -EnvironmentName CIRNET_QUALITY_BASIS `
             -EvidenceId $Prepared.basis.checkId -TimeoutSeconds 15
         $observed = Read-QualityFixtureCheckpoint $argsForContinuity

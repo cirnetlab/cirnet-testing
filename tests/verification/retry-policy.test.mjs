@@ -173,7 +173,8 @@ test('checkpoint-backed correction keeps a reviewed budget across interrupted ru
   mkdirSync(storage);
   const childEnv = { ...process.env, CIRNET_STORAGE: storage };
   for (const name of Object.keys(childEnv)) {
-    if (/^CIRNET_ARTIFACTS_/i.test(name) || (name !== 'CIRNET_STORAGE' && /^CIRNET_STORAGE$/i.test(name)))
+    if (/^(?:(?:CIRNET|NETCIRCUIT)_ARTIFACTS_|CIRNET_LOCAL_STORAGE_ROOT$)/i.test(name) ||
+        (name !== 'CIRNET_STORAGE' && /^CIRNET_STORAGE$/i.test(name)))
       delete childEnv[name];
   }
   const manager = fileURLToPath(new URL('../../scripts/task-continuity.ps1', import.meta.url));

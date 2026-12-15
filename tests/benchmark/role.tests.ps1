@@ -12,7 +12,8 @@ $checks = Join-Path $data 'checks.mjs'
 $tempRoot = [IO.Path]::GetTempPath()
 $output = Join-Path $tempRoot ('cirnet-harness-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $output) { throw 'Fixture session already exists.' }
-$previousStorage = $env:CIRNET_STORAGE
+. (Join-Path $PSScriptRoot '../fixtures/StorageEnvironment.ps1')
+$previousStorage = $null
 
 function Read-Evidence([string]$Session, [string]$Case, [string]$Root = $output) {
     Get-Content -LiteralPath (Join-Path $Root "$Session/$Case/run.json") -Raw | ConvertFrom-Json
@@ -65,7 +66,7 @@ if ($scenario -match '/denied/') {
     $sourceRevision = (& git --no-optional-locks -C $repo rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect toolkit revision.' }
     $common = @{ IsolatedFixture=$true; Cohort='Candidate'; RulesRoot=$repo; OutputRoot=$output; SourceRevision=$sourceRevision; CodexPath=$fake; CaseId='E01' }
-    $env:CIRNET_STORAGE = $output
+    $previousStorage = Enter-TestStorageEnvironment $output
     $allocation = & (Join-Path $repo 'scripts/continuity/storage.ps1') -Action AllocateArtifacts -Repository $repo -Purpose agent-benchmark |
         ConvertFrom-Json
     if ($allocation.status -cne 'PASS') { throw $allocation.reason }
@@ -202,7 +203,7 @@ if ($scenario -match '/denied/') {
 
     Write-Host 'PASS offline behavioral harness fixtures. Native Codex was not invoked.'
 } finally {
-    $env:CIRNET_STORAGE = $previousStorage
+    if ($null -ne $previousStorage) { Exit-TestStorageEnvironment $previousStorage }
     $item = Get-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
     if ($item) {
         $upper = Get-Item -LiteralPath $tempRoot -Force

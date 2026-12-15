@@ -11,7 +11,7 @@ if (![IO.File]::Exists($entry)) { throw 'Independent verification entrypoint is 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 $temp = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
 $testRoot = Join-Path $temp ('civ-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
-$previousStorage = $env:CIRNET_STORAGE
+. (Join-Path $PSScriptRoot '../fixtures/StorageEnvironment.ps1')
 $shell = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
 
 function Assert-Test([bool]$Condition, [string]$Message) {
@@ -86,8 +86,8 @@ fn intentional_owner_failure() { panic!("expected failing check"); }
 }
 
 [void][IO.Directory]::CreateDirectory($testRoot)
+$previousStorage = Enter-TestStorageEnvironment $testRoot
 try {
-    $env:CIRNET_STORAGE = $testRoot
     $discovery = Verification 'Discover' @{} ''
     Assert-Test ($discovery.status -eq 'PASS' -and
         ($discovery.result.capabilities | Where-Object id -eq 'rust-test').availability -eq 'BLOCKED' -and
@@ -211,7 +211,7 @@ try {
     'Independent verification contract tests passed.'
 }
 finally {
-    $env:CIRNET_STORAGE = $previousStorage
+    Exit-TestStorageEnvironment $previousStorage
     $resolved = Get-Item -LiteralPath $testRoot
     if ($resolved.Parent.FullName -ne $temp -or $resolved.Name -notmatch '^civ-[a-f0-9]{12}$' -or
         $resolved.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe isolated test cleanup path.' }

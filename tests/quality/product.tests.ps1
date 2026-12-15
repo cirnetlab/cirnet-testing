@@ -8,7 +8,7 @@ $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Ob
 $temp = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
 $root = Join-Path $temp ('cirnet-product-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 $repository = Join-Path $root 'repository'
-$previousStorage = $env:CIRNET_STORAGE
+. (Join-Path $PSScriptRoot '../fixtures/StorageEnvironment.ps1')
 $profile = Join-Path $root 'review.json'
 $requestPath = Join-Path $root 'request.json'
 $shell = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
@@ -37,8 +37,8 @@ function Invoke-TestGit([string[]]$Arguments) {
 }
 
 [void][IO.Directory]::CreateDirectory($repository)
+$previousStorage = Enter-TestStorageEnvironment $root
 try {
-    $env:CIRNET_STORAGE = $root
     Write-TestJson (Join-Path $repository 'package.json') @{ scripts = @{
         test = 'node --test passing.test.mjs'
         'test:fail' = 'node --test failing.test.mjs'
@@ -95,7 +95,7 @@ try {
     Assert-Test ((Invoke-Product 'Preview' @{ checkId = 'npm:test' }).status -ceq 'BLOCKED') 'Node could inherit unreviewed dependencies from an output ancestor.'
 }
 finally {
-    $env:CIRNET_STORAGE = $previousStorage
+    Exit-TestStorageEnvironment $previousStorage
     $target = [IO.Path]::GetFullPath($root)
     if ($target.StartsWith($temp + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $target -Recurse -Force

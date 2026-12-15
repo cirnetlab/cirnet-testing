@@ -75,9 +75,14 @@ jobs:
       - name: Allocate isolated CI build paths
         shell: pwsh
         run: |
-          $env:CIRNET_STORAGE = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'cirnet-storage')).FullName
+          $runnerTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fixtures = Join-Path $runnerTemp 'cirnet-fixtures'
+          $env:CIRNET_STORAGE = Join-Path $runnerTemp 'cirnet-storage'
+          $null = New-Item -ItemType Directory -Path $fixtures, $env:CIRNET_STORAGE
           $workspace = ./scripts/continuity/storage.ps1 -Action AllocateArtifacts -Purpose ci | ConvertFrom-Json
           if ($workspace.status -ne 'PASS') { throw $workspace.reason }
+          foreach ($name in @('TEMP','TMP','TMPDIR')) { "$name=$fixtures" >> $env:GITHUB_ENV }
           foreach ($entry in $workspace.result.environment.PSObject.Properties) {
             if ($entry.Name -in @('CARGO_TARGET_DIR','CARGO_BUILD_BUILD_DIR','XDG_CACHE_HOME','npm_config_cache')) {
               "$($entry.Name)=$($entry.Value)" >> $env:GITHUB_ENV
@@ -192,6 +197,7 @@ jobs:
         env:
           CIRNET_DASHBOARD_QT_ROOT: ${{ vars.CIRNET_DASHBOARD_QT_ROOT }}
         run: |
+          $fixtureTemp = [IO.Path]::GetTempPath()
           $env:TEMP = $env:TMP = $env:TMPDIR = $env:CIRNET_CI_SCRATCH
           $build = $env:CIRNET_CI_CMAKE_BUILD
           $qt = @()
@@ -206,6 +212,7 @@ jobs:
           cmake --build $build --config Release --parallel 2 2>&1 |
             Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log') -Append
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:TEMP = $env:TMP = $env:TMPDIR = $fixtureTemp
           ctest --test-dir $build -C Release --output-on-failure --no-tests=error 2>&1 |
             Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log') -Append
           exit $LASTEXITCODE
@@ -233,12 +240,13 @@ jobs:
         shell: pwsh
         run: |
           ./tests/benchmark/role.tests.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/benchmark/followup.tests.ps1
       - name: Test unified fixture checks on Ubuntu
         if: runner.os == 'Linux'
         shell: pwsh
         run: |
-          $env:CIRNET_TEST_OUTPUT = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'cirnet-fixture-tests')).FullName
+          $env:CIRNET_TEST_OUTPUT = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) 'cirnet-fixture-tests')).FullName
           node --test ./tests/benchmark/checks.test.mjs ./tests/benchmark/privacy.test.mjs
       - name: Test single Candidate session with a local shim
         shell: pwsh
