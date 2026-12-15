@@ -165,7 +165,12 @@ if ($data.PauseAfter -ge 0) {
 $arguments = $data.Arguments
 $scriptPath = $arguments.Script
 $arguments.Remove('Script')
-& $scriptPath @arguments
+try { & $scriptPath @arguments }
+catch {
+    # Assertions need the original message before the host wraps and colors it.
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
 '@
     }
     $start = [Diagnostics.ProcessStartInfo]::new()
