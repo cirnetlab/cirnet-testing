@@ -32,15 +32,27 @@ $appRoot = (Read-CirnetOperationalPackage -Source $PSScriptRoot -ManifestSha256 
 $dashboard = Resolve-CirnetPath -Root $appRoot -Relative 'bin/cirnet-dashboard.exe'
 $core = Resolve-CirnetPath -Root $appRoot -Relative 'bin/cirnet-task.exe'
 $repositoryRoot = Resolve-CirnetRoot -Path $Repository
-if (!$Settings) { $Settings = Join-Path (Split-Path -Parent $appRoot) 'data/dashboard.ini' }
-$settingsPath = Resolve-CirnetRoot -Path $Settings
-$relativeSettings = [IO.Path]::GetRelativePath($appRoot, $settingsPath).Replace('\', '/')
-if (![IO.Path]::IsPathRooted($relativeSettings) -and !$relativeSettings.StartsWith('../')) {
-    throw 'Dashboard settings must be outside the managed application directory.'
-}
 $shell = (Get-Process -Id $PID).Path
 $arguments = @('--repository', $repositoryRoot, '--revision', $Revision, '--engine', $core,
-    '--pwsh', $shell, '--settings', $settingsPath, '--installed')
+    '--pwsh', $shell, '--installed')
+$settingsPath = $null
+if ($Settings) {
+    $settingsPath = Resolve-CirnetRoot -Path $Settings
+    $relativeSettings = [IO.Path]::GetRelativePath($appRoot, $settingsPath).Replace('\', '/')
+    if (![IO.Path]::IsPathRooted($relativeSettings) -and !$relativeSettings.StartsWith('../')) {
+        throw 'Dashboard settings must be outside the managed application directory.'
+    }
+    $arguments += @('--settings', $settingsPath)
+} else {
+    Import-Module (Join-Path $appRoot 'scripts/continuity/Repository.psm1')
+    try {
+        $checkout = Get-ContinuityRepository $repositoryRoot
+        $settingsPath = (Get-CirnetDashboardPaths $checkout (Get-CirnetStorageConfiguration $checkout)).settings
+    } catch {
+        # The Dashboard reports resolution failures and offers a temporary session.
+        Write-Verbose $_.Exception.Message
+    }
+}
 if ($Profile) { $arguments += @('--profile', (Resolve-CirnetRoot -Path $Profile)) }
 if ($IsolatedAuthoring) { $arguments += '--isolated-authoring' }
 

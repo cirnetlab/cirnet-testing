@@ -53,6 +53,8 @@ public:
     void retryPendingConnection();
     void setTablePreferences(QSettings &preferences) { tablePreferences_ = &preferences; }
     std::function<bool()> connectionChangeAllowed;
+    std::function<bool(const QStringList &)> storageConfigurationHandler;
+    QString storageScript;
 
 signals:
     void appearanceApplied(const DashboardAppearance &appearance);

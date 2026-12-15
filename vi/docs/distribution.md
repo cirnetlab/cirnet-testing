@@ -75,7 +75,7 @@ Core và Dashboard hiện tại. Lưu danh sách thành phần và log build v�
 Dùng SHA-256 manifest từ kết quả tạo gói đã review. Khởi chạy bằng PowerShell
 7.2+ với checkout Git cục bộ được duyệt. Trình khởi chạy tìm Core và Qt theo
 đường dẫn tương đối trong ứng dụng đã cài. Máy phải có Git và các runtime
-Windows mà Core native cần. Tùy chọn giao diện mặc định lưu ở data/dashboard.ini.
+Windows mà Core native cần. Launcher dùng [cấu hình Dashboard chung](#cấu-hình-dashboard).
 Trình khởi chạy nhận hồ sơ bằng chứng cục bộ. Chỉ thêm `-IsolatedAuthoring`
 cho worktree diễn tập không có origin. Checkpoint và hồ sơ chuẩn giữ nơi
 lưu trữ và thẩm quyền hiện có. Workload benchmark và review claim đã ghim
@@ -134,7 +134,7 @@ khôi phục hoặc dọn dẹp và yêu cầu xem trước khi xác nhận.
 Mỗi tab hiển thị thao tác lưu trữ đang chờ. Danh sách và vùng xem trước
 hiện chỉ báo tải khi chưa có kết quả. Bạn có thể chuyển tab trong lúc xử
 lý. Nút Đóng hủy các lượt đọc và xem trước đang chạy. Sau khi xác nhận
-ghi dữ liệu, hộp thoại tiếp tục mở cho đến khi có kết quả hoặc hết thời
+ghi dữ liệu trong tab Vòng đời, hộp thoại tiếp tục mở cho đến khi có kết quả hoặc hết thời
 gian chờ. Hãy làm mới dữ liệu liên quan trước khi thử lại lượt ghi đã hết
 thời gian chờ.
 
@@ -163,6 +163,49 @@ vẫn có thể kiểm tra và sao chép có xác minh.
 Trong `<CheckpointRoot>/<task-id>/`, `current.json` xác định snapshot đã công bố.
 Thư mục `snapshots/<checkpoint-id>/` của snapshot đó chứa `task.md`,
 `progress.md`, `state.json` và manifest ghi checksum `manifest.json`.
+
+#### Cấu hình Dashboard
+
+Dashboard, hai launcher và CLI lưu trữ dùng chung đường dẫn
+`<root>/cirnet-testing-storage/dashboard/`. Qt lưu tùy chọn trong
+`dashboard.ini`. Giao diện và ngôn ngữ dùng chung. Bộ lọc, thông tin kết nối
+và đường dẫn công cụ cục bộ lưu theo worktree dùng để khởi chạy.
+`storage.json` tại mỗi root lưu tùy chọn dò tìm kho mã. Tệp
+`CIRNET/storage.json` trong dữ liệu ứng dụng cục bộ của người dùng chỉ lưu
+đường dẫn root đã chọn. Nếu chưa cấu hình, Dashboard khởi tạo thư mục
+`CIRNET_STORAGE` trong dữ liệu ứng dụng cục bộ ở lần mở đầu tiên. Bản build
+và checkpoint vẫn dùng mặc định hiện có cho đến khi chọn root chung.
+
+Ở lần đầu sử dụng, Dashboard tìm INI trong thư mục build cũ của worktree,
+`data/dashboard.ini` của bản cài đặt nếu có, và tùy chọn Qt native.
+Dashboard kiểm tra INI trước khi nhập, giữ các nguồn cũ và yêu cầu chọn
+nguồn ưu tiên nếu giá trị xung đột. `-Settings` của launcher bản cài đặt
+và `--settings` của tệp thực thi vẫn hỗ trợ INI riêng cho phiên cô lập.
+
+Khi đổi root đã lưu, bản xem trước bao gồm việc chuyển INI của Dashboard.
+Sau khi xác nhận, Dashboard ghi các tùy chọn, đóng phiên cấu hình và mở lại
+sau khi thao tác kết thúc. Thao tác kiểm tra SHA-256 trước khi ghi bản sao và
+giữ bản gốc ở root cũ. Nếu đích có cấu hình khác, chọn đích trống hoặc kiểm
+tra và xác nhận **Giữ cấu hình Dashboard tại đích**. Đóng các phiên Dashboard
+khác trước khi áp dụng thay đổi.
+
+Với root được chọn qua biến môi trường, dùng CLI lưu trữ để xem trước và
+xác nhận sao chép trước khi đổi biến môi trường.
+
+```powershell
+$storage = './scripts/continuity/storage.ps1'
+$transfer = @{ Action = 'TransferDashboard'; Repository = $checkout; Root = $current; TargetRoot = $next }
+$review = & $storage @transfer | ConvertFrom-Json
+$review.result.plan
+& $storage @transfer -ConfirmChange -ExpectedPreview $review.result.fingerprint
+```
+
+Dùng `-Action Dashboard` để xem các đường dẫn được phân giải mà không tạo
+tệp. Nếu Dashboard mở với tùy chọn tạm thời, hãy mở lại khi quyền truy cập
+đã được khôi phục. Khi INI bị hỏng, Dashboard có thể sao lưu bản gốc và
+khởi tạo lại tùy chọn sau khi xác nhận. Dùng quy trình lưu trong tab
+**Chung** hoặc xem trước rồi xác nhận bằng lệnh `Configure` để sửa JSON
+lưu trữ sai định dạng mà vẫn đọc được, đồng thời giữ bản sao lưu.
 
 ### Khởi tạo và ghi nhận công việc
 
@@ -782,4 +825,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 67a38995c82fd0e35df66d721d23426e2e290a0514794cd6c0ab49f3dde26861 -->
+<!-- source-sha256: 3bc9941e289964690b13906cac3d76ffff9fbdb1fd1324e9cbe8ad68617f1b41 -->

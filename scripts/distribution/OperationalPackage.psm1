@@ -133,6 +133,10 @@ function Get-CirnetOperationalBuildIdentity {
             'desktop/dashboard_settings.cpp', 'desktop/dashboard_settings.h',
             'desktop/dashboard_workflow.cpp', 'desktop/dashboard_workflow.h')
     }
+    # Older source revisions predate the preferences implementation.
+    if ([IO.File]::ReadAllText((Resolve-CirnetPath $root 'desktop/CMakeLists.txt')).Contains('dashboard_preferences.cpp')) {
+        $groups.dashboard += @('desktop/dashboard_preferences.cpp', 'desktop/dashboard_preferences.h')
+    }
     foreach ($name in @('core', 'dashboard')) {
         $paths = [string[]]$groups[$name]
         [Array]::Sort($paths, [StringComparer]::Ordinal)

@@ -1049,9 +1049,12 @@ public:
 class StorageDialog final : public QDialog {
 public:
     StorageDialog(DashboardConnection connection, bool vietnamese, std::function<bool()> canConfigure,
-                  std::function<void()> configurationChanged, QSettings *preferences, QWidget *parent)
+                  std::function<void()> configurationChanged,
+                  std::function<bool(const QStringList &)> applyConfiguration, QString storageScript,
+                  QSettings *preferences, QWidget *parent)
         : QDialog(parent), connection_(std::move(connection)), vietnamese_(vietnamese),
-          canConfigure_(std::move(canConfigure)), configurationChanged_(std::move(configurationChanged)), preferences_(preferences)
+          canConfigure_(std::move(canConfigure)), configurationChanged_(std::move(configurationChanged)),
+          applyConfiguration_(std::move(applyConfiguration)), storageScript_(std::move(storageScript)), preferences_(preferences)
     {
         setObjectName("storageManager");
         setWindowTitle(trText("Storage management", "Quản lý lưu trữ"));
@@ -1223,6 +1226,10 @@ private:
         auto *fields = form(configuration);
         root_ = folder(fields, trText("Shared storage root", "Thư mục lưu trữ chung"), "storageRoot");
         discovery_ = folder(fields, trText("Repository discovery root", "Thư mục dò tìm kho mã"), "storageDiscovery");
+        keepDashboard_ = new QCheckBox(trText("Keep Dashboard settings at the destination",
+                                              "Giữ cấu hình Dashboard tại đích"));
+        keepDashboard_->setObjectName("storageKeepDashboard");
+        fields->addRow(keepDashboard_);
         source_ = message("storageSource");
         source_->setMinimumHeight(source_->fontMetrics().lineSpacing());
         configuration->addWidget(source_);
@@ -1242,6 +1249,10 @@ private:
                     trText("Validate changes before saving.", "Xác thực thay đổi trước khi lưu."));
                 updateControls();
             });
+        connect(keepDashboard_, &QCheckBox::toggled, this, [this] {
+            configuration_ = {};
+            updateControls();
+        });
         connect(validate_, &QPushButton::clicked, this, &StorageDialog::validateConfiguration);
         connect(save_, &QPushButton::clicked, this, [this] { applyReview(configuration_, generalStatus_, true); });
     }
@@ -1440,6 +1451,8 @@ private:
                     ? trText("An environment override controls the root. The profile is read-only here.",
                              "Biến môi trường xác định thư mục hiệu lực. Hồ sơ tại đây chỉ đọc.")
                     : trText("Validate a shared root before saving.", "Xác thực thư mục chung trước khi lưu."));
+                const auto issue = result.value("dashboardIssue").toString();
+                if (!issue.isEmpty()) generalStatus_->setStatus(Status::Error, issue);
             }
             showStructure();
             checkedPath_.clear();
@@ -1473,6 +1486,7 @@ private:
                 {"checkpointsRoot", trText("Repository checkpoints", "Điểm lưu của kho mã")},
                 {"shared", trText("Shared checkpoints", "Điểm lưu dùng chung")},
                 {"artifactsRoot", trText("Build output and verification", "Bản dựng và kiểm chứng")},
+                {"dashboardSettings", trText("Dashboard settings", "Cấu hình Dashboard")},
                 {"archiveRoot", trText("Archives", "Bản lưu")},
                 {"stagingRoot", trText("Interrupted staging", "Bản sao tạm")}}) {
             const auto path = inventory_.value(key).toString();
@@ -1486,10 +1500,12 @@ private:
     void validateConfiguration()
     {
         if (pending(Work::Configuration) || mutating_ || (pending(Work::Inventory) && syncInspect_)) return;
+        if (preferences_) preferences_->sync();
         auto args = command("Configure");
         args << "-Root" << root_->text().trimmed();
         const auto discovery = discovery_->text().trimmed();
         args << "-DiscoveryRoot" << (discovery.isEmpty() ? QFileInfo(connection_.repository).absolutePath() : discovery);
+        if (keepDashboard_->isChecked()) args << "-KeepDashboardSettings";
         configuration_ = {};
         submit(Work::Configuration, args, generalStatus_,
                trText("Validating configuration…", "Đang xác thực cấu hình…"), structure_->document()->isEmpty(),
@@ -1502,8 +1518,23 @@ private:
             }
             QStringList paths;
             const auto plan = result.value("plan").toObject();
+            const auto transfer = plan.value("dashboard").toObject();
             for (const auto &path : plan.value("affected").toArray()) paths << QDir::toNativeSeparators(path.toString());
+            if (transfer.value("decision") == "copy") {
+                paths << trText("Copy Dashboard preferences from", "Sao chép tùy chọn Dashboard từ")
+                    + "\n" + QDir::toNativeSeparators(transfer.value("source").toString());
+            }
+            if (plan.value("repairProfile").toBool() || plan.value("repairStorage").toBool())
+                paths << trText("Repair damaged configuration and retain a backup.",
+                                "Sửa cấu hình bị hỏng và giữ lại bản sao lưu.");
             structure_->setPlainText(paths.join("\n\n"));
+            if (plan.value("integrity") == "CONFLICT") {
+                configuration_ = {};
+                generalStatus_->setStatus(Status::Error,
+                    trText("Dashboard settings differ. Choose an empty root or select Keep Dashboard settings at the destination, then validate again.",
+                           "Cấu hình Dashboard khác nhau. Chọn thư mục trống hoặc chọn Giữ cấu hình Dashboard tại đích, rồi xác thực lại."));
+                return;
+            }
             generalStatus_->setStatus(Status::Success, trText("Validated. Review the paths before saving.",
                                            "Đã xác thực. Kiểm tra các đường dẫn trước khi lưu."));
         });
@@ -1778,8 +1809,10 @@ private:
         }
         const auto approved = review;
         QMessageBox confirm(QMessageBox::Question, windowTitle(),
-            configuring ? trText("Save this validated configuration for all eligible repositories?",
-                                 "Lưu cấu hình đã xác thực cho tất cả kho mã hợp lệ?")
+            configuring ? (applyConfiguration_ ? trText("Save this validated configuration and reopen the Dashboard?",
+                                                         "Lưu cấu hình đã xác thực và mở lại Dashboard?")
+                : trText("Save this validated configuration for all eligible repositories?",
+                         "Lưu cấu hình đã xác thực cho tất cả kho mã hợp lệ?"))
                         : trText("Apply the operation to the paths in the reviewed preview?",
                                  "Áp dụng thao tác cho các đường dẫn trong bản xem trước?"),
             QMessageBox::Yes | QMessageBox::No, this);
@@ -1796,6 +1829,12 @@ private:
         }
         auto args = approved.arguments;
         args << "-ConfirmChange" << "-ExpectedPreview" << approved.fingerprint;
+        if (configuring && applyConfiguration_) {
+            if (!applyConfiguration_(args))
+                status->setStatus(Status::Error, trText("Dashboard settings could not be flushed.",
+                                                       "Không thể ghi cấu hình Dashboard."));
+            return;
+        }
         if (configuring) configuration_ = {};
         else transfer_ = {};
         submit(configuring ? Work::Configuration : Work::Transfer, args, status,
@@ -1825,6 +1864,7 @@ private:
         const bool lifecycleAction = lifecycleInputs && !scanning && hasInventory;
         root_->parentWidget()->setEnabled(editable);
         discovery_->parentWidget()->setEnabled(editable);
+        keepDashboard_->setEnabled(editable);
         validate_->setEnabled(editable && !mutating_ && !root_->text().trimmed().isEmpty());
         save_->setEnabled(editable && !anyWork() && !configuration_.fingerprint.isEmpty());
         refresh_->setEnabled(!scanning && !listing && !transferring && !mutating_);
@@ -1848,7 +1888,7 @@ private:
         if (closing_ || pending(work) || mutating_) return;
         const auto workspace = connection_.installed ? QDir::cleanPath(QCoreApplication::applicationDirPath() + "/..")
                                                       : connection_.repository;
-        const auto script = QDir(workspace).filePath("scripts/continuity/storage.ps1");
+        const auto script = storageScript_.isEmpty() ? QDir(workspace).filePath("scripts/continuity/storage.ps1") : storageScript_;
         DashboardCommand request;
         request.program = connection_.shell;
         request.directory = workspace;
@@ -1904,10 +1944,13 @@ private:
     bool vietnamese_;
     std::function<bool()> canConfigure_;
     std::function<void()> configurationChanged_;
+    std::function<bool(const QStringList &)> applyConfiguration_;
+    QString storageScript_;
     QSettings *preferences_;
     QTabWidget *tabs_ = nullptr;
     QLineEdit *root_ = nullptr, *discovery_ = nullptr, *search_ = nullptr, *repositoryPath_ = nullptr, *target_ = nullptr;
     QLabel *source_ = nullptr;
+    QCheckBox *keepDashboard_ = nullptr;
     DashboardStatus *generalStatus_ = nullptr, *repositoryStatus_ = nullptr, *repositoryHealth_ = nullptr;
     DashboardStatus *catalogStatus_ = nullptr, *lifecycleStatus_ = nullptr;
     QPlainTextEdit *structure_ = nullptr, *transferDetails_ = nullptr;
@@ -1934,7 +1977,7 @@ private:
 void DashboardSettings::openStorage()
 {
     auto *dialog = new StorageDialog(appliedConnection_, vietnamese_, connectionChangeAllowed,
-        [this] { emit connectionSaved(appliedConnection_); }, tablePreferences_, this);
+        [this] { emit connectionSaved(appliedConnection_); }, storageConfigurationHandler, storageScript, tablePreferences_, this);
     dialog->open();
 }
 

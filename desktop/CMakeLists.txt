@@ -19,7 +19,7 @@ set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies d
 
 add_library(cirnet_dashboard STATIC
     core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_registry.cpp
-    dashboard_settings.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
+    dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
     dashboard_cards.cpp dashboard_columns.cpp)
 target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
 qt_add_resources(cirnet_dashboard "dashboard_glyphs"
@@ -38,6 +38,7 @@ endif()
 
 add_executable(cirnet-dashboard WIN32 main.cpp)
 target_link_libraries(cirnet-dashboard PRIVATE cirnet_dashboard)
+target_compile_definitions(cirnet-dashboard PRIVATE CIRNET_DASHBOARD_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 include(CTest)
 if(BUILD_TESTING)
@@ -49,14 +50,19 @@ if(BUILD_TESTING)
     add_dependencies(dashboard_test dashboard_ipc_fixture)
     add_executable(dashboard_appearance_test tests/appearance_test.cpp)
     target_link_libraries(dashboard_appearance_test PRIVATE cirnet_dashboard Qt6::Test)
+    add_executable(dashboard_preferences_test tests/preferences_test.cpp)
+    target_link_libraries(dashboard_preferences_test PRIVATE cirnet_dashboard Qt6::Test)
+    target_compile_definitions(dashboard_preferences_test PRIVATE CIRNET_DASHBOARD_TEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(dashboard_support_test tests/dashboard_support_test.cpp)
     target_link_libraries(dashboard_support_test PRIVATE cirnet_dashboard Qt6::Test)
     add_test(NAME dashboard-appearance COMMAND dashboard_appearance_test)
+    add_test(NAME dashboard-preferences COMMAND dashboard_preferences_test)
+    set_tests_properties(dashboard-preferences PROPERTIES TIMEOUT 120)
     add_test(NAME dashboard-storage-loading COMMAND dashboard_test storageLoadingStates storagePreflightDeadline)
     add_test(NAME dashboard-table-ux COMMAND dashboard_test sharedColumnResizing styledColumnResizing incrementalTableRows)
     add_test(NAME dashboard-ui-ipc COMMAND dashboard_test backendFailures supersededRequest navigationAndFiltering failedSectionClearsCounts homeDoesNotReuseFailedEvidence workspaceSettingsAndResize backgroundPreloadAndRefresh operationalControls shellAndMonitoring loadingIndicatorTracksOperations responsiveWhileBackendBusy)
     set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     if(WIN32)
-        set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
 endif()

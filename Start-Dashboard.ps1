@@ -112,7 +112,7 @@ if (!$storage) {
     }
     $storage = Resolve-CirnetPath $default 'cirnet-testing'
 }
-$worktreeKey = (Get-CirnetPayloadHash ([Text.Encoding]::UTF8.GetBytes($repository.root.ToUpperInvariant()))).Substring(0, 16)
+$worktreeKey = (Get-CirnetDashboardWorktreeKey $repository).Substring(0, 16)
 $output = Resolve-CirnetPath $storage "dashboard/$worktreeKey"
 Assert-ContinuityDestination $repository $output -Directory
 for ($path = $output; $path; $path = Split-Path -Parent $path) {
@@ -154,7 +154,7 @@ if ($Build -or $Check) {
     return
 }
 
-$settings = Resolve-CirnetPath $output 'dashboard.ini'
+$legacySettings = Join-Path $output 'dashboard.ini'
 $existingVerification = Resolve-CirnetPath $output 'verification'
 # Retain existing evidence. Use a shorter root for new worktrees so vendored
 # Windows tool executables can start inside isolated dependency trees.
@@ -166,7 +166,7 @@ $start = [Diagnostics.ProcessStartInfo]::new($dashboard)
 $start.WorkingDirectory = $runtime
 $start.UseShellExecute = $false
 foreach ($argument in @('--repository', $repository.root, '--revision', $revision, '--engine', $core, '--pwsh', $shell,
-    '--settings', $settings, '--verification-storage', $verification)) {
+    '--legacy-settings', $legacySettings, '--verification-storage', $verification)) {
     $start.ArgumentList.Add($argument)
 }
 foreach ($name in @('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QT_QPA_PLATFORM')) {

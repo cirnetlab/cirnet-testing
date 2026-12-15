@@ -82,7 +82,7 @@ Use the manifest SHA-256 from the reviewed package result. Launch with
 PowerShell 7.2+ and an approved local Git checkout. The launcher resolves the
 packaged Core and Qt runtime relative to the installed application. The host
 must provide Git and the Windows runtime dependencies for the native Core.
-The launcher stores UI preferences under data/dashboard.ini by default and
+The launcher uses the [shared Dashboard settings](#dashboard-settings) and
 accepts a local evidence profile. Add `-IsolatedAuthoring` only for an
 originless demonstration worktree. Checkpoints and canonical records retain
 their existing storage and authority. Benchmark workloads and strict pinned
@@ -144,7 +144,7 @@ Cleanup and requires a reviewed preview before confirmation.
 Each tab reports the storage operation it is waiting for. The list and preview
 areas show a loading indicator when no results are available yet. You can
 switch tabs while storage runs. Close cancels outstanding reads and previews.
-Once you confirm a write, the dialog stays open until it reports the outcome
+Once you confirm a lifecycle write, the dialog stays open until it reports the outcome
 or times out. Refresh the affected data before retrying a timed-out write.
 
 The same preview is available through `scripts/continuity/storage.ps1`.
@@ -173,6 +173,50 @@ remain available for inspection and verified copying.
 Under `<CheckpointRoot>/<task-id>/`, `current.json` identifies the published
 snapshot. Its `snapshots/<checkpoint-id>/` directory contains `task.md`,
 `progress.md`, `state.json` and the checksum manifest `manifest.json`.
+
+#### Dashboard settings
+
+The Dashboard, both launchers and the Storage CLI resolve the same directory,
+`<root>/cirnet-testing-storage/dashboard/`. Qt saves preferences in
+`dashboard.ini`. Appearance and language are shared, and filters, connection
+details and local tool bindings are scoped to the launch worktree. The
+root-local `storage.json` holds the repository discovery preference.
+The per-user `CIRNET/storage.json` in local application data only locates the
+selected root. An unconfigured Dashboard uses `CIRNET_STORAGE` under local
+application data and initializes it on first launch. Builds and checkpoints
+continue using their existing defaults until a shared root is selected.
+
+On first use, Dashboard looks for the previous worktree build INI, the
+installed `data/dashboard.ini` where applicable, and native Qt preferences.
+It verifies an INI before import, retains the sources, and asks which source
+to use if legacy values conflict. The installed launcher's explicit
+`-Settings` and the executable's `--settings` still support an isolated INI.
+
+When a saved root changes, the configuration preview includes the Dashboard
+INI transfer. After confirmation, the Dashboard flushes preferences, closes
+its settings session, and reopens after the operation. The transfer verifies
+SHA-256 before publishing a copy, and the original remains at the old root.
+If the destination already has different settings, choose an empty
+destination or review and confirm **Keep Dashboard settings at the
+destination**. Close other Dashboard sessions before applying the change.
+
+For roots selected through environment overrides, use the Storage CLI to
+preview and confirm the copy before changing the environment variable.
+
+```powershell
+$storage = './scripts/continuity/storage.ps1'
+$transfer = @{ Action = 'TransferDashboard'; Repository = $checkout; Root = $current; TargetRoot = $next }
+$review = & $storage @transfer | ConvertFrom-Json
+$review.result.plan
+& $storage @transfer -ConfirmChange -ExpectedPreview $review.result.fingerprint
+```
+
+Use `-Action Dashboard` to inspect the resolved paths without creating files.
+Reopen the Dashboard after access is restored if it starts with temporary
+preferences. For a damaged INI, the Dashboard can back up the original and
+initialize settings again after confirmation. Use a reviewed **General**
+configuration save or the CLI's `Configure` preview and confirmation to
+repair readable, malformed Storage JSON while keeping a backup.
 
 ### Initialize and record work
 

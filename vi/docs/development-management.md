@@ -423,6 +423,8 @@ Nếu chưa cấu hình, launcher chọn
 `Branch/.cirnet-build-output` trong thư mục cùng cấp làm phương án dự phòng
 nếu đã tồn tại. Mỗi checkout có bản build riêng. Build một lần rồi chạy lại
 launcher để mở ứng dụng.
+Dashboard lưu [tùy chọn trong vùng lưu trữ chung](distribution.md#cấu-hình-dashboard)
+để có thể thay thế hoặc dọn thư mục build độc lập.
 
 ### Build và khởi chạy thủ công
 
@@ -575,4 +577,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: b1d1c407173da3062fc05c7e58ea1f52420c8d7ed39f23688f5a7ea283ee9a82 -->
+<!-- source-sha256: 0f34988d0d70f8abc45be390a1d3db0dc850c4b64aa5ff7a2978a7da54ed7ba1 -->

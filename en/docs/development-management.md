@@ -428,6 +428,8 @@ configured. Otherwise the launcher
 selects `.cirnet-build-output/cirnet-testing` beside the checkout, with the
 existing sibling `Branch/.cirnet-build-output` as a fallback. It keeps each
 checkout's build separate. Build once and run the launcher again to open the app.
+The Dashboard saves [preferences in shared Storage](distribution.md#dashboard-settings)
+so the build directory can be replaced or cleaned independently.
 
 ### Manual build and launch
 

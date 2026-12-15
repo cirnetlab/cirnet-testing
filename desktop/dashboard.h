@@ -37,7 +37,10 @@ class Dashboard final : public QMainWindow {
     Q_OBJECT
 
 public:
-    Dashboard(DashboardConnection connection, QSettings &preferences, QWidget *parent = nullptr);
+    Dashboard(DashboardConnection connection, QSettings &preferences, QWidget *parent = nullptr,
+              QSettings *workspacePreferences = nullptr);
+    void setStorageConfigurationHandler(const QString &script, std::function<bool(const QStringList &)> handler);
+    void showSettingsWarning(const QString &message);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -111,6 +114,7 @@ private:
 
     DashboardConnection connection_;
     QSettings &preferences_;
+    QSettings &workspacePreferences_;
     CoreClient client_;
     CoreClient detailClient_;
     QTimer refreshTimer_;

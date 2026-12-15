@@ -150,6 +150,26 @@ function Get-CirnetStorageDiscoveryPath([string]$Root) {
     Resolve-CirnetPath $profileDirectory "storage-discovery/$identity.json"
 }
 
+function Get-CirnetDashboardPaths($Repository, $Configuration) {
+    $root = if ($Configuration) { $Configuration.root } else {
+        $profileHome = Split-Path -Parent (Split-Path -Parent (Get-CirnetStorageConfigPath))
+        Resolve-CirnetPath $profileHome 'CIRNET_STORAGE'
+    }
+    $directory = Resolve-CirnetPath $root 'cirnet-testing-storage/dashboard'
+    Assert-CirnetStoragePath $Repository $directory
+    @{
+        root = $root
+        directory = $directory
+        storage = Resolve-CirnetPath $directory 'storage.json'
+        settings = Resolve-CirnetPath $directory 'dashboard.ini'
+    }
+}
+
+function Get-CirnetDashboardWorktreeKey($Repository) {
+    $path = if ($IsWindows) { $Repository.root.ToUpperInvariant() } else { $Repository.root }
+    Get-ContinuityTextHash $path
+}
+
 function Resolve-CirnetStorageBase($Repository, [string]$Path) {
     if (!$Path -or ($IsWindows -and $Path -match '^[\\/]{2}')) {
         throw 'CIRNET storage requires an existing absolute local directory.'
@@ -166,16 +186,25 @@ function Get-CirnetStorageSelection {
         if ($null -ne $value) { return @{ root = $value; source = $name } }
     }
     $path = Get-CirnetStorageConfigPath
-    if (![IO.File]::Exists($path)) {
-        if ([IO.Directory]::Exists($path)) { throw 'The CIRNET storage profile is not a regular file.' }
-        return
-    }
+    $attributes = Get-ContinuityAttributes $path
+    if ($null -eq $attributes) { return }
+    if ($attributes -band [IO.FileAttributes]::Directory) { throw 'The CIRNET storage profile is not a regular file.' }
     if ([IO.FileInfo]::new($path).Length -gt 16384) { throw 'The CIRNET storage profile exceeds its size limit.' }
-    $config = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, $utf8)) -AsHashtable
-    if ($config -isnot [Collections.IDictionary] -or $config.Count -ne 2 -or $config.schemaVersion -ne 1 -or $config.root -isnot [string]) {
-        throw 'Invalid CIRNET storage profile.'
+    $config = $null
+    try {
+        $config = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($path, $utf8))
+        $object = $config.RootElement
+        if (@($object.EnumerateObject()).Count -ne 2 -or $object.GetProperty('schemaVersion').GetInt32() -ne 1) {
+            throw 'Invalid CIRNET storage profile.'
+        }
+        $root = $object.GetProperty('root').GetString()
+        if (!$root -or ![IO.Path]::IsPathFullyQualified($root) -or ($IsWindows -and $root -match '^[\\/]{2}')) {
+            throw 'Invalid CIRNET storage profile.'
+        }
+        @{ root = $root; source = 'profile' }
     }
-    @{ root = $config.root; source = 'profile' }
+    catch { throw 'Invalid CIRNET storage profile.' }
+    finally { if ($config) { $config.Dispose() } }
 }
 
 function Get-CirnetStorageConfiguration($Repository) {
@@ -462,6 +491,7 @@ function Compare-ContinuityGit($Saved, $Current) {
 
 Export-ModuleMember -Function Get-ContinuityRepository, Get-ContinuityHead, Get-ContinuityLocalOrigin, Get-ContinuityLocalStorage,
     Get-CirnetRepositoryId, Get-CirnetStorageConfigPath, Get-CirnetStorageDiscoveryPath, Resolve-CirnetStorageBase, Get-CirnetStorageSelection, Get-CirnetStorageConfiguration,
+    Get-CirnetDashboardPaths, Get-CirnetDashboardWorktreeKey,
     Get-CirnetStorageNamespace, Assert-CirnetStoragePath, Get-ContinuityValueHash, Test-ContinuityWorktree,
     Test-ContinuityReferenceConflict, Get-ContinuityIndexEntries, Get-ContinuityTextHash,
     Assert-ContinuityDestination, Test-ContinuityInside, Resolve-ContinuityFile, Get-ContinuityFileDigest,

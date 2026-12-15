@@ -530,8 +530,9 @@ void setDashboardDisclosureIcon(QAbstractButton *button, bool expanded)
     button->setIcon(QIcon(new NavigationIconEngine(expanded ? 17 : 16, {}, button)));
 }
 
-Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWidget *parent)
-    : QMainWindow(parent), connection_(std::move(connection)), preferences_(preferences), client_(this), detailClient_(this)
+Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWidget *parent, QSettings *workspacePreferences)
+    : QMainWindow(parent), connection_(std::move(connection)), preferences_(preferences),
+      workspacePreferences_(workspacePreferences ? *workspacePreferences : preferences), client_(this), detailClient_(this)
 {
     static const bool glyphsRegistered = [] {
         Q_INIT_RESOURCE(dashboard_glyphs);
@@ -539,6 +540,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     }();
     Q_UNUSED(glyphsRegistered);
     vietnamese_ = preferences_.value("vietnamese", false).toBool();
+    if (&workspacePreferences_ != &preferences_) workspacePreferences_.setValue("vietnamese", vietnamese_);
     appearance_ = DashboardAppearance::load(preferences_);
     light_ = appearance_.isLight();
     compact_ = preferences_.value("compact", false).toBool();
@@ -906,8 +908,8 @@ void Dashboard::showPage(int index)
         pageStates_[previousPage_] = stateFilter_->currentData().toString();
         if (previousPage_ == "Tasks" || previousPage_ == "Rules" || previousPage_ == "Archive") {
             const auto prefix = "workspace/recordFilters/" + previousPage_;
-            preferences_.setValue(prefix + "/text", pageFilters_.value(previousPage_));
-            preferences_.setValue(prefix + "/state", pageStates_.value(previousPage_));
+            workspacePreferences_.setValue(prefix + "/text", pageFilters_.value(previousPage_));
+            workspacePreferences_.setValue(prefix + "/state", pageStates_.value(previousPage_));
         }
     }
     previousPage_ = pageKey();
@@ -922,9 +924,9 @@ void Dashboard::showPage(int index)
         const QSignalBlocker filterSignals(filter_);
         const QSignalBlocker stateSignals(stateFilter_);
         const auto prefix = "workspace/recordFilters/" + previousPage_;
-        filter_->setText(pageFilters_.value(previousPage_, preferences_.value(prefix + "/text").toString()));
+        filter_->setText(pageFilters_.value(previousPage_, workspacePreferences_.value(prefix + "/text").toString()));
         stateFilter_->clear();
-        stateFilter_->addItem({}, pageStates_.value(previousPage_, preferences_.value(prefix + "/state").toString()));
+        stateFilter_->addItem({}, pageStates_.value(previousPage_, workspacePreferences_.value(prefix + "/state").toString()));
     }
     renderPage();
     refresh(false);
@@ -1087,6 +1089,17 @@ bool Dashboard::hasActiveVerification() const
     return false;
 }
 
+void Dashboard::setStorageConfigurationHandler(const QString &script, std::function<bool(const QStringList &)> handler)
+{
+    settings_->storageScript = script;
+    settings_->storageConfigurationHandler = std::move(handler);
+}
+
+void Dashboard::showSettingsWarning(const QString &message)
+{
+    if (!message.isEmpty()) showNotice(message, NoticeKind::Warning);
+}
+
 void Dashboard::applyConnection(const DashboardConnection &connection)
 {
     client_.cancel();
@@ -1125,12 +1138,12 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     target_ = {connection.repository, connection.revision, {}};
     updateSearchContext();
     if (!connection_.fixture) {
-        preferences_.setValue("repository", connection_.repository);
-        preferences_.setValue("revision", connection_.revision);
-        preferences_.setValue("engine", connection_.engine);
-        preferences_.setValue("pwsh", connection_.shell);
-        preferences_.setValue("profile", connection_.profile);
-        preferences_.sync();
+        workspacePreferences_.setValue("repository", connection_.repository);
+        workspacePreferences_.setValue("revision", connection_.revision);
+        workspacePreferences_.setValue("engine", connection_.engine);
+        workspacePreferences_.setValue("pwsh", connection_.shell);
+        workspacePreferences_.setValue("profile", connection_.profile);
+        workspacePreferences_.sync();
         workspaceFor("Repositories");
     }
     renderPage();
@@ -1143,6 +1156,7 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     const bool languageChanged = vietnamese_ != vietnamese;
     vietnamese_ = vietnamese;
     preferences_.setValue("vietnamese", vietnamese_);
+    if (&workspacePreferences_ != &preferences_) workspacePreferences_.setValue("vietnamese", vietnamese_);
     preferences_.setValue("autoRefresh", automatic);
     preferences_.sync();
     if (automatic && !refreshTimer_.isActive()) {
@@ -1437,11 +1451,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
     if (workspaces_.contains(key)) return workspaces_.value(key);
     QWidget *page = nullptr;
     if (key == "Repositories") {
-        repositories_ = new RepositoryWorkspace(connection_, preferences_, vietnamese_, surface_);
+        repositories_ = new RepositoryWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         connect(repositories_, &RepositoryWorkspace::selectionChanged, this, &Dashboard::selectRepository);
         page = repositories_;
     } else if (key == "Tools") {
-        tools_ = new ToolsWorkspace(connection_, preferences_, vietnamese_, surface_);
+        tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
             if (repositories_) repositories_->setProfile(repository, profile);
@@ -1452,7 +1466,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         if (key == "Overview") {
             auto *tabs = new QTabWidget(surface_);
             tabs->setObjectName("dashboardTabs");
-            activity_ = new DashboardActivity(connection_, preferences_, vietnamese_, true, tabs);
+            activity_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, true, tabs);
             cards_ = new DashboardCards(activity_, preferences_);
             cards_->retranslate(vietnamese_);
             cards_->drilledDown = [this](const QString &id) {
@@ -1494,7 +1508,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             layout->addWidget(planning, 1);
             page = container;
         } else if (key == "Quality" || key == "Benchmark") {
-            auto *verification = makeVerificationWorkspace(connection_, vietnamese_, key == "Benchmark", preferences_, surface_);
+            auto *verification = makeVerificationWorkspace(connection_, vietnamese_, key == "Benchmark", workspacePreferences_, surface_);
             verification->recoveryRequested = [this](const QString &route) {
                 navigate(route == "Repositories" ? "Repositories" : "Tools");
                 if (route == "Profile" && tools_) tools_->showProfiles();
@@ -1513,7 +1527,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         } else if (key == "Evidence") {
             auto *tabs = new QTabWidget(surface_);
             tabs->setObjectName("reportTabs");
-            reports_ = new DashboardActivity(connection_, preferences_, vietnamese_, false, tabs);
+            reports_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, false, tabs);
             reports_->returnToDashboard = [this] { navigate("Overview"); };
             reports_->setRepository(target_.path, target_.revision);
             reports_->setRepositoryChoices(repositories_ ? repositories_->registeredPaths() : QStringList{target_.path});
@@ -1583,8 +1597,8 @@ void Dashboard::closeEvent(QCloseEvent *event)
     }
     if (usesRecords()) {
         const auto prefix = "workspace/recordFilters/" + pageKey();
-        preferences_.setValue(prefix + "/text", filter_->text());
-        preferences_.setValue(prefix + "/state", stateFilter_->currentData());
+        workspacePreferences_.setValue(prefix + "/text", filter_->text());
+        workspacePreferences_.setValue(prefix + "/state", stateFilter_->currentData());
     }
     preferences_.sync();
     QMainWindow::closeEvent(event);

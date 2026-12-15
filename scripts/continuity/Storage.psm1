@@ -59,14 +59,10 @@ function Get-StorageTreeSeal($Tree) {
 }
 
 function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
-    if (!$DiscoveryRoot -and $Config -and $Config.source -ceq 'profile') {
-        $preferencePath = Get-CirnetStorageDiscoveryPath $Config.root
-        if ([IO.File]::Exists($preferencePath)) {
-            $preference = ConvertFrom-ContinuityJson (Read-ContinuityBytes $preferencePath 16384) -UniqueProperties
-            if ($preference.schemaVersion -ne 1 -or $preference.directory -isnot [string] -or
-                ![IO.Path]::IsPathFullyQualified($preference.directory)) { throw 'Invalid CIRNET discovery preference.' }
-            $DiscoveryRoot = $preference.directory
-        }
+    $dashboardIssue = ''
+    if (!$DiscoveryRoot -and $Config) {
+        try { $DiscoveryRoot = (Get-DashboardStorageDocument (Get-CirnetDashboardPaths $Repository $Config))['directory'] }
+        catch { $dashboardIssue = $_.Exception.Message }
     }
     if (!$DiscoveryRoot) { $DiscoveryRoot = Split-Path -Parent $Repository.root }
     $discovery = Resolve-CirnetRoot $DiscoveryRoot
@@ -121,6 +117,8 @@ function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
         }
     )
     $shared = if ($Config) { Get-CirnetStorageNamespace $Repository $Config shared }
+    $dashboardSettings = try { (Get-CirnetDashboardPaths $Repository $Config).directory }
+        catch { $dashboardIssue = $_.Exception.Message }
     $stages = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/storage-staging' }
     $interrupted = @(
         if ($stages -and [IO.Directory]::Exists($stages)) {
@@ -140,7 +138,7 @@ function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
         archiveRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/storage-archives' }
         stagingRoot = $stages
         shared = $shared; sharedBytes = if ($shared) { (Get-StorageTree $shared -Inventory).bytes }
-        interrupted = $interrupted
+        interrupted = $interrupted; dashboardIssue = $dashboardIssue; dashboardSettings = $dashboardSettings
     }
 }
 
@@ -151,37 +149,178 @@ function Enter-StorageLease([string]$Root) {
     catch [IO.IOException] { throw 'Another storage operation holds this root.' }
 }
 
-function New-StorageConfigurationPlan($Repository, [string]$Root, [string]$DiscoveryRoot) {
-    $selection = Get-CirnetStorageSelection
+function Get-StorageFile([string]$Path, [int]$Limit) {
+    try { $bytes = Read-ContinuityBytes $Path $Limit }
+    catch {
+        if ($_.Exception.GetBaseException() -is [IO.FileNotFoundException] -or
+            $_.Exception.GetBaseException() -is [IO.DirectoryNotFoundException]) { return }
+        throw
+    }
+    @{ bytes = $bytes; hash = Get-CirnetPayloadHash $bytes }
+}
+
+function ConvertFrom-DashboardStorageDocument([byte[]]$Bytes) {
+    $document = ConvertFrom-ContinuityJson $Bytes -UniqueProperties
+    if ($document -isnot [Collections.IDictionary] -or $document.schemaVersion -isnot [long] -or
+        $document.schemaVersion -ne 1 -or @($document.Keys | Where-Object { $_ -cnotin @('schemaVersion','directory') }).Count -or
+        ($document.Contains('directory') -and ($document.directory -isnot [string] -or
+            ![IO.Path]::IsPathFullyQualified($document.directory)))) {
+        throw 'Invalid Dashboard storage.json.'
+    }
+    $document
+}
+
+function Get-DashboardStorageDocument($Paths) {
+    $file = Get-StorageFile $Paths.storage 16384
+    if ($file) { return ConvertFrom-DashboardStorageDocument $file.bytes }
+    $legacy = Get-StorageFile (Get-CirnetStorageDiscoveryPath $Paths.root) 16384
+    if ($legacy) { return ConvertFrom-DashboardStorageDocument $legacy.bytes }
+    @{ schemaVersion = 1 }
+}
+
+function Get-DashboardLaunchPaths($Repository, $Paths, [string]$LegacySettings) {
+    $key = Get-CirnetDashboardWorktreeKey $Repository
+    $buildKey = $key.Substring(0,16)
+    $parent = Split-Path -Parent $Repository.root
+    $legacy = @(
+        if ($LegacySettings) { $LegacySettings }
+        foreach ($base in @($Paths.root, $parent, (Join-Path $parent 'Branch')) | Select-Object -Unique) {
+            foreach ($name in @('cirnet-testing','cirnet-rules')) {
+                Join-Path $base ".cirnet-build-output/$name/dashboard/$buildKey/dashboard.ini"
+            }
+        }
+    )
+    $Paths.worktreeKey = $key
+    # An unavailable optional source must not mask a working canonical destination.
+    $Paths.legacy = @(foreach ($path in ($legacy | Select-Object -Unique)) {
+        try {
+            $localFile = Resolve-CirnetRoot $path
+            $file = Get-StorageFile $localFile 4MB
+            if ($file) { @{ path = $localFile; sha256 = $file.hash } }
+        }
+        catch { @{ path = $path; error = 'The legacy INI could not be read.' } }
+    })
+    $Paths
+}
+
+function Enter-DashboardSettingsLease($Paths) {
+    $lock = Resolve-CirnetPath $Paths.directory 'dashboard.session'
+    [void][IO.Directory]::CreateDirectory($Paths.directory)
+    try { [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch [IO.IOException] { throw 'Close the Dashboard using these settings, then retry.' }
+}
+
+function Invoke-DashboardSettingsSession($Repository, [string]$LegacySettings) {
+    if (![Console]::IsInputRedirected) { throw 'The Dashboard settings session requires a client pipe.' }
+    $paths = Get-CirnetDashboardPaths $Repository (Get-CirnetStorageConfiguration $Repository)
+    $lease = Enter-DashboardSettingsLease $paths
+    try {
+        $current = Get-CirnetDashboardPaths $Repository (Get-CirnetStorageConfiguration $Repository)
+        if ($current.directory -cne $paths.directory) { throw 'The Storage root changed during Dashboard startup. Retry.' }
+        # INI access can continue while a damaged storage.json is repaired through Configure.
+        try {
+            $document = Get-DashboardStorageDocument $paths
+            if (!(Get-StorageFile $paths.storage 16384)) {
+                Write-StorageFile $paths.storage (ConvertTo-ContinuityBytes $document)
+            }
+        }
+        catch { $paths.warning = $_.Exception.Message }
+        $result = Get-DashboardLaunchPaths $Repository $paths $LegacySettings
+        [Console]::WriteLine((ConvertTo-Json @{ status = 'PASS'; result = $result } -Depth 7 -Compress))
+        [Console]::Out.Flush()
+        $null = [Console]::Read()
+    }
+    finally { $lease.Dispose() }
+}
+
+function Get-DashboardTransfer($Source, $Destination, [switch]$KeepDashboardSettings) {
+    if ($Source -and $Source.settings -ceq $Destination.settings) { return }
+    $to = Get-StorageFile $Destination.settings 4MB
+    $from = if (!$KeepDashboardSettings) { Get-StorageFile $Source.settings 4MB }
+    $conflict = $from -and $to -and $from.hash -cne $to.hash
+    @{
+        source = if ($Source) { $Source.settings }; destination = $Destination.settings
+        sourceSha256 = if ($from) { $from.hash }; destinationSha256 = if ($to) { $to.hash }
+        bytes = if ($from) { $from.bytes.Length } else { 0 }
+        decision = if ($KeepDashboardSettings) { 'keep-destination' } elseif ($conflict) { 'conflict' }
+            elseif ($from -and !$to) { 'copy' } else { 'unchanged' }
+    }
+}
+
+function Copy-DashboardSettings($Transfer) {
+    if (!$Transfer) { return }
+    if ($Transfer.decision -ceq 'conflict') {
+        throw 'Dashboard preferences differ at the destination. Preserve them with -KeepDashboardSettings or choose an empty destination.'
+    }
+    if ($Transfer.decision -cne 'copy') { return }
+    $source = Get-StorageFile $Transfer.source 4MB
+    if (!$source -or $source.hash -cne $Transfer.sourceSha256) { throw 'The source Dashboard INI changed. Preview again.' }
+    Write-StorageFile $Transfer.destination $source.bytes -ExpectedSha256 $source.hash
+}
+
+function New-StorageConfigurationPlan($Repository, [string]$Root, [string]$DiscoveryRoot, [switch]$KeepDashboardSettings) {
+    $rootPath = Resolve-CirnetStorageBase $Repository $Root
+    $file = Get-CirnetStorageConfigPath
+    $profile = Get-StorageFile $file 16384
+    $repairProfile = $false
+    try { $selection = Get-CirnetStorageSelection }
+    catch {
+        if (!$profile) { throw }
+        $selection = $null
+        $repairProfile = $true
+    }
     if ($selection -and $selection.source -cne 'profile') {
         throw "The $($selection.source) environment override controls this process. Update it before saving a root here."
     }
-    $rootPath = Resolve-CirnetStorageBase $Repository $Root
+    $sourcePaths = if (!$KeepDashboardSettings) { Get-CirnetDashboardPaths $Repository $selection }
+    $targetPaths = Get-CirnetDashboardPaths $Repository @{ root = $rootPath }
     $config = @{ root = $rootPath; source = 'profile' }
     $namespaces = @(foreach ($area in @('checkpoints','artifacts','shared')) { Get-CirnetStorageNamespace $Repository $config $area })
-    $file = Get-CirnetStorageConfigPath
-    $basis = if ([IO.File]::Exists($file)) { Get-CirnetHash $file } else { '' }
-    $plan = [ordered]@{ action = 'Configure'; source = $file; destination = $rootPath; basis = $basis
-        affected = $namespaces; bytes = 0; integrity = 'PASS' }
+    $current = Get-StorageFile $targetPaths.storage 16384
+    $repairStorage = $false
+    try { $document = Get-DashboardStorageDocument $targetPaths }
+    catch { $document = @{ schemaVersion = 1 }; $repairStorage = $true }
     if ($DiscoveryRoot) {
         if ($IsWindows -and $DiscoveryRoot -match '^[\\/]{2}') { throw 'Discovery requires a local directory.' }
         $discovery = Resolve-CirnetRoot $DiscoveryRoot
         if (![IO.Directory]::Exists($discovery)) { throw 'The selected discovery directory is unavailable.' }
-        $preference = Get-CirnetStorageDiscoveryPath $rootPath
-        $plan.discoveryRoot = $discovery
-        $plan.discoveryBasis = if ([IO.File]::Exists($preference)) { Get-CirnetHash $preference } else { '' }
+        $document.directory = $discovery
     }
-    $plan
+    $transfer = Get-DashboardTransfer $sourcePaths $targetPaths -KeepDashboardSettings:$KeepDashboardSettings
+    [ordered]@{
+        action = 'Configure'; source = $file; destination = $rootPath
+        basis = if ($profile) { $profile.hash } else { '' }; repairProfile = $repairProfile
+        affected = $namespaces + @($targetPaths.storage, $targetPaths.settings)
+        bytes = if ($transfer) { $transfer.bytes } else { 0 }
+        integrity = if ($transfer -and $transfer.decision -ceq 'conflict') { 'CONFLICT' } else { 'PASS' }
+        dashboard = $transfer; dashboardSource = if ($sourcePaths) { $sourcePaths.directory }
+        dashboardStorage = $targetPaths.storage; storageBasis = if ($current) { $current.hash }
+        storageDocument = $document; repairStorage = $repairStorage
+        discoveryRoot = $document['directory']; discoveryBasis = if ($current) { $current.hash } else { '' }
+    }
 }
 
-function Write-StorageProfile([string]$Path, $Value) {
+function Write-StorageFile([string]$Path, [byte[]]$Bytes, [string]$ExpectedSha256, [switch]$Replace) {
     $pending = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
     try {
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
-        Write-ContinuityNewFile $pending (ConvertTo-ContinuityBytes $Value)
-        [IO.File]::Move($pending, $Path, $true)
+        Write-ContinuityNewFile $pending $Bytes
+        if ($ExpectedSha256 -and (Get-CirnetHash $pending) -cne $ExpectedSha256) {
+            throw 'Dashboard settings transfer failed its SHA-256 check.'
+        }
+        [IO.File]::Move($pending, $Path, $Replace.IsPresent)
     }
     finally { [IO.File]::Delete($pending) }
+}
+
+function Backup-StorageFile([string]$Path, [string]$Sha256) {
+    if (!$Sha256) { return }
+    $original = Get-StorageFile $Path 16384
+    if (!$original -or $original.hash -cne $Sha256) { throw 'Storage configuration changed. Preview again.' }
+    $backup = Resolve-CirnetPath (Split-Path -Parent $Path) "$(Split-Path -Leaf $Path).$Sha256.backup"
+    $existing = Get-StorageFile $backup 16384
+    if (!$existing) { Write-StorageFile $backup $original.bytes -ExpectedSha256 $Sha256 }
+    elseif ($existing.hash -cne $Sha256) { throw 'A Storage backup failed its SHA-256 check.' }
 }
 
 function Get-StorageTransfer($Repository, $Config, [string]$Action, [string]$Area, [string]$Item, [string]$TargetRoot) {
@@ -392,35 +531,78 @@ function Complete-StorageTransfer($Paths, $Transfer, [string]$Action, [string]$A
 function Invoke-CirnetStorageOperation {
     param($Repository, [string]$Action, [string]$Root, [string]$DiscoveryRoot, [string]$Area,
         [string]$Item, [string]$TargetRoot, [string]$ExpectedPreview, [switch]$ConfirmChange,
-        [string]$Operation, [int]$Offset)
-    if ($Action -cin @('Inspect','List') -and ($ConfirmChange -or $ExpectedPreview)) {
+        [string]$Operation, [int]$Offset, [string]$LegacySettings, [switch]$KeepDashboardSettings)
+    if ($Action -cin @('Inspect','List','Dashboard') -and ($ConfirmChange -or $ExpectedPreview)) {
         throw 'Storage inspection is read-only.'
     }
     if ($ConfirmChange -ne [bool]$ExpectedPreview -or ($ExpectedPreview -and $ExpectedPreview -cnotmatch '^[a-f0-9]{64}$')) {
         throw 'Apply requires explicit confirmation and the exact reviewed preview fingerprint.'
     }
-    if ($Action -ceq 'Configure') {
-        if ($ConfirmChange) {
-            $profile = Get-CirnetStorageConfigPath
-            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $profile))
-            $profileLock = Resolve-CirnetPath (Split-Path -Parent $profile) 'storage.lock'
-            $lease = [IO.File]::Open($profileLock, 'OpenOrCreate', 'ReadWrite', 'None')
-        }
+    if ($Action -ceq 'Dashboard') {
+        $paths = Get-CirnetDashboardPaths $Repository (Get-CirnetStorageConfiguration $Repository)
+        return Get-DashboardLaunchPaths $Repository $paths $LegacySettings
+    }
+    if ($KeepDashboardSettings -and $Action -cnotin @('Configure','TransferDashboard')) {
+        throw 'Use -KeepDashboardSettings with Configure or TransferDashboard.'
+    }
+    if ($Action -ceq 'TransferDashboard') {
+        $from = Get-CirnetDashboardPaths $Repository @{ root = Resolve-CirnetStorageBase $Repository $Root }
+        $to = Get-CirnetDashboardPaths $Repository @{ root = Resolve-CirnetStorageBase $Repository $TargetRoot }
+        if ($from.directory -ceq $to.directory) { throw 'Select distinct Dashboard Storage roots.' }
+        $leases = [Collections.Generic.List[IDisposable]]::new()
         try {
-            $plan = New-StorageConfigurationPlan $Repository $Root $DiscoveryRoot
+            if ($ConfirmChange) {
+                foreach ($paths in (@($from, $to) | Sort-Object { $_.directory })) {
+                    $leases.Add((Enter-DashboardSettingsLease $paths))
+                }
+            }
+            $plan = Get-DashboardTransfer $from $to -KeepDashboardSettings:$KeepDashboardSettings
             $fingerprint = Get-ContinuityValueHash $plan
             if ($ConfirmChange) {
-                if ($ExpectedPreview -cne $fingerprint) { throw 'The storage configuration preview changed.' }
-                if ($plan.Contains('discoveryRoot')) {
-                    # Publish the preference before selecting its root. Old readers still consume the unchanged root profile.
-                    $preference = Get-CirnetStorageDiscoveryPath $plan.destination
-                    Write-StorageProfile $preference ([ordered]@{ schemaVersion=1; directory=$plan.discoveryRoot })
-                }
-                Write-StorageProfile $profile ([ordered]@{ schemaVersion=1; root=$plan.destination })
+                if ($ExpectedPreview -cne $fingerprint) { throw 'The Dashboard transfer preview changed.' }
+                Copy-DashboardSettings $plan
             }
             return @{ plan = $plan; fingerprint = $fingerprint; applied = $ConfirmChange.IsPresent }
         }
-        finally { if ($ConfirmChange) { $lease.Dispose() } }
+        finally { foreach ($lease in $leases) { $lease.Dispose() } }
+    }
+    if ($Action -ceq 'Configure') {
+        $leases = [Collections.Generic.List[IDisposable]]::new()
+        try {
+            if ($ConfirmChange) {
+                $profile = Get-CirnetStorageConfigPath
+                [void][IO.Directory]::CreateDirectory((Split-Path -Parent $profile))
+                $profileLock = Resolve-CirnetPath (Split-Path -Parent $profile) 'storage.lock'
+                $leases.Add([IO.File]::Open($profileLock, 'OpenOrCreate', 'ReadWrite', 'None'))
+            }
+            $plan = New-StorageConfigurationPlan $Repository $Root $DiscoveryRoot -KeepDashboardSettings:$KeepDashboardSettings
+            if ($ConfirmChange) {
+                $directories = @((Split-Path -Parent $plan.dashboardStorage)
+                    if (!$KeepDashboardSettings) { $plan.dashboardSource })
+                foreach ($directory in ($directories | Sort-Object -Unique)) {
+                    $leases.Add((Enter-DashboardSettingsLease @{ directory = $directory }))
+                }
+                $plan = New-StorageConfigurationPlan $Repository $Root $DiscoveryRoot -KeepDashboardSettings:$KeepDashboardSettings
+            }
+            $fingerprint = Get-ContinuityValueHash $plan
+            if ($ConfirmChange) {
+                if ($ExpectedPreview -cne $fingerprint) { throw 'The storage configuration preview changed.' }
+                Copy-DashboardSettings $plan.dashboard
+                $document = ConvertTo-ContinuityBytes $plan.storageDocument
+                if ((Get-CirnetPayloadHash $document) -cne $plan.storageBasis) {
+                    Backup-StorageFile $plan.dashboardStorage $plan.storageBasis
+                    Write-StorageFile $plan.dashboardStorage $document -Replace:([bool]$plan.storageBasis)
+                }
+                # Publish the locator last so an interrupted transfer leaves the old root selected.
+                $locator = ConvertTo-ContinuityBytes ([ordered]@{ schemaVersion=1; root=$plan.destination })
+                if ((Get-CirnetPayloadHash $locator) -cne $plan.basis) {
+                    Backup-StorageFile $profile $plan.basis
+                    Write-StorageFile $profile $locator -Replace:([bool]$plan.basis)
+                }
+            }
+            return @{ plan = $plan; fingerprint = $fingerprint; applied = $ConfirmChange.IsPresent }
+        }
+        finally { foreach ($lease in $leases) { $lease.Dispose() } }
     }
 
     $config = if ($Root) { @{ root = Resolve-CirnetStorageBase $Repository $Root; source = 'explicit' } }
@@ -460,4 +642,4 @@ function Invoke-CirnetStorageOperation {
     }
 }
 
-Export-ModuleMember -Function Invoke-CirnetStorageOperation
+Export-ModuleMember -Function Invoke-CirnetStorageOperation, Invoke-DashboardSettingsSession
