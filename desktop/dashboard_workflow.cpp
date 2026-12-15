@@ -3044,14 +3044,18 @@ public:
         text.setHeight(metrics.lineSpacing());
         painter->setFont(option.font);
         painter->setPen(muted);
+        const QFontMetricsF captionMetrics(option.font, painter->device());
+        const auto time = index.data(timelineTime).toString();
         const auto status = index.data(timelineStatus).toString();
-        const int statusWidth = qMin(text.width() / 2, metrics.horizontalAdvance(status));
+        const int captionGap = 8;
+        const int statusLimit = qMax(text.width() / 2, text.width() - dashboardTextWidth(captionMetrics, time) - captionGap);
+        const int statusWidth = qMin(dashboardTextWidth(captionMetrics, status), statusLimit);
         auto timeRect = text;
-        timeRect.setWidth(qMax(0, text.width() - statusWidth - 8));
+        timeRect.setWidth(qMax(0, text.width() - statusWidth - captionGap));
         painter->drawText(timeRect, Qt::AlignLeft | Qt::AlignVCenter,
-                          metrics.elidedText(index.data(timelineTime).toString(), Qt::ElideRight, timeRect.width()));
+                          dashboardElidedText(captionMetrics, time, timeRect.width()));
         painter->setPen(statusColor);
-        painter->drawText(text, Qt::AlignRight | Qt::AlignVCenter, metrics.elidedText(status, Qt::ElideRight, statusWidth));
+        painter->drawText(text, Qt::AlignRight | Qt::AlignVCenter, dashboardElidedText(captionMetrics, status, statusWidth));
 
         auto title = option.font;
         title.setWeight(QFont::DemiBold);

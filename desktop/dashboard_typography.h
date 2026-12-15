@@ -2,6 +2,7 @@
 
 #include <QComboBox>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextDocument>
@@ -10,6 +11,9 @@ inline bool dashboardFontEvent(QEvent::Type type)
 {
     return type == QEvent::Polish || type == QEvent::FontChange || type == QEvent::StyleChange;
 }
+
+int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text);
+QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, int width);
 
 class DashboardComboBox final : public QComboBox {
 public:
@@ -24,7 +28,8 @@ protected:
 
 private:
     QString caption() const;
-    int textWidth(const QStyleOptionComboBox &option) const;
+    QRect captionRect(const QStyleOptionComboBox &option) const;
+    QRect textRect(const QStyleOptionComboBox &option, QRect field) const;
 };
 
 class DashboardControlRow final : public QLayout {

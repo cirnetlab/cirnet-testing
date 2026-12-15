@@ -4,6 +4,7 @@
 #include "dashboard_columns.h"
 #include "dashboard_process.h"
 #include "dashboard_table_rows.h"
+#include "dashboard_typography.h"
 
 #include <QAction>
 #include <QApplication>
@@ -2127,6 +2128,20 @@ void DashboardTest::localizedTextLayout()
 {
     QFETCH(bool, vietnamese);
     QFETCH(int, fontSize);
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    const auto planningScript = checkout.filePath("scripts/development-plan.ps1");
+    const bool hadScript = QFile::exists(planningScript);
+    const auto progressMarker = checkout.filePath("localized-progress");
+    const auto cleanup = qScopeGuard([&] {
+        if (!hadScript) QFile::remove(planningScript);
+        QFile::remove(progressMarker);
+    });
+    for (const auto &path : {hadScript ? QString{} : planningScript, progressMarker}) {
+        if (path.isEmpty()) continue;
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
     QSettings preferences(root_.filePath(QStringLiteral("text-layout-%1.ini").arg(QTest::currentDataTag())),
                           QSettings::IniFormat);
     preferences.setValue("vietnamese", vietnamese);
@@ -2188,6 +2203,23 @@ void DashboardTest::localizedTextLayout()
         QVERIFY(window.rect().contains(QRect(search->mapTo(&window, QPoint{}), search->size())));
     }
     auto *reports = window.findChild<QWidget *>("reportLibrary");
+    navigation->setCurrentRow(4);
+    window.resize(1920, 840);
+    auto *updates = window.findChild<QListWidget *>("progressUpdates");
+    QVERIFY(updates);
+    QTRY_COMPARE(updates->count(), 2);
+    const auto verified = vietnamese ? QStringLiteral("Đã kiểm chứng") : QStringLiteral("Verified");
+    QVERIFY(updates->item(1)->toolTip().contains(verified));
+    const QFontMetricsF metrics(updates->font(), updates);
+    const int statusWidth = dashboardTextWidth(metrics, verified);
+    QCOMPARE(dashboardElidedText(metrics, verified, statusWidth), verified);
+    QVERIFY(dashboardElidedText(metrics, verified, statusWidth / 2).endsWith(QChar(0x2026)));
+    const auto *progressRepository = window.findChild<QComboBox *>("progressRepository");
+    QVERIFY(progressRepository && fits(progressRepository));
+    if (!evidence.isEmpty())
+        QVERIFY(window.grab().save(QDir(evidence).filePath(QStringLiteral("progress-full-captions-%1.png")
+                                                          .arg(QTest::currentDataTag()))));
+
     navigation->setCurrentRow(8);
     QTRY_VERIFY(reports && reports->isVisible());
     const auto *reportKind = reports->findChild<QComboBox *>("activityKind");
@@ -2197,6 +2229,42 @@ void DashboardTest::localizedTextLayout()
     QVERIFY(reportExport && reportScroll);
     QVERIFY(reportScroll->widget()->rect().contains(QRect(reportExport->mapTo(reportScroll->widget(), QPoint{}),
                                                          reportExport->size())));
+
+    auto *reportRepository = reports->findChild<QComboBox *>("activityRepositoryFilter");
+    QVERIFY(reportRepository);
+    const auto name = vietnamese
+        ? QStringLiteral("Kho mã của nhóm Kiểm chứng · Tích hợp, đo kiểm và phát hành")
+        : QStringLiteral("Engineering workspace · Integrated verification, measurement and releases");
+    auto longName = name;
+    while (reportRepository->fontMetrics().horizontalAdvance(longName) < 660)
+        longName += QStringLiteral(" · ") + name;
+    reportRepository->addItem(longName, "long-repository-fixture");
+    reportRepository->setCurrentIndex(reportRepository->count() - 1);
+    const auto showsFullTooltip = [reportRepository, &longName] {
+        QToolTip::hideText();
+        const auto center = reportRepository->rect().center();
+        QHelpEvent hover(QEvent::ToolTip, center, reportRepository->mapToGlobal(center));
+        QApplication::sendEvent(reportRepository, &hover);
+        const bool shown = QToolTip::isVisible() && QToolTip::text().contains(longName.toHtmlEscaped());
+        QToolTip::hideText();
+        return shown;
+    };
+    const auto originalFont = reportRepository->font();
+    for (const int width : {1920, 780, 1920}) {
+        window.resize(width, 840);
+        QCoreApplication::processEvents();
+        QCOMPARE(reportRepository->font(), originalFont);
+        QCOMPARE(reportRepository->currentText(), longName);
+        if (width == 1920) {
+            QVERIFY2(fits(reportRepository), "The repository name was shortened despite spare window width.");
+        } else {
+            QVERIFY(!fits(reportRepository));
+            QVERIFY(showsFullTooltip());
+        }
+        if (!evidence.isEmpty())
+            QVERIFY(window.grab().save(QDir(evidence).filePath(QStringLiteral("reports-full-captions-%1-%2.png")
+                                                              .arg(QTest::currentDataTag()).arg(width))));
+    }
 }
 
 void DashboardTest::loadingIndicatorTracksOperations()

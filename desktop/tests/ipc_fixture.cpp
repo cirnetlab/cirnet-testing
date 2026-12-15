@@ -59,6 +59,11 @@ int main(int argc, char **argv)
         QJsonObject result;
         if (action == "List")
             result = {{"basis", QString(64, 'a')}, {"records", QJsonArray{}}};
+        if (action == "List" && QFileInfo::exists(root.filePath("localized-progress"))) {
+            const QJsonObject entry{{"status", "verified"}, {"summary", "Verified the translated filter captions."}};
+            result.insert("progress", QJsonArray{QJsonObject{{"planId", "localized-text"},
+                {"repository", "cirnet-testing"}, {"recordedAt", "2026-12-16T01:00:00.0000000Z"}, {"entry", entry}}});
+        }
         if (action == "SyncStatus")
             result = {{"state", "modified"}, {"canCommit", true}, {"canPush", false},
                       {"pendingRecordIds", QJsonArray{"plan-01"}}};

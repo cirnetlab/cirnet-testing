@@ -5,6 +5,19 @@
 #include <QScreen>
 #include <QStylePainter>
 #include <QToolTip>
+#include <QtMath>
+
+int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text)
+{
+    const auto bounds = metrics.boundingRect(text);
+    return qCeil(qMax(metrics.horizontalAdvance(text), bounds.right()) - qMin(0.0, bounds.left()));
+}
+
+QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, int width)
+{
+    // Keep a fitting caption intact even when Qt rounds fractional advances differently while eliding.
+    return dashboardTextWidth(metrics, text) <= width ? text : metrics.elidedText(text, Qt::ElideRight, width);
+}
 
 DashboardComboBox::DashboardComboBox(QWidget *parent) : QComboBox(parent)
 {
@@ -22,22 +35,34 @@ QString DashboardComboBox::caption() const
     return currentIndex() >= 0 || isEditable() ? currentText() : placeholderText();
 }
 
-int DashboardComboBox::textWidth(const QStyleOptionComboBox &option) const
+QRect DashboardComboBox::captionRect(const QStyleOptionComboBox &option) const
 {
-    const auto field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
-    const int iconWidth = option.currentIcon.isNull() ? 0 : option.iconSize.width() + 4;
-    return qMax(0, field.width() - iconWidth - 4);
+    auto field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
+    const auto arrow = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, this);
+    if (field.intersects(arrow)) {
+        if (option.direction == Qt::RightToLeft) field.setLeft(arrow.right() + 1);
+        else field.setRight(arrow.left() - 1);
+    }
+    return field.adjusted(2, 0, -2, 0);
+}
+
+QRect DashboardComboBox::textRect(const QStyleOptionComboBox &option, QRect field) const
+{
+    const int leading = option.currentIcon.isNull() ? 0 : option.iconSize.width() + 4;
+    return option.direction == Qt::RightToLeft ? field.adjusted(0, 0, -leading, 0)
+                                               : field.adjusted(leading, 0, 0, 0);
 }
 
 QSize DashboardComboBox::sizeHint() const
 {
+    ensurePolished();
     auto size = QComboBox::sizeHint();
     QStyleOptionComboBox option;
     initStyleOption(&option);
     option.rect = QRect(QPoint{}, size.expandedTo(QSize(320, 1)));
-    const auto metrics = fontMetrics();
-    const int preferredText = qMin(metrics.horizontalAdvance(caption()), 42 * metrics.averageCharWidth());
-    size.setWidth(qMax(size.width(), preferredText + option.rect.width() - textWidth(option)));
+    const int chrome = option.rect.width() - textRect(option, captionRect(option)).width();
+    const int preferredText = dashboardTextWidth(QFontMetricsF(font(), this), caption());
+    size.setWidth(qMax(size.width(), preferredText + chrome));
     return size;
 }
 
@@ -49,12 +74,23 @@ void DashboardComboBox::paintEvent(QPaintEvent *event)
     }
     QStyleOptionComboBox option;
     initStyleOption(&option);
-    if (currentIndex() < 0)
-        option.palette.setBrush(QPalette::ButtonText, option.palette.placeholderText());
     QStylePainter painter(this);
+    painter.setFont(font());
     painter.drawComplexControl(QStyle::CC_ComboBox, option);
-    option.currentText = fontMetrics().elidedText(caption(), Qt::ElideRight, textWidth(option));
-    painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+    const auto field = captionRect(option);
+    painter.setClipRect(field);
+    if (!option.currentIcon.isNull()) {
+        const auto icon = QStyle::alignedRect(option.direction, Qt::AlignLeading | Qt::AlignVCenter,
+                                              option.iconSize, field);
+        option.currentIcon.paint(&painter, icon, Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+    }
+    const auto area = textRect(option, field);
+    if (area.isEmpty()) return;
+    const auto visible = dashboardElidedText(QFontMetricsF(painter.font(), this), caption(), area.width());
+    const int alignment = int(QStyle::visualAlignment(option.direction, Qt::AlignLeading | Qt::AlignVCenter))
+        | Qt::TextSingleLine;
+    style()->drawItemText(&painter, area, alignment, option.palette, isEnabled(), visible,
+                          currentIndex() < 0 ? QPalette::PlaceholderText : QPalette::ButtonText);
 }
 
 void DashboardComboBox::showPopup()
@@ -69,17 +105,19 @@ void DashboardComboBox::showPopup()
 
 bool DashboardComboBox::event(QEvent *event)
 {
-    if (event->type() == QEvent::ToolTip && !isEditable() && toolTip().isEmpty()) {
+    if (event->type() == QEvent::ToolTip && !isEditable()) {
         QStyleOptionComboBox option;
         initStyleOption(&option);
         const auto text = caption();
-        if (fontMetrics().horizontalAdvance(text) > textWidth(option)) {
+        if (dashboardTextWidth(QFontMetricsF(font(), this), text) > textRect(option, captionRect(option)).width()) {
             const auto *help = static_cast<QHelpEvent *>(event);
             QToolTip::showText(help->globalPos(), QStringLiteral("<qt>%1</qt>").arg(text.toHtmlEscaped()), this, rect());
             return true;
         }
     }
-    return QComboBox::event(event);
+    const bool handled = QComboBox::event(event);
+    if (dashboardFontEvent(event->type())) updateGeometry();
+    return handled;
 }
 
 DashboardControlRow::DashboardControlRow(QWidget *parent) : QLayout(parent)
