@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as retryPolicy from '../../scripts/verification/retry-policy.mjs';
@@ -125,11 +125,48 @@ test('check identity and an actual failing exit must match the latest observatio
   ]) assert.equal(assess(attempts).reason, 'invalid-evidence');
 });
 
+function createCorrectionFixture(t, temporaryDirectory = tmpdir()) {
+  // Windows can export the temp directory with DOS aliases that Storage rejects.
+  const fixture = mkdtempSync(join(realpathSync.native(temporaryDirectory), 'cirnet-correction-'));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  return fixture;
+}
+
+test('canonicalizes the Windows 8.3 alias before creating the correction fixture', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const parent = createCorrectionFixture(t);
+  const result = spawnSync('cmd.exe', ['/d', '/v:off', '/c', 'for %I in (.) do @echo %~fsI'], {
+    cwd: parent, encoding: 'utf8', timeout: 5000, windowsHide: true,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr);
+  const alias = result.stdout.trim();
+  const canonicalParent = realpathSync.native(parent);
+  assert.equal(realpathSync.native(alias), canonicalParent);
+  if (alias.toLowerCase() === canonicalParent.toLowerCase()) {
+    t.skip('This temporary volume provides no short path for the fixture parent.');
+    return;
+  }
+  const fixture = createCorrectionFixture(t, alias);
+  assert.equal(dirname(fixture), canonicalParent);
+  assert.equal(fixture, realpathSync.native(fixture));
+
+  const bundle = fileURLToPath(new URL('../../scripts/shared/Bundle.psm1', import.meta.url));
+  const rejected = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+    'Import-Module $env:CIRNET_FIXTURE_BUNDLE; Resolve-CirnetRoot $env:CIRNET_FIXTURE_ALIAS'], {
+    cwd: fixture, env: { ...process.env, CIRNET_FIXTURE_BUNDLE: bundle, CIRNET_FIXTURE_ALIAS: alias },
+    encoding: 'utf8', timeout: 10_000, windowsHide: true,
+  });
+  assert.equal(rejected.error, undefined);
+  assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
+  assert.match(rejected.stderr, /Unrecognized filesystem path alias|Path case collision/);
+});
+
 test('checkpoint-backed correction keeps a reviewed budget across interrupted runs and refuses disputed history', async t => {
   const { assessCheckpointCorrection, correctionHypothesisDigest, readCorrectionHistory } = retryPolicy;
   assert.equal(typeof assessCheckpointCorrection, 'function');
-  const fixture = mkdtempSync(join(tmpdir(), 'cirnet-correction-'));
-  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const fixture = createCorrectionFixture(t);
   const repository = join(fixture, 'primary');
   mkdirSync(repository);
   const storage = join(fixture, 'storage');
