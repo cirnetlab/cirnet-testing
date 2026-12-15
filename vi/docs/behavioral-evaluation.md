@@ -21,10 +21,14 @@ Chạy từ checkout rules với PowerShell 7.2+, Git và Node 22.18+. Native d�
 Codex CLI đã được phép và hỗ trợ JSONL không tương tác. Mặc định E01,E06
 cho phép tối đa hai lượt gọi. Truyền các giá trị `-CaseId` phân cách bằng
 dấu phẩy để chọn phạm vi khác. `-MaxNativeCalls` phải bằng số ca đã
-chọn. Dùng tên session mới và thư mục đầu ra hiện có dưới OS temp, ngoài checkout.
+chọn. Dùng tên session mới và [cấp phát phiên Storage](distribution.md#dùng-lại-phiên-artifact-của-task)
+với mục đích `agent-benchmark`. Nếu truyền `-OutputRoot`, chọn thư mục đã
+tồn tại trong phiên đó.
 
 ```powershell
-$root = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "cirnet-native-$([guid]::NewGuid())")).FullName
+$reply = ./scripts/continuity/storage.ps1 -Action AllocateArtifacts -Purpose agent-benchmark | ConvertFrom-Json
+if ($reply.status -ne 'PASS') { throw $reply.reason }
+$root = (New-Item -ItemType Directory -Path (Join-Path $reply.result.directory "native-$([guid]::NewGuid().ToString('N'))")).FullName
 ./scripts/benchmark/run.ps1 -Session candidate-preview -Model '<model-id-được-hỗ-trợ>' -Effort high -OutputRoot $root
 # Dùng hồ sơ đăng nhập và giới hạn lượt gọi đã duyệt, đồng thời rà phạm vi fixture.
 ./scripts/benchmark/run.ps1 -Session candidate-run -Model '<model-id-được-hỗ-trợ>' -Effort high -OutputRoot $root -Execute -MaxNativeCalls 2 -AuthHome $authHome -MeasureInitialInput
@@ -34,6 +38,8 @@ Preview không gọi model. Đối chiếu revision và mã băm tệp với man
 lúc chạy. Manifest ghi HEAD, byte của worktree, cấu hình và giới hạn số lượt.
 Thiếu công cụ chặn ca bị ảnh hưởng. Lỗi chung về xác thực, quota, mạng hoặc
 sandbox chặn các ca còn lại. `-TimeoutSeconds` đặt giới hạn từng ca.
+Fixture CI có thể dùng `-IsolatedFixture` với thư mục chỉ định rõ bên dưới OS
+temp. Chế độ này yêu cầu shim PowerShell cục bộ khi thực thi.
 
 Chỉ dùng `-MeasureInitialInput` cho lần đánh giá đầu tiên đã được cấp quyền.
 Runner giữ chỗ trong thư mục đầu ra riêng trước khi gọi vai trò và gắn dấu
@@ -132,4 +138,4 @@ Chạy `tests/benchmark/privacy.tests.ps1` và
 Kiểm tra offline/shim xác lập hành vi harness, không xác lập chất lượng kỹ thuật native.
 
 <!-- source: en/docs/behavioral-evaluation.md -->
-<!-- source-sha256: 9ce4a10e345190a23b977e2344405f5f475a85256d8cc4ced4328c06bc07565e -->
+<!-- source-sha256: 68351843758a7e47884dbba38dfaf9c468e6a8bf435a9fbba53374a08307e2fb -->

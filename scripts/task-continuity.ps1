@@ -25,6 +25,7 @@ param(
     [switch]$AcceptGitDrift,
     [switch]$ConfirmStopped,
     [switch]$Corrective,
+    [switch]$IsolatedFixture,
     [switch]$ConfirmAcceptance,
     [switch]$ConfirmExport,
     [string]$EvidenceId,
@@ -91,6 +92,8 @@ if (($AcceptanceFile -and $Action -cne 'save') -or ($ReviewFile -and $Action -cn
 if ($Corrective -and ($Action -cne 'run' -or $Kind -cne 'edit')) {
     throw 'Use -Corrective only for an authorized controlled edit.'
 }
+if ($IsolatedFixture -and $Action -cne 'run') { throw 'Use -IsolatedFixture only for a controlled fixture milestone.' }
+if ($IsolatedFixture -and !$CheckpointRoot) { $CheckpointRoot = '.cirnet/tasks' }
 if ($ClaimOutputPath -and ($Action -cne 'run' -or $Kind -cnotin @('build','test') -or $EnvironmentName.Count)) {
     throw 'Use -ClaimOutputPath only for a direct claim verification build or test without custom environment inputs.'
 }
@@ -436,11 +439,6 @@ try {
             $Arguments += @('-CheckpointRoot', [IO.Path]::GetDirectoryName($store))
         }
         $measurement = New-ContinuityMeasurement $checkout $store $state $Kind $Executable $Arguments $InputPath $EnvironmentName
-        $artifactWorkspace = if ($measurement.phase -ceq 'running' -and !$ClaimOutputPath -and $Kind -cin @('build','test') -and
-            (Get-CirnetStorageSelection) -and (Get-CirnetRepositoryId $checkout -Optional)) {
-            Get-CirnetArtifactWorkspace -Repository $checkout -RelatedRepository @($RelatedRoot.Values) `
-                -Purpose continuity -TaskKey $state.taskKey -Create
-        }
         if ($ClaimOutputPath) {
             $verifier = Join-Path $PSScriptRoot 'verify-claim.ps1'
             if ($measurement.phase -cne 'running' -or [IO.Path]::GetFileName($measurement.toolPath) -inotmatch '^pwsh(?:\.exe)?\z' -or
@@ -458,15 +456,24 @@ try {
                 throw 'Choose a new claim output in an existing ignored owner directory outside checkpoint storage.'
             }
         }
+        if ($IsolatedFixture) {
+            if (Get-CirnetRepositoryId $checkout -Optional) {
+                throw 'CIRNET worktrees require an allocated artifact session for build and test milestones.'
+            }
+            Assert-CirnetArtifactFixturePath $checkout.root
+            $localGit = Join-Path $checkout.root '.git'
+            if ($checkout.gitDirectory -cne $localGit -or $checkout.commonDirectory -cne $localGit) {
+                throw 'An isolated fixture requires a standalone Git repository.'
+            }
+        }
+        $artifactWorkspace = if (!$IsolatedFixture -and $measurement.phase -ceq 'running' -and $Kind -cin @('build','test')) {
+            Get-CirnetArtifactWorkspace -Repository $checkout -RelatedRepository @($RelatedRoot.Values) `
+                -Purpose continuity -TaskKey $state.taskKey -Create
+        }
         $state.checks[$EvidenceId] = $measurement
         $confirmed = Save-ContinuityCheckpoint $store $state $checkpoint.Task $progress
         if ($measurement.phase -ceq 'running') {
-            if ($ClaimOutputPath) {
-                Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds -ClaimOutputPath $ClaimOutputPath
-            }
-            else {
-                Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds -ArtifactWorkspace $artifactWorkspace
-            }
+            Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds -ClaimOutputPath $ClaimOutputPath -ArtifactWorkspace $artifactWorkspace
             $after = Get-ContinuityGitSnapshot $checkout
             $measurement.afterGitFingerprint = Get-ContinuityGitFingerprint $after
             $referenceProblems = @(Get-ContinuityReferenceProblems $checkout $store $state.references $RelatedRoot)

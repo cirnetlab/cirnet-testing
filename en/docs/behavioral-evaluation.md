@@ -23,10 +23,14 @@ Native execution uses an authorized Codex CLI with noninteractive JSONL.
 The default selection E01,E06 allows at most two scenario calls. Supply
 comma-separated `-CaseId` values to select a different scope. The exact
 `-MaxNativeCalls` equals the selected scenario count. Use a new session
-name and an existing output directory under OS temp outside the checkout.
+name and [allocate a Storage session](distribution.md#reuse-a-tasks-artifact-session)
+with purpose `agent-benchmark`. An explicit `-OutputRoot` must be an existing
+directory inside that session.
 
 ```powershell
-$root = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "cirnet-native-$([guid]::NewGuid())")).FullName
+$reply = ./scripts/continuity/storage.ps1 -Action AllocateArtifacts -Purpose agent-benchmark | ConvertFrom-Json
+if ($reply.status -ne 'PASS') { throw $reply.reason }
+$root = (New-Item -ItemType Directory -Path (Join-Path $reply.result.directory "native-$([guid]::NewGuid().ToString('N'))")).FullName
 ./scripts/benchmark/run.ps1 -Session candidate-preview -Model '<supported-model-id>' -Effort high -OutputRoot $root
 # Use the approved evaluation login, call cap and reviewed fixture scope.
 ./scripts/benchmark/run.ps1 -Session candidate-run -Model '<supported-model-id>' -Effort high -OutputRoot $root -Execute -MaxNativeCalls 2 -AuthHome $authHome -MeasureInitialInput
@@ -37,6 +41,8 @@ execution manifest. The manifest records HEAD, working-tree bytes, settings and
 the scenario cap. Missing tools block the affected scenario. A shared
 authentication, quota, network or sandbox blocker stops further dispatch.
 `-TimeoutSeconds` sets the per-scenario limit.
+CI fixtures can use `-IsolatedFixture` with an explicit directory below OS
+temp. Execution in this mode requires a local PowerShell shim.
 
 Use `-MeasureInitialInput` only for the initial authorized evaluation. It
 reserves the dedicated output root before dispatch and ties the reservation to

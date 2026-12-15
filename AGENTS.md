@@ -7,6 +7,13 @@ Use Vietnamese for translation review or on request.
 
 - Confirm repository root, branch/worktree, Git status and write scope.
   Preserve user changes, untracked data, fixtures and evidence.
+- At every new or resumed Coding Agent session, follow the artifact setup in
+  `en/docs/distribution.md#reuse-a-tasks-artifact-session` before a managed build,
+  test or benchmark. Resolve the configured Storage root and use the Testing
+  allocator to validate the owner, worktree set and Task Key. Reuse a verified,
+  compatible session and its output paths. If validation fails, resolve
+  Storage or session selection before running tools. Use the harness's
+  designated output paths for explicitly isolated fixtures.
 - Locate symbols and paths before reading code, callers, tests or contracts.
   Use Skill metadata to load only the relevant guidance.
 - Resolve architecture through `en/policies/architecture.md` and

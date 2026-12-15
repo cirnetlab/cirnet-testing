@@ -292,10 +292,11 @@ Mỗi ID phân giải đến đúng một hồ sơ. Lệnh kiểm tra đối chi
 
 ### CLI native
 
-Chạy từ checkout CIRNET Testing với toolchain Rust được hỗ trợ và thư mục đích Cargo bên ngoài repository. Các lệnh sau dùng commit mốc Giai đoạn 2 để xem dữ liệu đã nhập trong kho chuẩn bị.
+Chạy từ checkout CIRNET Testing với toolchain Rust được hỗ trợ và
+[môi trường artifact đã cấp](distribution.md#dùng-lại-phiên-artifact-của-task).
+Các lệnh sau dùng commit mốc Giai đoạn 2 để xem dữ liệu đã nhập trong kho chuẩn bị.
 
 ```powershell
-$env:CARGO_TARGET_DIR = Join-Path ([IO.Path]::GetTempPath()) 'cirnet-task-target'
 $engine = 'management/task-engine-poc/Cargo.toml'
 $source = @('--json', '--repo', (Get-Location).Path, '--rev', 'a0ba3a4d7ad0f8928ce0f7d34953fad27f1c1f98')
 cargo run --offline --locked --manifest-path $engine -- @source validate
@@ -431,13 +432,18 @@ Bảng điều khiển đọc một snapshot Rules chính xác cùng bản nhậ
 ở trạng thái chuẩn bị. Dùng checkout CIRNET Testing đáng tin cậy, bản build
 cirnet-task hiện có và PowerShell 7.2 trở lên. Build với Qt 6.5+ Widgets và
 Concurrent, C++20 và CMake 3.22+. Bật kiểm thử khi có thành phần Qt Test.
-Dùng [phiên đã cấp phát](distribution.md#dùng-lại-phiên-artifact-của-task)
-và đặt `$build` vào thư mục con `qt` của phiên.
+Áp dụng [môi trường của phiên đã cấp](distribution.md#dùng-lại-phiên-artifact-của-task)
+trước khi chạy các lệnh sau.
 
 ```powershell
-cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON
-cmake --build $build --config Release
-ctest --test-dir $build -C Release --output-on-failure
+$build = $workspace.paths.cmakeBuild
+$log = Join-Path $workspace.paths.logs "qt-$([guid]::NewGuid().ToString('N')).log"
+cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON 2>&1 | Tee-Object -FilePath $log
+if ($LASTEXITCODE) { throw 'Qt configure failed.' }
+cmake --build $build --config Release 2>&1 | Tee-Object -FilePath $log -Append
+if ($LASTEXITCODE) { throw 'Qt build failed.' }
+ctest --test-dir $build -C Release --output-on-failure 2>&1 | Tee-Object -FilePath $log -Append
+if ($LASTEXITCODE) { throw 'Qt tests failed.' }
 ./desktop/tests/read-core.tests.ps1 -Engine $binary
 & $dashboard --repository $repo --revision $head --engine $binary --pwsh $pwsh
 ```
@@ -578,4 +584,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: c84d8699d41434ef02656acc2021fa331c4d3520bba571ec1fd9faafef9c33f8 -->
+<!-- source-sha256: 1fc668dece6d8bc7bb8ada40c4a951af21ed90c0a153fcedf669b72f26456fbc -->

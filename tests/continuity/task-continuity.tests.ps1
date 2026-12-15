@@ -391,29 +391,29 @@ $childCommand = '[IO.File]::WriteAllText(".local/handoff-started", [string]$PID)
     $toolCopy = Join-Path $worktree ('.local/probe' + [IO.Path]::GetExtension($tool))
     Copy-Item -LiteralPath $tool -Destination $toolCopy
     $toolArgs = if ($IsWindows) { @('/d','/c','exit 0') } else { @('--version') }
-    $probe = & $manager run @crashTask -ConfirmScope -Kind test -EvidenceId tool-check -Executable $toolCopy -Arguments @($toolArgs)
+    $probe = & $manager run @crashTask -ConfirmScope -IsolatedFixture -Kind test -EvidenceId tool-check -Executable $toolCopy -Arguments @($toolArgs)
     Assert-True ($probe.Status -ceq 'PASS') 'The fixture tool did not return a successful exit.'
     [IO.File]::AppendAllText($toolCopy, 'changed fixture tool')
     $changedTool = (& $manager status @crashTask).Checks | Where-Object Id -CEQ 'tool-check'
     Assert-True ($changedTool.Status -ceq 'NOT_RUN') 'Different executable bytes retained PASS.'
     Write-Fixture 'primary/.local/input.txt' "expected`n"
     $check = @{ EvidenceId = 'fixture-test'; Kind = 'test'; Executable = $powershell; InputPath = @('.local/input.txt'); ConfirmScope = $true }
-    $failed = & $manager run @codex @check -Arguments @('-NoProfile', '-Command', 'exit 17')
+    $failed = & $manager run @codex @check -IsolatedFixture -Arguments @('-NoProfile', '-Command', 'exit 17')
     Assert-True ($failed.Status -ceq 'FAIL' -and $failed.ExitCode -eq 17 -and $LASTEXITCODE -eq 17) 'Run lost the observed failure exit code.'
     $failedVerification = & $manager verify @codex
     Assert-True ($LASTEXITCODE -eq 1 -and $failedVerification.Status -ceq 'FAIL' -and $failedVerification.Ready) 'A required failure was hidden or blocked corrective work.'
-    $interrupted = & $manager run @codex @check -TimeoutSeconds 1 -Arguments @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30')
+    $interrupted = & $manager run @codex @check -IsolatedFixture -TimeoutSeconds 1 -Arguments @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30')
     Assert-True ($interrupted.Status -ceq 'NOT_RUN' -and $interrupted.Phase -ceq 'interrupted' -and
         $interrupted.Reason -ceq 'timeout' -and $null -eq $interrupted.ExitCode) 'A timed-out process supplied completed evidence.'
     $interruptedRecovery = & $manager resume @codex -ConfirmScope
     Assert-True ($interruptedRecovery.ContextRecovered -and -not $interruptedRecovery.CanContinue -and
         $interruptedRecovery.Checks[0].Status -ceq 'NOT_RUN') 'Interrupted process did not remain read-only and unverified.'
-    $passed = & $manager run @codex @check -Arguments @('-NoProfile', '-Command', 'exit 0')
+    $passed = & $manager run @codex @check -IsolatedFixture -Arguments @('-NoProfile', '-Command', 'exit 0')
     Assert-True ($passed.Status -ceq 'PASS' -and $passed.ExitCode -eq 0) 'Completed process did not provide PASS evidence.'
     $envName = 'CIRNET_FIXTURE_' + [guid]::NewGuid().ToString('N').ToUpperInvariant()
     [Environment]::SetEnvironmentVariable($envName, 'fixture-development-setting')
     try {
-        $built = & $manager run @codex -ConfirmScope -Kind build -EvidenceId fixture-build -Executable $powershell -Arguments @('-NoProfile','-Command','exit 0') -EnvironmentName $envName -InputPath '.local/input.txt'
+        $built = & $manager run @codex -ConfirmScope -IsolatedFixture -Kind build -EvidenceId fixture-build -Executable $powershell -Arguments @('-NoProfile','-Command','exit 0') -EnvironmentName $envName -InputPath '.local/input.txt'
         Assert-True ($built.Status -ceq 'PASS' -and -not ($built.Evidence | ConvertTo-Json -Depth 8).Contains('fixture-development-setting')) 'Declared environment was not hashed for the build.'
         [Environment]::SetEnvironmentVariable($envName, 'fixture-release-setting')
         $buildStatus = (& $manager status @codex).Checks | Where-Object Id -CEQ 'fixture-build'
@@ -428,7 +428,7 @@ $childCommand = '[IO.File]::WriteAllText(".local/handoff-started", [string]$PID)
     Assert-True (-not $corrective.CanContinue -and $corrective.CanCorrect) 'A stale result blocked an authorized correction.'
     $repair = & $manager run @codex -ConfirmScope -Corrective -Kind edit -EvidenceId 'fixture-repair' -Executable $powershell -Arguments @('-NoProfile', '-Command', 'exit 0')
     Assert-True ($repair.Status -ceq 'PASS') 'The corrective command could not run with stale observations.'
-    $null = & $manager run @codex @check -Arguments @('-NoProfile', '-Command', 'exit 0')
+    $null = & $manager run @codex @check -IsolatedFixture -Arguments @('-NoProfile', '-Command', 'exit 0')
     Assert-Rejected { & $manager close @codex -ConfirmScope -ConfirmAcceptance } 'ownership-preserved=NOT_RUN'
 
     $destination = Join-Path $fixture 'handoff.json'
@@ -534,7 +534,7 @@ $childCommand = '[IO.File]::WriteAllText(".local/handoff-started", [string]$PID)
         foreach ($name in $shimEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $shimEnv[$name]) }
         $command = "[IO.File]::WriteAllText('$($marker.Replace("'", "''"))', 'finished'); exit 0"
         Assert-Rejected {
-            & $manager run @crashTask -ConfirmScope -Kind test -EvidenceId snapshot-failure -Executable $powershell `
+            & $manager run @crashTask -ConfirmScope -IsolatedFixture -Kind test -EvidenceId snapshot-failure -Executable $powershell `
                 -Arguments @('-NoProfile', '-Command', $command)
         } 'status, DescendantsOutlivedParent'
         Assert-True ([IO.File]::ReadAllText($marker) -ceq 'finished') 'Git failed before the measurement completed.'
@@ -551,7 +551,7 @@ $childCommand = '[IO.File]::WriteAllText(".local/handoff-started", [string]$PID)
         $observation.Phase -ceq 'running' -and $observation.Status -ceq 'NOT_RUN' -and
         $null -eq $observation.ExitCode) 'Failed post-measurement capture published completed evidence.'
     $null = & $manager save @crashTask -ConfirmScope -ConfirmStopped
-    $snapshotRetry = & $manager run @crashTask -ConfirmScope -Kind test -EvidenceId snapshot-failure -Executable $powershell `
+    $snapshotRetry = & $manager run @crashTask -ConfirmScope -IsolatedFixture -Kind test -EvidenceId snapshot-failure -Executable $powershell `
         -Arguments @('-NoProfile', '-Command', 'exit 0')
     Assert-True ($snapshotRetry.Status -ceq 'PASS') 'The task could not safely remeasure after restoring Git reads.'
     Write-Host 'PASS: Failed post-measurement Git snapshot keeps evidence unfinished and permits a safe retry'

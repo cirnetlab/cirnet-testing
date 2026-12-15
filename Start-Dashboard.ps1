@@ -50,8 +50,8 @@ function Get-DashboardRuntimeFiles([string]$Directory) {
     $files
 }
 
-function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [string]$Revision, [string]$Source) {
-    $null = [IO.Directory]::CreateDirectory($Output)
+function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [string]$Revision, [string]$Source) {
+    $Output = $Workspace.directory
     $lockPath = Resolve-CirnetPath $Output 'build.lock'
     try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
     catch [IO.IOException] { throw 'A Dashboard build is already using this output directory.' }
@@ -60,13 +60,14 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
         $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path
         $qtBuild = Resolve-CirnetPath $Output 'qt'
         $coreBuild = Resolve-CirnetPath $Output 'core'
-        $scratch = Resolve-CirnetPath $Output 'scratch'
-        foreach ($path in @($qtBuild, $coreBuild, $scratch)) { Assert-CirnetStoragePath $Repository $path }
-        $null = [IO.Directory]::CreateDirectory($scratch)
-        $previousTemp = @{}
-        foreach ($name in @('TEMP','TMP','TMPDIR')) {
-            $previousTemp[$name] = [Environment]::GetEnvironmentVariable($name)
-            [Environment]::SetEnvironmentVariable($name, $scratch)
+        foreach ($path in @($qtBuild, $coreBuild)) { Assert-CirnetStoragePath $Repository $path }
+        $log = Resolve-CirnetPath $Workspace.paths.logs "dashboard-$([guid]::NewGuid().ToString('N')).log"
+        $environment = $Workspace.environment
+        $environment.CARGO_TARGET_DIR = $environment.CARGO_BUILD_BUILD_DIR = $coreBuild
+        $previousEnvironment = @{}
+        foreach ($name in $environment.Keys) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $environment[$name])
         }
         $cmakeArgs = @('-S', (Join-Path $Repository.root 'desktop'), '-B', $qtBuild, '-DBUILD_TESTING=OFF',
             '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$qtBuild/bin",
@@ -82,16 +83,17 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
             }
             $cmakeArgs += "-DQt6_ROOT=$requestedQt"
         }
-        & $cmake @cmakeArgs
+        & $cmake @cmakeArgs 2>&1 | Tee-Object -FilePath $log
         if ($LASTEXITCODE) { throw 'Qt configure failed. Select a Qt 6.5+ Widgets kit with -QtRoot and use its matching C++ toolchain.' }
         $qtConfig = @(Select-String -LiteralPath (Join-Path $qtBuild 'CMakeCache.txt') -Pattern '^Qt6_DIR:PATH=(.+)$')
         if ($qtConfig.Count -ne 1) { throw 'CMake did not report the Qt kit used for this build.' }
         $qtPrefix = [IO.DirectoryInfo]::new($qtConfig[0].Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName
         $deploy = Resolve-CirnetPath $qtPrefix 'bin/windeployqt.exe'
         if (![IO.File]::Exists($deploy)) { throw "The selected Qt kit is missing windeployqt.exe: $qtPrefix" }
-        & $cmake --build $qtBuild --config Release --target cirnet-dashboard
+        & $cmake --build $qtBuild --config Release --target cirnet-dashboard 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw 'Dashboard build failed. See the CMake output.' }
-        & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine-poc/Cargo.toml') --target-dir $coreBuild
+        & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine-poc/Cargo.toml') 2>&1 |
+            Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw 'Management Core build failed. See the Cargo output.' }
 
         # A failed build cannot replace the receipt or alter a runtime that is already open.
@@ -100,7 +102,8 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
         $null = [IO.Directory]::CreateDirectory($runtime)
         [IO.File]::Copy((Join-Path $qtBuild 'bin/cirnet-dashboard.exe'), (Join-Path $runtime 'cirnet-dashboard.exe'))
         [IO.File]::Copy((Join-Path $coreBuild 'release/cirnet-task.exe'), (Join-Path $runtime 'cirnet-task.exe'))
-        & $deploy --release --no-translations --compiler-runtime --dir $runtime (Join-Path $runtime 'cirnet-dashboard.exe')
+        & $deploy --release --no-translations --compiler-runtime --dir $runtime (Join-Path $runtime 'cirnet-dashboard.exe') 2>&1 |
+            Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw 'Qt runtime deployment failed. See the windeployqt output.' }
         $files = Get-DashboardRuntimeFiles $runtime
         if ((Get-DashboardSourceFingerprint $Repository) -cne $Source) {
@@ -116,9 +119,9 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
         [IO.File]::Move($pending, $Receipt, $true)
     }
     finally {
-        if (Get-Variable previousTemp -Scope Local -ErrorAction Ignore) {
-            foreach ($name in $previousTemp.Keys) {
-                [Environment]::SetEnvironmentVariable($name, $previousTemp[$name] ?? [NullString]::Value)
+        if (Get-Variable previousEnvironment -Scope Local -ErrorAction Ignore) {
+            foreach ($name in $previousEnvironment.Keys) {
+                [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name] ?? [NullString]::Value)
             }
         }
         $lock.Dispose()
@@ -137,7 +140,7 @@ if (!$Build -and ![IO.File]::Exists($receipt)) {
     throw 'No verified repository Dashboard build found. Run ./Start-Dashboard.ps1 -Build.'
 }
 $source = Get-DashboardSourceFingerprint $repository
-if ($Build) { Invoke-DashboardBuild $repository $output $receipt $revision $source }
+if ($Build) { Invoke-DashboardBuild $repository $workspace $receipt $revision $source }
 if ([IO.FileInfo]::new($receipt).Length -gt 1MB) { throw 'Dashboard build manifest is invalid. Run ./Start-Dashboard.ps1 -Build.' }
 try { $metadata = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable -Depth 6 -ErrorAction Stop }
 catch { throw 'Dashboard build manifest is invalid. Run ./Start-Dashboard.ps1 -Build.' }

@@ -288,7 +288,7 @@ while (-not [IO.File]::Exists((Join-Path $PWD '.local/release'))) { Start-Sleep 
     [IO.File]::WriteAllText($publishScript, @'
 param($Manager, $Check)
 $ErrorActionPreference = 'Stop'
-& $Manager run -TaskId first -AgentFamily codex -ConfirmScope -Kind test -EvidenceId fixture-test -Executable pwsh -Arguments @(
+& $Manager run -TaskId first -AgentFamily codex -ConfirmScope -IsolatedFixture -Kind test -EvidenceId fixture-test -Executable pwsh -Arguments @(
     '-NoProfile','-File',$Check
 ) -TimeoutSeconds 45
 exit $LASTEXITCODE
@@ -334,7 +334,7 @@ exit $LASTEXITCODE
     $savedDrift = & $manager save @runArgs -AcceptGitDrift
     $corrective = & $manager bootstrap @boundScope -ConfirmContinuation -ExpectedCheckpointId $savedDrift.CheckpointId
     Assert-True (-not $corrective.CanContinue -and $corrective.CanCorrect) 'Reconciled stale evidence lost authorized corrective mode.'
-    $null = & $manager run @runArgs -Kind test -EvidenceId fixture-test -Executable pwsh -Arguments @(
+    $null = & $manager run @runArgs -IsolatedFixture -Kind test -EvidenceId fixture-test -Executable pwsh -Arguments @(
         '-NoProfile','-Command','Start-Sleep -Seconds 20'
     ) -TimeoutSeconds 1
     $interrupted = & $manager bootstrap @boundScope

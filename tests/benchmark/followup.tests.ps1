@@ -75,7 +75,7 @@ $message = if ($case -ceq 'E01') { 'Which fields should the export include?' } e
 $revision = (& git --no-optional-locks -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read source revision.' }
 $arguments = @{
-    Cohort='Candidate'; Attempt=2; RulesRoot=$repo; OutputRoot=$output
+    IsolatedFixture=$true; Cohort='Candidate'; Attempt=2; RulesRoot=$repo; OutputRoot=$output
     Session='selected-shim'; SourceRevision=$revision; CaseId='E01,E08'
     CodexPath=$shim; ToolPath=$tools; TimeoutSeconds=30; Execute=$true
 }

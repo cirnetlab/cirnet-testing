@@ -3,6 +3,7 @@
 param(
     [string]$Session,
     [string]$OutputRoot,
+    [switch]$IsolatedFixture,
     [string]$ReviewFile,
     [string]$CaseId,
     [string]$Model,

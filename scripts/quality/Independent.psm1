@@ -208,16 +208,19 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
 
 function Get-VerificationStorage([string]$Root, $Repository, [string[]]$RelatedRepository,
     [switch]$Build, [switch]$Create) {
-    $config = if ($Build -and $Repository) { Get-CirnetStorageConfiguration $Repository }
-    if ($Build -and ($config -or !$Root)) {
-        $session = if ($Root) { Split-Path -Parent (Split-Path -Parent (Resolve-CirnetRoot $Root)) }
+    if ($Build) {
+        $requested = if ($Root) { Resolve-CirnetRoot $Root }
+        $session = if ($requested) {
+            if ((Split-Path -Leaf $requested) -cne 'v1' -or
+                (Split-Path -Leaf (Split-Path -Parent $requested)) -cne 'verification') {
+                throw 'Verification output must use verification/v1 within the resolved artifact session.'
+            }
+            Split-Path -Parent (Split-Path -Parent $requested)
+        }
         $workspace = Get-CirnetArtifactWorkspace -Repository $Repository -RelatedRepository $RelatedRepository `
             -Purpose verification -Session $session -Create:$Create
         $managed = Resolve-CirnetPath $workspace.directory 'verification/v1'
         Assert-CirnetStoragePath $Repository $managed
-        if ($Root -and (Resolve-CirnetRoot $Root) -cne $managed) {
-            throw 'Verification output must use verification/v1 within the resolved artifact session.'
-        }
         return $managed
     }
     if (!$Root) {

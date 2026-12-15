@@ -7,6 +7,14 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
 
 - Xác nhận root repo, branch/worktree, Git status và phạm vi ghi.
   Giữ thay đổi của người dùng, dữ liệu untracked, fixture và bằng chứng.
+- Khi mở hoặc tiếp tục mỗi phiên Coding Agent, làm theo hướng dẫn thiết lập
+  artifact tại `en/docs/distribution.md#reuse-a-tasks-artifact-session` trước
+  khi thực hiện build, kiểm thử hoặc benchmark được quản lý. Phân giải Storage đã cấu hình và dùng
+  bộ cấp phát của Testing để xác thực chủ sở hữu, tập worktree và Task Key.
+  Dùng lại phiên tương thích đã xác thực cùng các đường dẫn đầu ra của phiên.
+  Nếu xác thực thất bại, xử lý cấu hình Storage hoặc lựa chọn phiên trước
+  khi chạy công cụ. Với fixture được cô lập rõ ràng, dùng đường dẫn đầu ra
+  do bộ chạy fixture chỉ định.
 - Tìm ký hiệu và đường dẫn trước khi đọc mã, nơi gọi, test hoặc contract.
   Dùng metadata của Skill để chỉ đọc hướng dẫn áp dụng.
 - Xác định kiến trúc qua `en/policies/architecture.md` và bằng chứng
@@ -89,4 +97,4 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   cục bộ tương thích, báo mâu thuẫn và giữ bảo vệ liên quan.
 
 <!-- source: en/AGENTS.md -->
-<!-- source-sha256: 86383bdaa08af20dc2ac8dd50056286eecfda16cac740e4626f512ecba04912a -->
+<!-- source-sha256: 8c3e649d06965a01feb6d4f831e36b185e0dfa06d47cc6ff2f9edfbdbcf5bf8f -->

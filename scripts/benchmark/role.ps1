@@ -4,6 +4,7 @@ param(
     [ValidateSet('Candidate')][string]$Cohort = 'Candidate',
     [Parameter(Mandatory)][string]$RulesRoot,
     [Parameter(Mandatory)][string]$OutputRoot,
+    [switch]$IsolatedFixture,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$')][string]$Session,
     [string]$SourceRevision = 'unspecified',
     [string]$CaseId,
@@ -57,8 +58,8 @@ function Resolve-LocalRoot([string]$Path) {
     return $anchor
 }
 
-function Assert-NoProfileInputs([string]$Root, [string[]]$Names) {
-    for ($ancestor = [IO.DirectoryInfo]::new($Root); $ancestor -and (Test-Beneath $temp $ancestor.FullName); $ancestor = $ancestor.Parent) {
+function Assert-NoProfileInputs([string]$Root, [string[]]$Names, [string]$Boundary = $temp) {
+    for ($ancestor = [IO.DirectoryInfo]::new($Root); $ancestor -and (Test-Beneath $Boundary $ancestor.FullName); $ancestor = $ancestor.Parent) {
         foreach ($name in $Names) {
             if (Test-Path -LiteralPath (Join-Path $ancestor.FullName $name)) {
                 throw "Evaluation directory has an instruction or profile input '$name'."
@@ -573,10 +574,15 @@ if (-not $bounded -and $Execute -and ($AuthHome -or $UseApiKey) -and [IO.Path]::
 
 $rules = Resolve-LocalRoot $RulesRoot
 $output = Resolve-LocalRoot $OutputRoot
-$temp = if (!(Get-CirnetStorageSelection)) {
-    Resolve-LocalRoot ([IO.Path]::GetTempPath())
+$osTemp = Resolve-LocalRoot ([IO.Path]::GetTempPath())
+$temp = if ($IsolatedFixture) {
+    if ($Execute -and [IO.Path]::GetExtension($CodexPath) -ine '.ps1') {
+        throw 'An isolated benchmark uses only local shims for execution.'
+    }
+    Assert-CirnetArtifactFixturePath $output
+    $osTemp
 } else {
-    (Get-CirnetArtifactWorkspace -Repository (Get-ContinuityRepository $repo) -Purpose agent-benchmark).directory
+    (Get-CirnetArtifactWorkspace -Repository (Get-ContinuityRepository $repo) -Purpose agent-benchmark -RequireExisting).directory
 }
 if (-not (Test-Beneath $temp $output) -or (Test-Beneath $repo $output) -or (Test-Beneath $rules $output)) {
     throw '-OutputRoot must be under the approved benchmark root outside the worktree and rules snapshot.'
@@ -620,14 +626,14 @@ $authRoot = $null
 $authPathPattern = $null
 if ($AuthHome) {
     $authRoot = Resolve-LocalRoot $AuthHome
-    if (-not (Test-Beneath $temp $authRoot) -or $authRoot.Equals($temp, $comparison) -or
+    if (-not (Test-Beneath $osTemp $authRoot) -or $authRoot.Equals($osTemp, $comparison) -or
         (Test-Beneath $repo $authRoot) -or (Test-Beneath $rules $authRoot) -or
         (Test-Beneath $sessionRoot $authRoot) -or (Test-Beneath $authRoot $sessionRoot)) {
         throw '-AuthHome must be an evaluation-only directory under the OS temporary directory, separate from the rules and session.'
     }
-    Assert-NoProfileInputs $authRoot @('.git', 'AGENTS.md', 'AGENTS.override.md', '.agents', '.codex', 'config.toml', 'rules')
+    Assert-NoProfileInputs $authRoot @('.git', 'AGENTS.md', 'AGENTS.override.md', '.agents', '.codex', 'config.toml', 'rules') $osTemp
     $authParent = [IO.Directory]::GetParent($authRoot).FullName
-    Assert-NoProfileInputs $authParent @('skills', 'plugins')
+    Assert-NoProfileInputs $authParent @('skills', 'plugins') $osTemp
     # Codex creates these caches on startup. Keep custom user skills out even when
     # bundled skills and plugins are disabled for the evaluation.
     $cachedSkills = Join-Path $authRoot 'skills'
@@ -649,7 +655,7 @@ if ($AuthHome) {
 $extraTools = $null
 if ($ToolPath) {
     $extraTools = Resolve-LocalRoot $ToolPath
-    if (-not (Test-Beneath $temp $extraTools) -or $extraTools.Equals($temp, $comparison) -or
+    if (-not (Test-Beneath $osTemp $extraTools) -or $extraTools.Equals($osTemp, $comparison) -or
         $extraTools.Contains([IO.Path]::PathSeparator) -or (Test-Beneath $repo $extraTools) -or
         (Test-Beneath $sessionRoot $extraTools) -or (Test-Beneath $extraTools $sessionRoot) -or
         ($authRoot -and ((Test-Beneath $authRoot $extraTools) -or (Test-Beneath $extraTools $authRoot)))) {

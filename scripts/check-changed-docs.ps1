@@ -119,23 +119,16 @@ $checkerArgs = @('run', '--manifest-path', $manifest, '--offline', '--locked', '
 Import-Module (Join-Path $PSScriptRoot 'continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'continuity/Artifacts.psm1')
 Import-Module (Join-Path $PSScriptRoot 'shared/Bundle.psm1')
+$owner = Get-ContinuityRepository (Split-Path -Parent $PSScriptRoot)
+$workspace = Get-CirnetArtifactWorkspace -Repository $owner -Purpose documentation -Create
+$log = Resolve-CirnetPath $workspace.paths.logs "check-docs-$([guid]::NewGuid().ToString('N')).log"
 $tempEnvironment = @{}
 try {
-    if (Get-CirnetStorageSelection) {
-        $owner = Get-ContinuityRepository (Split-Path -Parent $PSScriptRoot)
-        $workspace = Get-CirnetArtifactWorkspace -Repository $owner -Purpose documentation -Create
-        $scratch = Resolve-CirnetPath $workspace.directory 'scratch'
-        $cargoTarget = Resolve-CirnetPath $workspace.directory 'cargo-target'
-        foreach ($path in @($scratch, $cargoTarget)) { Assert-CirnetStoragePath $owner $path }
-        $null = [IO.Directory]::CreateDirectory($scratch)
-        foreach ($name in @('TEMP','TMP','TMPDIR')) {
-            $tempEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
-            [Environment]::SetEnvironmentVariable($name, $scratch)
-        }
-        $checkerArgs = @('run', '--target-dir', $cargoTarget) +
-            $checkerArgs[1..($checkerArgs.Count - 1)]
+    foreach ($name in $workspace.environment.Keys) {
+        $tempEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+        [Environment]::SetEnvironmentVariable($name, $workspace.environment[$name])
     }
-    & cargo @checkerArgs
+    & cargo @checkerArgs 2>&1 | Tee-Object -FilePath $log
     $exitCode = $LASTEXITCODE
 }
 finally {

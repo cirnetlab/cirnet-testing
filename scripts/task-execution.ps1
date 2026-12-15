@@ -128,7 +128,7 @@ function Invoke-FixtureStep([string]$EnginePath, $Row, $Repo, $CheckpointArgs) {
     $evidence = if ($implemented) { 'fixture-verification' } else { 'fixture-implementation' }
     $dispatch = Get-CirnetFixtureDispatch -AgentFamily $AgentFamily -WorkingDirectory $Repo.root `
         -Action $operation -ContextBytes $delivery.input -ContextSha256 $delivery.digest
-    $measurement = & $continuity run @CheckpointArgs -ConfirmScope -Kind $kind -EvidenceId $evidence `
+    $measurement = & $continuity run @CheckpointArgs -ConfirmScope -IsolatedFixture -Kind $kind -EvidenceId $evidence `
         -Executable $dispatch.executable -TimeoutSeconds $dispatch.timeoutSeconds `
         -InputPath 'src/implementation.txt' -Arguments $dispatch.arguments
     $script:checkpoint = Read-ExecutionCheckpoint $CheckpointArgs

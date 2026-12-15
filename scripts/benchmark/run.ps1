@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z')][string]$Session,
     [string]$OutputRoot,
+    [switch]$IsolatedFixture,
     [Parameter(Mandatory, ParameterSetName='Review')][string]$ReviewFile,
     [Parameter(ParameterSetName='Run')][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\z')][string]$Model = 'gpt-6.2-sol',
     [Parameter(ParameterSetName='Run')][string]$CaseId,
@@ -30,19 +31,22 @@ $reporter = Join-Path $PSScriptRoot 'report.mjs'
 $suiteSource = 'tests/benchmark'
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 
-$checkout = Get-ContinuityRepository $repo
-$configuration = Get-CirnetStorageConfiguration $checkout
 $review = $PSCmdlet.ParameterSetName -eq 'Review'
-$temp = if ($configuration -and $review -and $OutputRoot) {
-    Get-CirnetArtifactParent $checkout $configuration
-} elseif ($configuration -or !$OutputRoot) {
-    (Get-CirnetArtifactWorkspace -Repository $checkout -Purpose agent-benchmark -Create:(!$review -and !$OutputRoot)).directory
+$isShim = $CodexPath -and [IO.Path]::GetExtension($CodexPath) -ieq '.ps1'
+$temp = if ($IsolatedFixture) {
+    if (!$OutputRoot -or ($Execute -and !$isShim)) {
+        throw 'An isolated benchmark requires an explicit OutputRoot and uses only local shims for execution.'
+    }
+    Assert-CirnetArtifactFixturePath $OutputRoot
+    Get-CirnetArtifactFixtureBase
 } else {
-    # Explicit isolated output remains available to the benchmark fixture runner.
-    (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
+    $checkout = Get-ContinuityRepository $repo
+    (Get-CirnetArtifactWorkspace -Repository $checkout -Purpose agent-benchmark `
+        -Create:(!$review -and !$OutputRoot) -RequireExisting:($review -or [bool]$OutputRoot)).directory
 }
 if (!$OutputRoot) { $OutputRoot = $temp }
-$output = (Get-Item -LiteralPath $OutputRoot).FullName
+$output = Resolve-CirnetRoot $OutputRoot
+if (![IO.Directory]::Exists($output)) { throw 'OutputRoot must be an existing directory.' }
 $relativeOutput = [IO.Path]::GetRelativePath($temp, $output).Replace('\', '/')
 $relativeRepo = [IO.Path]::GetRelativePath($repo, $output).Replace('\', '/')
 if ($relativeOutput -match '^\.\.(?:/|$)' -or [IO.Path]::IsPathRooted($relativeOutput) -or
@@ -62,7 +66,6 @@ $catalog = Resolve-CirnetPath -Root $repo -Relative "$suiteSource/cases.json"
 $cases = @(Select-BenchmarkScenarios @(Get-BenchmarkScenarios $catalog) $CaseId | ForEach-Object id)
 if (-not $cases.Count) { throw 'Select at least one benchmark scenario.' }
 $plannedCalls = $cases.Count
-$isShim = $CodexPath -and [IO.Path]::GetExtension($CodexPath) -ieq '.ps1'
 if ($MeasureInitialInput -and (-not $Execute -or $isShim -or !$PSBoundParameters.ContainsKey('OutputRoot') -or $relativeOutput -eq '.')) {
     throw 'Initial input measurement requires authorized native execution and a dedicated OutputRoot.'
 }
@@ -203,7 +206,7 @@ foreach ($id in $cases) {
 $runnerHashes = [ordered]@{}
 foreach ($relative in @('scripts/benchmark/run.ps1', 'scripts/benchmark/role.ps1', 'scripts/benchmark/report.mjs',
     'scripts/benchmark/Scenarios.psm1', 'scripts/benchmark/inspect-source.mjs', 'scripts/benchmark/rtl-observer.mjs',
-    'scripts/continuity/Repository.psm1', 'scripts/shared/Bundle.psm1')) {
+    'scripts/continuity/Repository.psm1', 'scripts/continuity/Artifacts.psm1', 'scripts/shared/Bundle.psm1')) {
     $runnerHashes[$relative] = Get-InputHash $repo $relative
 }
 
@@ -234,7 +237,7 @@ if (-not $Execute) { exit 0 }
 
 $common = @{
     Attempt=2; RulesRoot=$rules; BenchmarkRoot=$root; SuiteRoot=$suite; Execute=$true
-    TimeoutSeconds=$TimeoutSeconds; Model=$Model; Effort=$Effort; SourceRevision=$revision
+    TimeoutSeconds=$TimeoutSeconds; Model=$Model; Effort=$Effort; SourceRevision=$revision; IsolatedFixture=$IsolatedFixture
 }
 foreach ($arg in @('AuthHome', 'UseApiKey', 'CodexPath', 'ToolPath', 'MeasureInitialInput')) {
     if ($PSBoundParameters.ContainsKey($arg)) { $common[$arg] = $PSBoundParameters[$arg] }

@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Require an owned Storage artifact session for managed builds, checks and
+  benchmarks. Publish shared tool paths from the allocator, reuse checkpoint
+  Task Keys, and exercise allocation and entrypoint rejection in CI.
+
 - Share Dashboard column resizing from headers and table bodies, with
   content fitting and width reset. Reduce table updates and retain visible
   data during refresh.

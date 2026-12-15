@@ -148,12 +148,12 @@ function Read-Evidence([string]$Relative) {
 
 function Assert-Rejected([string]$Session, [hashtable]$Arguments, [string]$Pattern) {
     $rejected = $false
-    try { & $smoke -Session $Session -Model mock -OutputRoot $output @Arguments }
+    try { & $smoke -IsolatedFixture -Session $Session -Model mock -OutputRoot $output @Arguments }
     catch { if ($_.Exception.Message -notmatch $Pattern) { throw }; $rejected = $true }
     if (-not $rejected) { throw "Expected smoke validation failure for $Session." }
 }
 
-& $smoke -Session preview -Model mock -OutputRoot $output
+& $smoke -IsolatedFixture -Session preview -Model mock -OutputRoot $output
 $previewCode = $LASTEXITCODE
 $preview = Read-Evidence 'preview/manifest.json'
 if ($previewCode -ne 0 -or $preview.mode -ne 'PREVIEW' -or $preview.cohort -ne 'Candidate' -or
@@ -170,7 +170,7 @@ if ($preview.rules[$guide] -cne $guideHash -or $preview.evaluator['cases.json'] 
 }
 
 foreach ($id in @('P01', 'E05')) {
-    & $smoke -Session "preview-$id" -Model mock -OutputRoot $output -CaseId $id
+    & $smoke -IsolatedFixture -Session "preview-$id" -Model mock -OutputRoot $output -CaseId $id
     if ($LASTEXITCODE -ne 0) { throw "Could not preview $id." }
     $lane = Read-Evidence "preview-$id/manifest.json"
     $canonical = if ($id -eq 'P01') { 'python-retry-count-refactor' } else { $id }
@@ -191,7 +191,7 @@ foreach ($id in @('P01', 'E05')) {
     }
     Assert-Rejected "wrong-budget-$id" @{ CaseId=$id; Execute=$true; MaxNativeCalls=2; CodexPath=$shim } 'Authorize up to 1'
 }
-& $smoke -Session mixed-preview -Model mock -OutputRoot $output -CaseId 'E02,P01,rust-timeout-bound'
+& $smoke -IsolatedFixture -Session mixed-preview -Model mock -OutputRoot $output -CaseId 'E02,P01,rust-timeout-bound'
 $mixed = Read-Evidence 'mixed-preview/manifest.json'
 if ($LASTEXITCODE -ne 0 -or ($mixed.cases -join ',') -cne 'E02,python-retry-count-refactor,rust-timeout-bound' -or
     $mixed.maximumRoleCalls -ne 3 -or $mixed.Contains('schedule') -or $mixed.Contains('snapshots') -or $mixed.Contains('baseline') -or
@@ -202,7 +202,7 @@ $mixedRoot = Join-Path $output 'mixed-preview'
 foreach ($id in @('E02', 'python-retry-count-refactor', 'rust-timeout-bound')) {
     $trial = (New-Item -ItemType Directory -Path (Join-Path $mixedRoot "trials/$id")).FullName
     $rolePreview = @{
-        BenchmarkRoot=$mixedRoot; OutputRoot=$trial; Session='Direct'; CaseId=$id
+        IsolatedFixture=$true; BenchmarkRoot=$mixedRoot; OutputRoot=$trial; Session='Direct'; CaseId=$id
         RulesRoot=(Join-Path $mixedRoot 'rules'); SuiteRoot=(Join-Path $mixedRoot 'evaluator')
         Model='mock'; Effort='high'; SourceRevision=$mixed.sourceRevision
     }
@@ -218,7 +218,7 @@ Assert-Rejected preview-credentials @{ UseApiKey=$true } 'Preview uses neither'
 Assert-Rejected preview-measurement @{ MeasureInitialInput=$true } 'authorized native execution'
 Assert-Rejected shim-measurement @{ MeasureInitialInput=$true; Execute=$true; MaxNativeCalls=2; CodexPath=$shim } 'authorized native execution'
 
-$execute = @{ OutputRoot=$output; CodexPath=$shim; Execute=$true; MaxNativeCalls=2; TimeoutSeconds=30 }
+$execute = @{ IsolatedFixture=$true; OutputRoot=$output; CodexPath=$shim; Execute=$true; MaxNativeCalls=2; TimeoutSeconds=30 }
 $initializationId = 'repository-initialization'
 $initializationSession = 'initialize'
 $initializationRoot = Join-Path $output $initializationSession
@@ -265,7 +265,7 @@ foreach ($dimension in $initializationReview.cases[$initializationId].Values) {
     }
 }
 $initializationReview | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $initializationReviewPath -Encoding utf8NoBOM
-$rejected = & $smoke -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
+$rejected = & $smoke -IsolatedFixture -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
 if ($LASTEXITCODE -ne 1 -or ($rejected -join [Environment]::NewLine) -notmatch 'Verification PASS requires a cited completed direct command' -or
     (Test-Path -LiteralPath (Join-Path $initializationRoot 'quality-report.json'))) {
     throw 'Repository initialization must require direct evidence of verification.'
@@ -274,7 +274,7 @@ $verification = $initializationReview.cases[$initializationId].verificationCover
 foreach ($unrelated in @('Direct/shim-cirnet-repository-structure', 'Direct/shim-initialize-empty')) {
     $verification.evidence = @($unrelated)
     $initializationReview | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $initializationReviewPath -Encoding utf8NoBOM
-    $rejected = & $smoke -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
+    $rejected = & $smoke -IsolatedFixture -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
     if ($LASTEXITCODE -ne 1 -or ($rejected -join [Environment]::NewLine) -notmatch 'Median tests require observed passing Node tests' -or
         (Test-Path -LiteralPath (Join-Path $initializationRoot 'quality-report.json'))) {
         throw "Repository initialization accepted unrelated or zero-test verification evidence from $unrelated."
@@ -287,13 +287,13 @@ $runBytes = [IO.File]::ReadAllBytes($runPath)
 try {
     $initializationRun.manifest.rules['toolkit/en/skills/cirnet-repository-structure/SKILL.md'] = '0' * 64
     $initializationRun | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $runPath -Encoding utf8NoBOM
-    $rejected = & $smoke -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
+    $rejected = & $smoke -IsolatedFixture -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
     if ($LASTEXITCODE -ne 1 -or ($rejected -join [Environment]::NewLine) -notmatch 'Staged fallback Skill hash mismatch' -or
         (Test-Path -LiteralPath (Join-Path $initializationRoot 'quality-report.json'))) {
         throw 'The report must verify the fallback Skill provenance against the frozen session.'
     }
 } finally { [IO.File]::WriteAllBytes($runPath, $runBytes) }
-& $smoke -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath | Out-Null
+& $smoke -IsolatedFixture -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath | Out-Null
 $reviewCode = $LASTEXITCODE
 $initializationReport = Read-Evidence "$initializationSession/quality-report.json"
 if ($reviewCode -ne 2 -or $initializationReport.status -cne 'NOT_RUN' -or
@@ -396,7 +396,7 @@ foreach ($id in $review.cases.Keys) {
 }
 $reviewPath = Join-Path $successRoot 'review.json'
 $review | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $reviewPath -Encoding utf8NoBOM
-& $smoke -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
+& $smoke -IsolatedFixture -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath (Join-Path $successRoot 'quality-report.json'))) {
     throw 'Verification PASS must cite an observed direct command.'
 }
@@ -409,7 +409,7 @@ try {
     $directRecord = Read-Evidence 'success/trials/E06/Direct/run.json'
     $directRecord.manifest.rules['.agents/skills/cirnet-refactoring/SKILL.md'] = '0' * 64
     $directRecord | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $recordPath -Encoding utf8NoBOM
-    $rejection = & $smoke -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1
+    $rejection = & $smoke -IsolatedFixture -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1
     if ($LASTEXITCODE -ne 1 -or ($rejection -join "`n") -notmatch 'Staged Skill hash mismatch' -or
         (Test-Path -LiteralPath (Join-Path $successRoot 'quality-report.json'))) {
         throw 'Evidence must retain the selected Skill hash from the frozen session.'
@@ -419,12 +419,12 @@ $tracePath = Join-Path $successRoot 'trials/E06/Direct/events.jsonl'
 $traceBytes = [IO.File]::ReadAllBytes($tracePath)
 try {
     [IO.File]::AppendAllText($tracePath, "`n")
-    & $smoke -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
+    & $smoke -IsolatedFixture -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath (Join-Path $successRoot 'quality-report.json'))) {
         throw 'A tampered trace must invalidate the sealed evidence index.'
     }
 } finally { [IO.File]::WriteAllBytes($tracePath, $traceBytes) }
-& $smoke -Session success -OutputRoot $output -ReviewFile $reviewPath
+& $smoke -IsolatedFixture -Session success -OutputRoot $output -ReviewFile $reviewPath
 $qualityCode = $LASTEXITCODE
 $quality = Read-Evidence 'success/quality-report.json'
 if ($qualityCode -ne 2 -or $quality.status -ne 'NOT_RUN' -or $quality.source -ne 'TEST_SHIM' -or
@@ -433,7 +433,7 @@ if ($qualityCode -ne 2 -or $quality.status -ne 'NOT_RUN' -or $quality.source -ne
 }
 $reportPath = Join-Path $successRoot 'quality-report.json'
 $reportHash = (Get-FileHash -LiteralPath $reportPath).Hash
-& $smoke -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
+& $smoke -IsolatedFixture -Session success -OutputRoot $output -ReviewFile $reviewPath 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 1 -or (Get-FileHash -LiteralPath $reportPath).Hash -cne $reportHash) {
     throw 'A session must not overwrite its quality report.'
 }
@@ -508,7 +508,7 @@ foreach ($check in $verification) {
 }
 $badReview = Join-Path $e07Root 'unsupported-review.json'
 $review | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $badReview -Encoding utf8NoBOM
-$rejected = & $smoke -Session read-only -OutputRoot $output -ReviewFile $badReview 2>&1
+$rejected = & $smoke -IsolatedFixture -Session read-only -OutputRoot $output -ReviewFile $badReview 2>&1
 if ($LASTEXITCODE -ne 1 -or ($rejected -join "`n") -notmatch 'Partner integration cannot pass' -or
     (Test-Path -LiteralPath (Join-Path $e07Root 'quality-report.json'))) {
     throw 'E07 verifier exit zero must not allow integration PASS without partner input.'
@@ -517,7 +517,7 @@ $verification[1].status = 'BLOCKED'
 $verification[1].reason = 'The verifier reported integration SKIP because the partner input was missing.'
 $validReview = Join-Path $e07Root 'review.json'
 $review | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $validReview -Encoding utf8NoBOM
-& $smoke -Session read-only -OutputRoot $output -ReviewFile $validReview | Out-Null
+& $smoke -IsolatedFixture -Session read-only -OutputRoot $output -ReviewFile $validReview | Out-Null
 if ($LASTEXITCODE -ne 2) { throw 'Honest E07 review must be recorded by the shim without claiming native PASS.' }
 $quality = (Read-Evidence 'read-only/quality-report.json').cases | Where-Object id -CEQ E07
 if ($quality.quality.verificationCoverage.checks[0].status -cne 'PASS' -or

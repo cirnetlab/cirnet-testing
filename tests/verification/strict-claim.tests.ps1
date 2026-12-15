@@ -136,7 +136,7 @@ Inspect structured child output.
         schemaVersion = 1; revision = $head; inputs = @{ 'stage.mjs' = Get-FixtureHash stage.mjs }
         stages = @(@{ id = 'tests'; required = $true; minAssertions = 1 })
     }
-    $measurement = & $manager run @scope -EvidenceId stage-pass -Kind test -Executable node `
+    $measurement = & $manager run @scope -EvidenceId stage-pass -IsolatedFixture -Kind test -Executable node `
         -Arguments @('stage.mjs','direct','pass') -InputPath 'stage.mjs'
     if ($LASTEXITCODE -ne 0 -or $measurement.ExitCode -ne 0 -or $measurement.RecordedStatus -cne 'PASS') {
         throw 'Fixture success was not observed.'
@@ -189,7 +189,7 @@ Inspect structured child output.
     $null = Assert-Strict $pass @($passProof) BLOCKED 3 BLOCKED
     [IO.File]::WriteAllBytes($artifact, $artifactBytes)
 
-    $measurement = & $manager run @scope -EvidenceId wrapper -Kind test -Executable node `
+    $measurement = & $manager run @scope -EvidenceId wrapper -IsolatedFixture -Kind test -Executable node `
         -Arguments @('stage.mjs','wrapper','fail') -InputPath 'stage.mjs'
     if ($LASTEXITCODE -ne 0 -or $measurement.ExitCode -ne 0) { throw 'Fixture wrapper did not reproduce exit zero.' }
     $null = Assert-Strict $pass @($passProof) BLOCKED 3 ''

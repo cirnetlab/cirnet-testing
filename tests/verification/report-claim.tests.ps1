@@ -58,7 +58,7 @@ function Invoke-ClaimCheck($Rows, [int]$ExpectedExit, $Review, [switch]$NoOutput
     }
     $script:resultRelative = '.local/result-' + [guid]::NewGuid().ToString('N') + '.json'
     $capture = if ($Unbound) { @{} } else { @{ ClaimOutputPath = $resultRelative } }
-    $measured = & $manager run @common -ConfirmScope -EvidenceId claim-check -Kind test -Executable $pwsh `
+    $measured = & $manager run @common -ConfirmScope -EvidenceId claim-check -IsolatedFixture -Kind test -Executable $pwsh `
         -Arguments $nativeArguments -InputPath $inputs @capture
     if ($LASTEXITCODE -ne $ExpectedExit -or $measured.ExitCode -ne $ExpectedExit) { throw 'Unexpected measured process exit.' }
     if ($NoOutput -or $Unbound) {
@@ -248,7 +248,7 @@ if ((Get-Content -LiteralPath '.local/source.txt' -Raw) -cne 'fixture source' -o
     $null = & $manager save @owner -ConfirmScope -TaskFile (Join-Path $fixture 'task.md') `
         -ProgressFile (Join-Path $fixture 'progress.md') -ReferencesFile (Join-Path $fixture 'owner-refs.json') `
         -AcceptanceFile (Join-Path $fixture 'owner-acceptance.json')
-    $observed = & $manager run @owner -ConfirmScope -EvidenceId owner-check -Kind test -Executable $pwsh `
+    $observed = & $manager run @owner -ConfirmScope -EvidenceId owner-check -IsolatedFixture -Kind test -Executable $pwsh `
         -Arguments @('-NoProfile', '-File', '.local/owner-test.ps1') `
         -InputPath @($inputRelative, '.local/owner-test.ps1', '.local/owner-extra.txt')
     if ($LASTEXITCODE -or $observed.ExitCode -ne 0) { throw 'The owner fixture did not record a successful execution.' }
@@ -299,20 +299,20 @@ if ((Get-Content -LiteralPath '.local/source.txt' -Raw) -cne 'fixture source' -o
     if ($unbound.reason -cne 'process-output-provenance-unverified') { throw 'Expected an unbound historical result.' }
     $resultRelative = $savedResult
 
-    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -Kind test `
+    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -IsolatedFixture -Kind test `
         -Executable $pwsh -Arguments @('-NoProfile', '-NonInteractive', '-Command', 'exit 0')
     $result = Read-ClaimReport $check.CheckpointId 3 BLOCKED
     if ($result.process.exitCode -ne 0 -or $result.reason -cne 'verifier-invocation-unconfirmed') {
         throw 'A different successful command cannot establish the verifier result.'
     }
 
-    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -Kind test `
+    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -IsolatedFixture -Kind test `
         -Executable $pwsh -Arguments @('-NoProfile', '-NonInteractive', '-Command', 'exit 4')
     $result = Read-ClaimReport $check.CheckpointId 3 BLOCKED
     if ($result.process.exitCode -ne 4 -or $result.process.recordedStatus -cne 'FAIL') {
         throw 'Unexpected exit must be preserved and must not validate as a claim.'
     }
-    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -Kind test -Executable 'fixture-command-unavailable'
+    $check = & $manager run @common -ConfirmScope -EvidenceId claim-check -IsolatedFixture -Kind test -Executable 'fixture-command-unavailable'
     $result = Read-ClaimReport $check.CheckpointId 3 BLOCKED
     if ($null -ne $result.process.exitCode -or $result.process.recordedStatus -cne 'BLOCKED') {
         throw 'A tool resolution failure must remain a blocked process without an observed exit.'

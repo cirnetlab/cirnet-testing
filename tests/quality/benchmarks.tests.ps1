@@ -37,7 +37,7 @@ $storage = $env:CIRNET_LOCAL_STORAGE_ROOT
 try {
     $env:CIRNET_LOCAL_STORAGE_ROOT = $null
     $shell = (Get-Process -Id $PID).Path
-    & $shell -NoLogo -NoProfile -File (Join-Path $repo 'scripts/benchmark/run.ps1') -Session 'phase5-preview' -CaseId E02 -OutputRoot $root
+    & $shell -NoLogo -NoProfile -File (Join-Path $repo 'scripts/benchmark/run.ps1') -IsolatedFixture -Session 'phase5-preview' -CaseId E02 -OutputRoot $root
     Assert-Equal $LASTEXITCODE 0 'owner Agent preview exit'
     $previewPath = Join-Path $root 'phase5-preview'
     $manifestDigest = (Get-FileHash -LiteralPath (Join-Path $previewPath 'manifest.json')).Hash

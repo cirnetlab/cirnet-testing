@@ -318,33 +318,44 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 ### Dùng lại phiên artifact của task
 
-Sau khi kiểm tra checkpoint, dùng worktree gốc và `TaskKey`. Chạy CLI lưu trữ
-từ checkout Testing đã được duyệt hoặc dùng đường dẫn tuyệt đối của script khi
-đang ở thư mục khác.
+Khi mở hoặc tiếp tục mỗi phiên Coding Agent, phân giải Storage và xác thực
+chủ sở hữu artifact trước khi build, kiểm thử hoặc benchmark. Dùng worktree
+sở hữu và mọi worktree tham gia. Nếu đã có checkpoint, khôi phục `TaskKey` gốc.
+Chạy CLI lưu trữ từ checkout Testing đã được duyệt hoặc dùng đường dẫn tuyệt
+đối của script khi đang ở thư mục khác.
 
 ```powershell
 $cli = Join-Path $testing 'scripts/continuity/storage.ps1'
-$allocation = @{ Repository = $checkout; Purpose = 'verification'; TaskKey = $taskKey }
+$allocation = @{ Repository = $checkout; Purpose = 'build' }
+# Nếu task có checkpoint, gán Task Key gốc vào $allocation.TaskKey.
 # Khai báo các worktree còn lại nếu build hoặc kiểm chứng dùng chung.
 # $allocation.RelatedRepository = @($otherCheckout)
-$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json
+$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json -AsHashtable
 if ($reply.status -ne 'PASS') { throw $reply.reason }
 $workspace = $reply.result
-$env:CIRNET_ARTIFACTS_SESSION = $workspace.directory
-$env:CIRNET_ARTIFACTS_TASK_KEY = $workspace.taskKey
-$env:CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -InputObject $workspace.context -Compress
-$env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $workspace.directory 'scratch'
-[void][IO.Directory]::CreateDirectory($env:TEMP)
+foreach ($entry in $workspace.environment.GetEnumerator()) {
+    [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
+}
 ```
 
 Cùng chủ sở hữu, tập worktree, mục đích và Task Key sẽ dùng lại thư mục giữa
 các tiến trình và tài khoản agent. Ghi đường dẫn, ngữ cảnh, SHA-256 của marker
-và tham số build vào tiến độ. `ResolveArtifacts` kiểm tra lựa chọn đã ghi
-mà không tạo thư mục. Đối chiếu biên nhận và kiểm tra toolchain, bộ sinh,
-profile và phụ thuộc trước khi dùng lại cache. Truyền `-RelatedRepository`
-cho `run-verification.ps1` khi lượt kiểm chứng dùng nhiều worktree. Lệnh
-build và test được Task Continuity quản lý dùng Task Key đã phục hồi và các
-worktree liên quan cho đầu ra của tiến trình con.
+và tham số build vào tiến độ. Khi tiếp tục, truyền đường dẫn đã ghi qua
+`-Session` cho `ResolveArtifacts` và đối chiếu `markerSha256` trước khi gọi
+`AllocateArtifacts` cho phiên đó. Kiểm tra toolchain, bộ sinh, profile và
+phụ thuộc trước khi dùng lại cache.
+
+Áp dụng môi trường được trả về trong shell chạy công cụ trực tiếp. Cargo
+dùng thư mục đích đã cấp, còn cache được hỗ trợ và tệp tạm dùng các đường dẫn
+được trả về. Truyền rõ `$workspace.paths.cmakeBuild` cho CMake `-B` và dùng
+đường dẫn đó với `cmake --build` và `ctest --test-dir`. Lưu đầu ra lệnh dưới
+`$workspace.paths.logs` và kiểm tra mã thoát của từng công cụ. Giữ đầu ra từng
+lượt chạy trong phiên.
+
+Truyền `-RelatedRepository` cho `run-verification.ps1` khi kiểm chứng nhiều
+repo. Các mốc `run -Kind build` và `run -Kind test` do Task Continuity quản
+lý phải qua bộ cấp phát, kể cả khi có `-CheckpointRoot` hoặc `-ClaimOutputPath`.
+Các mốc này dùng Task Key của checkpoint và những worktree liên quan.
 
 Chọn root lưu trữ hiện có trước khi cấp phát. Khi phiên cũ sai ngữ cảnh, thuộc
 task khác hoặc thư mục cha xung đột, hãy sửa lựa chọn. Kiểm tra đường dẫn lịch
@@ -844,4 +855,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 0fc90a225e178084767a64f576d735e27abb2980b5f7529caf7bd8afa154a192 -->
+<!-- source-sha256: 1c3e0f0991c8b22396b6edef3558f50a89f128118d844c5725418691bf5e0669 -->

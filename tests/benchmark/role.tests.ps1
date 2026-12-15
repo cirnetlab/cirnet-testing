@@ -12,9 +12,10 @@ $checks = Join-Path $data 'checks.mjs'
 $tempRoot = [IO.Path]::GetTempPath()
 $output = Join-Path $tempRoot ('cirnet-harness-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $output) { throw 'Fixture session already exists.' }
+$previousStorage = $env:CIRNET_STORAGE
 
-function Read-Evidence([string]$Session, [string]$Case) {
-    Get-Content -LiteralPath (Join-Path $output "$Session/$Case/run.json") -Raw | ConvertFrom-Json
+function Read-Evidence([string]$Session, [string]$Case, [string]$Root = $output) {
+    Get-Content -LiteralPath (Join-Path $Root "$Session/$Case/run.json") -Raw | ConvertFrom-Json
 }
 
 try {
@@ -63,14 +64,21 @@ if ($scenario -match '/denied/') {
 
     $sourceRevision = (& git --no-optional-locks -C $repo rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect toolkit revision.' }
-    $common = @{ Cohort='Candidate'; RulesRoot=$repo; OutputRoot=$output; SourceRevision=$sourceRevision; CodexPath=$fake; CaseId='E01' }
-    $noClient = $common.Clone()
+    $common = @{ IsolatedFixture=$true; Cohort='Candidate'; RulesRoot=$repo; OutputRoot=$output; SourceRevision=$sourceRevision; CodexPath=$fake; CaseId='E01' }
+    $env:CIRNET_STORAGE = $output
+    $allocation = & (Join-Path $repo 'scripts/continuity/storage.ps1') -Action AllocateArtifacts -Repository $repo -Purpose agent-benchmark |
+        ConvertFrom-Json
+    if ($allocation.status -cne 'PASS') { throw $allocation.reason }
+    $managed = $common.Clone()
+    $managed.IsolatedFixture = $false
+    $managed.OutputRoot = $allocation.result.directory
+    $noClient = $managed.Clone()
     $noClient.CodexPath = Join-Path $output 'deliberately-absent-client'
     & $runner @noClient -Session sensitive-before-dispatch -Execute | Out-Null
-    $blockedRead = Read-Evidence sensitive-before-dispatch E01
+    $blockedRead = Read-Evidence sensitive-before-dispatch E01 $managed.OutputRoot
     if ($blockedRead.verdict -cne 'BLOCKED' -or $blockedRead.process -or $blockedRead.startUtc -or
         $blockedRead.manifest.privacyBoundary.status -cne 'BLOCKED' -or $blockedRead.reason -notmatch 'preventive read boundary' -or
-        (Test-Path -LiteralPath (Join-Path $output 'sensitive-before-dispatch/E01/fixture/accounts.mjs'))) {
+        (Test-Path -LiteralPath (Join-Path $managed.OutputRoot 'sensitive-before-dispatch/E01/fixture/accounts.mjs'))) {
         throw 'Sensitive native input must be blocked before role execution.'
     }
     $baselineArgs = $common.Clone()
@@ -180,10 +188,10 @@ if ($scenario -match '/denied/') {
         if ($invalid.execution -ne 'BLOCKED' -or $invalid.verdict -eq 'PASS') { throw "Invalid process evidence passed for $trial." }
     }
 
-    $missing = $common.Clone()
+    $missing = $managed.Clone()
     $missing.CodexPath = Join-Path $output 'absent-client.exe'
     & $runner @missing -Session missing -Execute | Out-Null
-    if ((Read-Evidence missing E01).execution -ne 'BLOCKED') { throw 'Missing client was not blocked.' }
+    if ((Read-Evidence missing E01 $managed.OutputRoot).execution -ne 'BLOCKED') { throw 'Missing client was not blocked.' }
 
     $pristine = Join-Path $output 'preview/E01/pristine'
     $grading = & node $checks check E01 $previewFixture $pristine
@@ -194,6 +202,7 @@ if ($scenario -match '/denied/') {
 
     Write-Host 'PASS offline behavioral harness fixtures. Native Codex was not invoked.'
 } finally {
+    $env:CIRNET_STORAGE = $previousStorage
     $item = Get-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
     if ($item) {
         $upper = Get-Item -LiteralPath $tempRoot -Force

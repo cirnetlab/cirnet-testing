@@ -4,8 +4,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Import-Module (Join-Path $repo 'scripts/shared/Bundle.psm1') -Force
 Import-Module (Join-Path $repo 'scripts/continuity/Repository.psm1')
+Import-Module (Join-Path $repo 'scripts/continuity/Artifacts.psm1')
 
-$target = Resolve-CirnetPath -Root $repo -Relative 'target'
+$workspace = Get-CirnetArtifactWorkspace -Repository (Get-ContinuityRepository $repo) -Purpose documentation -Create
+$target = $workspace.paths.scratch
 $fixture = Resolve-CirnetPath -Root $target -Relative ('changed-docs-test-' + [guid]::NewGuid().ToString('N'))
 $utf8 = [Text.UTF8Encoding]::new($false)
 $bridge = Join-Path $repo 'scripts/check-changed-docs.ps1'

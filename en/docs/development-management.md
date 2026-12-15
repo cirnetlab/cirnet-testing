@@ -298,10 +298,11 @@ The [native Task Engine](../../management/task-engine-poc/Cargo.toml) extends th
 
 ### Native CLI
 
-Run from the CIRNET Testing checkout with a supported Rust toolchain and an external Cargo target directory. These commands use the Phase 2 baseline commit to inspect the staged import.
+Run from the CIRNET Testing checkout with a supported Rust toolchain and
+the [allocated artifact environment](distribution.md#reuse-a-tasks-artifact-session).
+These commands use the Phase 2 baseline commit to inspect the staged import.
 
 ```powershell
-$env:CARGO_TARGET_DIR = Join-Path ([IO.Path]::GetTempPath()) 'cirnet-task-target'
 $engine = 'management/task-engine-poc/Cargo.toml'
 $source = @('--json', '--repo', (Get-Location).Path, '--rev', 'a0ba3a4d7ad0f8928ce0f7d34953fad27f1c1f98')
 cargo run --offline --locked --manifest-path $engine -- @source validate
@@ -438,13 +439,18 @@ Use a trusted CIRNET Testing checkout, an existing build of cirnet-task, and
 PowerShell 7.2 or later. Build with Qt 6.5+ Widgets and Concurrent, C++20
 and CMake 3.22+.
 Enable testing when the Qt Test component is available.
-Use an [allocated session](distribution.md#reuse-a-tasks-artifact-session)
-and set `$build` to its `qt` subdirectory.
+Apply the [allocated session environment](distribution.md#reuse-a-tasks-artifact-session)
+before running these commands.
 
 ```powershell
-cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON
-cmake --build $build --config Release
-ctest --test-dir $build -C Release --output-on-failure
+$build = $workspace.paths.cmakeBuild
+$log = Join-Path $workspace.paths.logs "qt-$([guid]::NewGuid().ToString('N')).log"
+cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON 2>&1 | Tee-Object -FilePath $log
+if ($LASTEXITCODE) { throw 'Qt configure failed.' }
+cmake --build $build --config Release 2>&1 | Tee-Object -FilePath $log -Append
+if ($LASTEXITCODE) { throw 'Qt build failed.' }
+ctest --test-dir $build -C Release --output-on-failure 2>&1 | Tee-Object -FilePath $log -Append
+if ($LASTEXITCODE) { throw 'Qt tests failed.' }
 ./desktop/tests/read-core.tests.ps1 -Engine $binary
 & $dashboard --repository $repo --revision $head --engine $binary --pwsh $pwsh
 ```

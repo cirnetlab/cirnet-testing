@@ -42,11 +42,11 @@ chung khi chưa biết Task ID.
    Phiên nhận xác minh gói và kiểm tra lại Git, tham chiếu, bằng chứng và quyền
    hiện hành trước khi thao tác.
 
-Dùng `storage.ps1 -Action AllocateArtifacts` cho build Testing, với `TaskKey`
-gốc, mục đích và mọi worktree liên quan. Khi phục hồi, dùng `ResolveArtifacts`
-và đối chiếu hash marker đã ghi cùng đầu vào build. Lưu tệp tạm và log trong
-phiên đã cấp phát. Xem hướng dẫn phân phối để rà soát đường dẫn lịch sử trước
-khi xin quyền dọn dẹp.
+Trước khi build hoặc kiểm thử trong phiên mới hoặc phiên tiếp tục, làm theo
+hướng dẫn thiết lập artifact tại `vi/docs/distribution.md#dùng-lại-phiên-artifact-của-task`.
+Dùng `TaskKey` gốc, mục đích và mọi worktree tham gia. Khi tiếp tục, đối
+chiếu hash marker đã ghi cùng đầu vào build trước khi dùng lại phiên. Dùng
+các đường dẫn build, cache, tệp tạm và log đã cấp khi chạy công cụ trực tiếp.
 
 Giữ kế hoạch thực thi và nghiệm thu trong checkpoint. Ghim đặc tả dài hạn
 từ repo sở hữu. Nếu có ledger SDD, đối chiếu danh tính plan, worktree, kết
@@ -58,4 +58,4 @@ Lệnh Task Continuity (`vi/docs/distribution.md#task-continuity`) ·
 Đặc tả Task Continuity (`vi/docs/task-continuity.md`)
 
 <!-- source: en/skills/cirnet-task-continuity/SKILL.md -->
-<!-- source-sha256: a61f3b891190bf00026abcd3365078796ba3b2abbef9ffa6c6e3d4a114706f60 -->
+<!-- source-sha256: 9d2532cf3a32d563d99686927bc112fc55d21449e686a04ca7a03571072086ee -->

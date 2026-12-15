@@ -8,7 +8,7 @@ $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Ob
 $temp = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
 $root = Join-Path $temp ('cirnet-product-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 $repository = Join-Path $root 'repository'
-$storage = Join-Path $root 'records'
+$previousStorage = $env:CIRNET_STORAGE
 $profile = Join-Path $root 'review.json'
 $requestPath = Join-Path $root 'request.json'
 $shell = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
@@ -22,7 +22,7 @@ function Write-TestJson([string]$Path, $Value) {
 function Invoke-Product([string]$Action, $Request = @{}) {
     Write-TestJson $requestPath $Request
     $options = @('-Action', $Action, '-Repository', $repository, '-Revision', $revision,
-        '-ProductProfile', $profile, '-RequestFile', $requestPath, '-StorageRoot', $storage)
+        '-ProductProfile', $profile, '-RequestFile', $requestPath)
     $output = & $shell -NoProfile -NonInteractive -File $entry @options 2>&1
     $code = $LASTEXITCODE
     $result = ($output -join [char]10) | ConvertFrom-Json -AsHashtable
@@ -38,6 +38,7 @@ function Invoke-TestGit([string[]]$Arguments) {
 
 [void][IO.Directory]::CreateDirectory($repository)
 try {
+    $env:CIRNET_STORAGE = $root
     Write-TestJson (Join-Path $repository 'package.json') @{ scripts = @{
         test = 'node --test passing.test.mjs'
         'test:fail' = 'node --test failing.test.mjs'
@@ -48,6 +49,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $repository 'passing.test.mjs'), "import test from 'node:test'; test('native test', () => {});")
     [IO.File]::WriteAllText((Join-Path $repository 'failing.test.mjs'), "import test from 'node:test'; test('native test', () => { throw Error('fixture failure'); });")
     $null = Invoke-TestGit @('init', '--quiet', '--template=')
+    $null = Invoke-TestGit @('remote', 'add', 'origin', 'https://github.com/cirnetlab/cirnet-product-fixture.git')
     $null = Invoke-TestGit @('add', '--all')
     $null = Invoke-TestGit @('-c','commit.gpgsign=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
         'commit','--quiet','--no-verify','-m','Fixture')
@@ -68,7 +70,7 @@ try {
     Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test:unsafe' -and $_.availability -ceq 'BLOCKED' }).Count -eq 1) 'A script requiring a shell was offered for execution.'
     $preview = Invoke-Product 'Preview' @{ checkId = 'npm:test' }
     Assert-Test ($preview.status -ceq 'PASS' -and $preview.result.commands[0].arguments[0] -ceq '--test' -and
-        $preview.result.profile.sha256 -cmatch '^[a-f0-9]{64}$' -and ![IO.Directory]::Exists($storage)) 'The preview was not bound to its profile or was not read-only.'
+        $preview.result.profile.sha256 -cmatch '^[a-f0-9]{64}$' -and ![IO.Directory]::Exists($preview.result.storageRoot)) 'The preview was not bound to its profile or was not read-only.'
     $launch = @{ checkId = 'npm:test'; fingerprint = $preview.result.fingerprint; authorized = $false; runId = [guid]::NewGuid().ToString('N') }
     Assert-Test ((Invoke-Product 'Run' $launch).status -ceq 'BLOCKED') 'Run accepted missing authorization.'
     $launch.authorized = $true
@@ -93,6 +95,7 @@ try {
     Assert-Test ((Invoke-Product 'Preview' @{ checkId = 'npm:test' }).status -ceq 'BLOCKED') 'Node could inherit unreviewed dependencies from an output ancestor.'
 }
 finally {
+    $env:CIRNET_STORAGE = $previousStorage
     $target = [IO.Path]::GetFullPath($root)
     if ($target.StartsWith($temp + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $target -Recurse -Force

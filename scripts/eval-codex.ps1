@@ -4,6 +4,7 @@ param(
     [string]$Cohort,
     [string]$RulesRoot,
     [string]$OutputRoot,
+    [switch]$IsolatedFixture,
     [string]$Session,
     [string]$SourceRevision,
     [string]$CaseId,

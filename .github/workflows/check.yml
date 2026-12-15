@@ -72,6 +72,21 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Allocate isolated CI build paths
+        shell: pwsh
+        run: |
+          $env:CIRNET_STORAGE = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'cirnet-storage')).FullName
+          $workspace = ./scripts/continuity/storage.ps1 -Action AllocateArtifacts -Purpose ci | ConvertFrom-Json
+          if ($workspace.status -ne 'PASS') { throw $workspace.reason }
+          foreach ($entry in $workspace.result.environment.PSObject.Properties) {
+            if ($entry.Name -in @('CARGO_TARGET_DIR','CARGO_BUILD_BUILD_DIR','XDG_CACHE_HOME','npm_config_cache')) {
+              "$($entry.Name)=$($entry.Value)" >> $env:GITHUB_ENV
+            }
+          }
+          "CIRNET_CI_STORAGE=$env:CIRNET_STORAGE" >> $env:GITHUB_ENV
+          "CIRNET_CI_CMAKE_BUILD=$($workspace.result.paths.cmakeBuild)" >> $env:GITHUB_ENV
+          "CIRNET_CI_SCRATCH=$($workspace.result.paths.scratch)" >> $env:GITHUB_ENV
+          "CIRNET_CI_LOGS=$($workspace.result.paths.logs)" >> $env:GITHUB_ENV
       - run: cargo fmt --all -- --check
       - name: Test Task Continuity
         shell: pwsh
@@ -82,6 +97,9 @@ jobs:
       - name: Test centralized storage and lifecycle
         shell: pwsh
         run: ./tests/continuity/storage.tests.ps1
+      - name: Test artifact allocation and managed entrypoints
+        shell: pwsh
+        run: ./tests/continuity/artifacts.tests.ps1 -Scratch ([IO.Path]::GetTempPath())
       - name: Test Git snapshot integrity and race detection
         shell: pwsh
         run: ./tests/continuity/snapshot.tests.ps1
@@ -122,7 +140,6 @@ jobs:
         run: |
           ./tests/execution/providers.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'cirnet-execution-target'
           cargo build --offline --locked --manifest-path management/task-engine-poc/Cargo.toml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $binary = if ($IsWindows) { 'cirnet-task.exe' } else { 'cirnet-task' }
@@ -143,7 +160,7 @@ jobs:
           ./tests/quality/benchmarks.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $binary = if ($IsWindows) { 'cirnet-task.exe' } else { 'cirnet-task' }
-          $engine = Join-Path $env:RUNNER_TEMP "cirnet-execution-target/debug/$binary"
+          $engine = Join-Path $env:CARGO_TARGET_DIR "debug/$binary"
           ./tests/quality/workflow.tests.ps1 -Engine $engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test roadmap editing and independent verification
@@ -168,33 +185,42 @@ jobs:
         shell: pwsh
         run: |
           $binary = if ($IsWindows) { 'cirnet-task.exe' } else { 'cirnet-task' }
-          $engine = Join-Path $env:RUNNER_TEMP "cirnet-execution-target/debug/$binary"
+          $engine = Join-Path $env:CARGO_TARGET_DIR "debug/$binary"
           ./desktop/tests/read-core.tests.ps1 -Engine $engine
       - name: Discover and test Qt Dashboard
         shell: pwsh
         env:
           CIRNET_DASHBOARD_QT_ROOT: ${{ vars.CIRNET_DASHBOARD_QT_ROOT }}
         run: |
-          $build = Join-Path $env:RUNNER_TEMP 'cirnet-dashboard'
+          $env:TEMP = $env:TMP = $env:TMPDIR = $env:CIRNET_CI_SCRATCH
+          $build = $env:CIRNET_CI_CMAKE_BUILD
           $qt = @()
           if ($env:CIRNET_DASHBOARD_QT_ROOT) { $qt += "-DCMAKE_PREFIX_PATH=$env:CIRNET_DASHBOARD_QT_ROOT" }
-          cmake -S desktop -B $build -DBUILD_TESTING=ON -DCIRNET_DASHBOARD_CI_DISCOVERY=ON @qt
+          cmake -S desktop -B $build -DBUILD_TESTING=ON -DCIRNET_DASHBOARD_CI_DISCOVERY=ON @qt 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Select-String -Quiet -SimpleMatch 'CIRNET_DASHBOARD_QT_AVAILABLE:INTERNAL=ON' "$build/CMakeCache.txt")) {
             Write-Output '::notice::Qt Dashboard CTest NOT_RUN. Compatible Qt Widgets and Test were not discovered.'
             exit 0
           }
-          cmake --build $build --config Release --parallel 2
+          cmake --build $build --config Release --parallel 2 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log') -Append
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --test-dir $build -C Release --output-on-failure --no-tests=error
+          ctest --test-dir $build -C Release --output-on-failure --no-tests=error 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log') -Append
+          exit $LASTEXITCODE
       - name: Check documentation and added Markdown files
         shell: pwsh
         env:
           CIRNET_DOC_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: ./scripts/check-changed-docs.ps1 -Base $env:CIRNET_DOC_BASE
+        run: |
+          $env:CIRNET_STORAGE = $env:CIRNET_CI_STORAGE
+          ./scripts/check-changed-docs.ps1 -Base $env:CIRNET_DOC_BASE
       - name: Test changed Markdown selection
         shell: pwsh
-        run: ./tests/validation/check-changed-docs.tests.ps1
+        run: |
+          $env:CIRNET_STORAGE = $env:CIRNET_CI_STORAGE
+          ./tests/validation/check-changed-docs.tests.ps1
       - run: cargo clippy --offline --locked --all-targets -- -D warnings
       - name: Test bundle integrity and installed layouts
         shell: pwsh

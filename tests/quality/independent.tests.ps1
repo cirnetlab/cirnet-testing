@@ -11,7 +11,7 @@ if (![IO.File]::Exists($entry)) { throw 'Independent verification entrypoint is 
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 $temp = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName)
 $testRoot = Join-Path $temp ('civ-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
-$storage = Join-Path $testRoot 'runs'
+$previousStorage = $env:CIRNET_STORAGE
 $shell = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
 
 function Assert-Test([bool]$Condition, [string]$Message) {
@@ -22,7 +22,7 @@ function New-TestArguments([string]$Action, $Request, [string]$Compiler, [string
     $requestPath = Join-Path $testRoot ([guid]::NewGuid().ToString('N') + '.json')
     [IO.File]::WriteAllText($requestPath, (ConvertTo-Json -InputObject $Request -Compress))
     $arguments = @('-NoProfile', '-NonInteractive', '-File', $entry, '-Action', $Action, '-Repository', $Repository,
-        '-Revision', $Commit, '-RequestFile', $requestPath, '-StorageRoot', $storage)
+        '-Revision', $Commit, '-RequestFile', $requestPath)
     if ($Compiler) { $arguments += @('-Engine', $Compiler) }
     return ,$arguments
 }
@@ -74,6 +74,8 @@ fn intentional_owner_failure() { panic!("expected failing check"); }
     else { [IO.File]::AppendAllText($tests, [Environment]::NewLine + $failure + [Environment]::NewLine) }
     $null = & git -C $root init --quiet --template=
     if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize the isolated failure fixture.' }
+    $null = & git -C $root remote add origin "https://github.com/cirnetlab/cirnet-$fixtureName.git"
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot set the isolated fixture identity.' }
     $null = & git -C $root -c core.autocrlf=false -c core.safecrlf=false add -- .
     if ($LASTEXITCODE -ne 0) { throw 'Cannot stage the isolated failure fixture.' }
     $gitArguments = @('-C', $root, '-c', 'commit.gpgsign=false', '-c', 'user.name=CIRNET Test Fixture',
@@ -85,6 +87,7 @@ fn intentional_owner_failure() { panic!("expected failing check"); }
 
 [void][IO.Directory]::CreateDirectory($testRoot)
 try {
+    $env:CIRNET_STORAGE = $testRoot
     $discovery = Verification 'Discover' @{} ''
     Assert-Test ($discovery.status -eq 'PASS' -and
         ($discovery.result.capabilities | Where-Object id -eq 'rust-test').availability -eq 'BLOCKED' -and
@@ -95,8 +98,12 @@ try {
     Assert-Test ((Verification 'Preview' @{checkId = 'rust-test'; arguments = @('--anything')}).status -eq 'BLOCKED') 'Generic arguments were accepted.'
     Assert-Test ((Verification -Action 'Preview' -Request @{checkId = 'rust-test'} -Commit 'HEAD').status -eq 'BLOCKED') 'A symbolic revision was accepted.'
     $preview = (Verification 'Preview' @{checkId = 'rust-test'}).result
+    $storage = $preview.storageRoot
     Assert-Test ($preview.fingerprint -cmatch '^[a-f0-9]{64}$' -and $preview.commands.Count -eq 4 -and
         $preview.revision -ceq $revision -and -not [IO.Directory]::Exists($storage)) 'Preview did not produce a stable read-only command plan.'
+    $allocated = & (Join-Path $repo 'scripts/continuity/storage.ps1') -Action AllocateArtifacts -Repository $repo -Purpose verification |
+        ConvertFrom-Json -AsHashtable
+    Assert-Test ($allocated.status -ceq 'PASS') 'Could not allocate the fixture verification session.'
     $identityProbe = [guid]::NewGuid().ToString('N')
     $identityFolder = Join-Path $storage $identityProbe
     [void][IO.Directory]::CreateDirectory($identityFolder)
@@ -167,7 +174,7 @@ try {
     $process = [Diagnostics.Process]::Start($processInfo)
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
-        $runDirectory = Join-Path $storage $request.runId
+        $runDirectory = Join-Path $slowPreview.storageRoot $request.runId
         $stopwatch = [Diagnostics.Stopwatch]::StartNew()
         while (![IO.File]::Exists((Join-Path $runDirectory 'status.json')) -and !$process.HasExited -and $stopwatch.Elapsed.TotalSeconds -lt 25) {
             Start-Sleep -Milliseconds 25
@@ -204,6 +211,7 @@ try {
     'Independent verification contract tests passed.'
 }
 finally {
+    $env:CIRNET_STORAGE = $previousStorage
     $resolved = Get-Item -LiteralPath $testRoot
     if ($resolved.Parent.FullName -ne $temp -or $resolved.Name -notmatch '^civ-[a-f0-9]{12}$' -or
         $resolved.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe isolated test cleanup path.' }

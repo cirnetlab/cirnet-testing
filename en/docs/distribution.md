@@ -331,33 +331,44 @@ Exercise combined native Superpowers recovery separately.
 
 ### Reuse a task's artifact session
 
-After reviewing the checkpoint, use the original worktree and `TaskKey`.
-Run the Storage CLI from the approved Testing checkout or use its absolute
-script path from another directory.
+At the start of every new or resumed Coding Agent session, resolve Storage and
+validate the artifact owner before building, testing or benchmarking. Use the
+owning worktree and every participating worktree. When a checkpoint exists,
+recover its original `TaskKey`. Use the Storage CLI from the approved Testing
+checkout or its absolute script path from another directory.
 
 ```powershell
 $cli = Join-Path $testing 'scripts/continuity/storage.ps1'
-$allocation = @{ Repository = $checkout; Purpose = 'verification'; TaskKey = $taskKey }
+$allocation = @{ Repository = $checkout; Purpose = 'build' }
+# For a checkpointed task, set $allocation.TaskKey to its original Task Key.
 # Include every additional worktree for a shared build or verification.
 # $allocation.RelatedRepository = @($otherCheckout)
-$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json
+$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json -AsHashtable
 if ($reply.status -ne 'PASS') { throw $reply.reason }
 $workspace = $reply.result
-$env:CIRNET_ARTIFACTS_SESSION = $workspace.directory
-$env:CIRNET_ARTIFACTS_TASK_KEY = $workspace.taskKey
-$env:CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -InputObject $workspace.context -Compress
-$env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $workspace.directory 'scratch'
-[void][IO.Directory]::CreateDirectory($env:TEMP)
+foreach ($entry in $workspace.environment.GetEnumerator()) {
+    [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
+}
 ```
 
 An allocation with the same owner, worktree set, purpose and Task Key reuses
 its directory across processes and agent accounts. Record the returned path,
-context, marker SHA-256 and build parameters in progress. `ResolveArtifacts`
-checks the recorded selection without creating a directory. Compare the receipt
-and verify toolchain, generator, profile and dependencies before reusing caches.
-Pass `-RelatedRepository` to `run-verification.ps1` when the verification uses
-multiple worktrees. Task Continuity's managed build and test commands use
-the recovered Task Key and related worktrees for child output.
+context, marker SHA-256 and build parameters in progress. On resume, pass
+the recorded path with `-Session` to `ResolveArtifacts` and check its
+`markerSha256` before calling `AllocateArtifacts` for that session. Verify the
+toolchain, generator, profile and dependencies before reusing caches.
+
+Apply the returned environment in the shell running direct tools. Cargo uses
+the allocated target, and supported caches and temporary files use the returned
+paths. Pass `$workspace.paths.cmakeBuild` explicitly to CMake `-B` and use it
+for `cmake --build` and `ctest --test-dir`. Save command output under
+`$workspace.paths.logs` and check each native exit code. Keep per-run output
+inside the session.
+
+Pass `-RelatedRepository` to `run-verification.ps1` for cross-repository
+checks. Task Continuity's managed `run -Kind build` and `run -Kind test`
+require the allocator even with `-CheckpointRoot` or `-ClaimOutputPath`.
+These milestones use the checkpoint's Task Key and related worktrees.
 
 Choose the existing Storage root before allocating. A stale or foreign session
 or a conflicting parent requires a corrected selection. Review historical paths,

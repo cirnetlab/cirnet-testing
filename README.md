@@ -20,11 +20,17 @@ cùng [Rules và Skills dùng chung](vi/README.md).
 | Set up Codex, Claude Code or Antigravity / Thiết lập client | [Setup](en/docs/setup.md) · [Distribution](en/docs/distribution.md) | [Thiết lập](vi/docs/setup.md) · [Phân phối](vi/docs/distribution.md) |
 | Plan, review progress and run checks / Lập kế hoạch, xem tiến độ và chạy phép kiểm | [Development management](en/docs/development-management.md) | [Quản lý phát triển](vi/docs/development-management.md) |
 
-Run the core toolkit checks offline / Chạy phép kiểm cốt lõi ở chế độ offline
+Apply the [allocated artifact environment](en/docs/distribution.md#reuse-a-tasks-artifact-session)
+to run the core toolkit checks offline. / Áp dụng
+[môi trường artifact đã cấp](vi/docs/distribution.md#dùng-lại-phiên-artifact-của-task)
+để chạy các phép kiểm cốt lõi ở chế độ offline.
 
 ```powershell
-cargo run --offline --locked --bin check-docs
-cargo test --offline --locked
+./scripts/check-changed-docs.ps1
+if ($LASTEXITCODE) { throw 'Documentation check failed.' }
+$log = Join-Path $workspace.paths.logs "cargo-test-$([guid]::NewGuid().ToString('N')).log"
+cargo test --offline --locked 2>&1 | Tee-Object -FilePath $log
+if ($LASTEXITCODE) { throw 'Toolkit tests failed.' }
 ```
 
 ## Historical evidence / Bằng chứng lịch sử

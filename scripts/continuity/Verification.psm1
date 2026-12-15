@@ -468,19 +468,12 @@ function Invoke-ContinuityMeasurement($Repository, $Measurement, [int]$TimeoutSe
         }
     }
     if ($ArtifactWorkspace) {
-        $directory = $ArtifactWorkspace.directory
-        $scratch = Resolve-CirnetPath $directory "scratch/$([guid]::NewGuid().ToString('N'))"
+        foreach ($name in $ArtifactWorkspace.environment.Keys) {
+            $info.Environment[$name] = $ArtifactWorkspace.environment[$name]
+        }
+        $scratch = Resolve-CirnetPath $ArtifactWorkspace.paths.scratch ([guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory($scratch)
         foreach ($name in @('TEMP','TMP','TMPDIR')) { $info.Environment[$name] = $scratch }
-        $info.Environment['CARGO_TARGET_DIR'] = Resolve-CirnetPath $directory 'cargo-target'
-        $info.Environment['CIRNET_STORAGE'] = $ArtifactWorkspace.root
-        $context = ConvertTo-Json -InputObject $ArtifactWorkspace.context -Depth 5 -Compress
-        foreach ($prefix in @('CIRNET','NETCIRCUIT')) {
-            $info.Environment["${prefix}_ARTIFACTS_DIR"] = $ArtifactWorkspace.parent
-            $info.Environment["${prefix}_ARTIFACTS_SESSION"] = $directory
-            $info.Environment["${prefix}_ARTIFACTS_CONTEXT"] = $context
-        }
-        $info.Environment['CIRNET_ARTIFACTS_TASK_KEY'] = $ArtifactWorkspace.taskKey
     }
     foreach ($arg in $Measurement.arguments) { $info.ArgumentList.Add($arg) }
     $observation = Invoke-CirnetControlledProcess -Info $info -TimeoutSeconds $TimeoutSeconds -StdoutLimit 1MB
