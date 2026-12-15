@@ -1,7 +1,9 @@
 #include "dashboard_registry.h"
 #include "dashboard_columns.h"
+#include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_process.h"
+#include "dashboard_status.h"
 #include "dashboard_workflow.h"
 
 #include <QAbstractTableModel>
@@ -29,6 +31,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
@@ -156,51 +159,10 @@ QLineEdit *input(QFormLayout *layout, QLabel **label, const char *name, QPushBut
     return editor;
 }
 
-class RegistryModel final : public QAbstractTableModel {
+class RegistryModel final : public DashboardTableRows {
 public:
-    using QAbstractTableModel::QAbstractTableModel;
-
-    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : rows_.size(); }
-    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : headers_.size(); }
-    QVariant data(const QModelIndex &index, int role) const override
-    {
-        if (!index.isValid() || index.row() >= rows_.size() || index.column() >= headers_.size())
-            return {};
-        const QString value = rows_.at(index.row()).value(index.column());
-        return role == Qt::DisplayRole || role == Qt::ToolTipRole ? QVariant(value) : QVariant{};
-    }
-    QVariant headerData(int section, Qt::Orientation orientation, int role) const override
-    {
-        if (orientation == Qt::Horizontal && role == Qt::DisplayRole)
-            return headers_.value(section);
-        return {};
-    }
-
-    void setHeaders(const QStringList &headers)
-    {
-        if (headers_ == headers)
-            return;
-        beginResetModel();
-        headers_ = headers;
-        endResetModel();
-    }
-    void setRows(QList<QStringList> rows)
-    {
-        beginResetModel();
-        rows_ = std::move(rows);
-        endResetModel();
-    }
-    void updateRow(int row, const QStringList &values)
-    {
-        if (row < 0 || row >= rows_.size() || rows_.at(row) == values)
-            return;
-        rows_[row] = values;
-        emit dataChanged(index(row, 0), index(row, headers_.size() - 1));
-    }
-
-private:
-    QList<QStringList> rows_;
-    QStringList headers_;
+    explicit RegistryModel(QObject *parent = nullptr, int identityColumn = 1)
+        : DashboardTableRows(identityColumn, parent) {}
 };
 
 QTableView *catalog(QSortFilterProxyModel *proxy, const char *name)
@@ -385,6 +347,8 @@ struct RepositoryWorkspace::State : QObject {
         proxy->setFilterKeyColumn(-1);
         proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
         table = catalog(proxy, "repositoryTable");
+        search->setText(settings.value("workspace/repositoryFilter").toString());
+        proxy->setFilterFixedString(search->text().trimmed());
         empty = note("repositoryEmpty");
         empty->setObjectName("meta");
         layout->addWidget(empty);
@@ -392,7 +356,8 @@ struct RepositoryWorkspace::State : QObject {
         auto *inspector = new QWidget;
         auto *review = new QVBoxLayout(inspector);
         review->setContentsMargins(0, 0, 0, 0);
-        status = note("repositoryStatus");
+        status = new DashboardStatus("repositoryStatus");
+        status->attachPlaceholder(table->viewport());
         review->addWidget(status);
         auto *form = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -433,8 +398,18 @@ struct RepositoryWorkspace::State : QObject {
             table->horizontalHeader()->restoreState(layoutHeader);
         new DashboardColumns(table, settings, "workspace/repositoryColumnWidths", {145, 225, 145, 270, 145, 210});
 
-        connect(search, &QLineEdit::textChanged, this, [this](const QString &query) {
-            proxy->setFilterFixedString(query);
+        filter.setSingleShot(true);
+        filter.setInterval(100);
+        connect(search, &QLineEdit::textChanged, this, [this] {
+            settings.setValue("workspace/repositoryFilter", search->text());
+            filter.start();
+        });
+        connect(&filter, &QTimer::timeout, this, [this] {
+            const QSignalBlocker selection(table->selectionModel());
+            proxy->setFilterFixedString(search->text().trimmed());
+            const int row = find(selectedPath);
+            const auto current = proxy->mapFromSource(model->index(row, 0));
+            if (current.isValid()) table->setCurrentIndex(current);
             updateCatalogState();
         });
         connect(splitter, &QSplitter::splitterMoved, this, [this] {
@@ -469,6 +444,7 @@ struct RepositoryWorkspace::State : QObject {
         });
         connect(scan, &QPushButton::clicked, this, [this] { discover(); });
         connect(refresh, &QPushButton::clicked, this, [this] {
+            enqueue(selectedPath);
             for (const auto &entry : std::as_const(entries))
                 enqueue(entry.binding.path);
         });
@@ -554,6 +530,8 @@ struct RepositoryWorkspace::State : QObject {
     void refill()
     {
         updating = true;
+        const int scroll = table->verticalScrollBar()->value();
+        const QSignalBlocker selection(table->selectionModel());
         QList<QStringList> rows;
         for (const auto &entry : std::as_const(entries))
             rows.append(rowValues(entry));
@@ -561,17 +539,18 @@ struct RepositoryWorkspace::State : QObject {
         const int row = find(selectedPath);
         if (row >= 0) {
             const QModelIndex selected = proxy->mapFromSource(model->index(row, 0));
-            if (selected.isValid())
+            if (selected.isValid() && table->currentIndex().siblingAtColumn(0) != selected)
                 table->setCurrentIndex(selected);
         }
+        table->verticalScrollBar()->setValue(scroll);
         updating = false;
     }
 
     void updateCatalogState()
     {
         const bool hasMatches = proxy->rowCount() > 0;
-        table->setVisible(hasMatches);
-        empty->setVisible(!hasMatches);
+        table->setVisible(hasMatches || discovery);
+        empty->setVisible(!hasMatches && !discovery);
         empty->setText(entries.isEmpty()
             ? txt("No repositories registered. Add the current checkout below, browse for another, or scan the discovery root.",
                   "Chưa đăng ký kho mã. Thêm checkout hiện tại bên dưới, chọn kho khác hoặc quét thư mục tìm kiếm.")
@@ -695,45 +674,74 @@ struct RepositoryWorkspace::State : QObject {
 
     void discover()
     {
+        if (discovery) return;
         if (approvedRoot.isEmpty()) {
-            status->setText(txt("The approved repository discovery root is unavailable.",
+            status->setStatus(DashboardStatus::State::Error, txt("The approved repository discovery root is unavailable.",
                                 "Thư mục khám phá kho mã đã duyệt không khả dụng."));
             return;
         }
-        QDirIterator scanRoot(approvedRoot, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
-        int inspected = 0;
-        int added = 0;
-        while (scanRoot.hasNext() && inspected < 256 && entries.size() < 128) {
-            const QString candidate = localDirectory(scanRoot.next());
-            ++inspected;
-            if (candidate.isEmpty() || !within(approvedRoot, candidate) || !gitMarker(candidate) || find(candidate) >= 0)
-                continue;
-            Entry entry;
-            entry.binding.path = candidate;
-            entries.append(entry);
-            ++added;
-        }
-        if (selectedPath.isEmpty() && !entries.isEmpty())
-            selectedPath = entries.first().binding.path;
-        refill();
-        publishSelection();
-        showSelection();
-        status->setText(txt("Added %1 binding(s) from %2 immediate folders.",
-                            "Đã thêm %1 liên kết sau khi đọc %2 thư mục trực tiếp.").arg(added).arg(inspected));
-        if (!selectedPath.isEmpty())
-            enqueue(selectedPath);
+        struct Scan { QStringList paths; int inspected = 0; };
+        const auto result = std::make_shared<Scan>();
+        DashboardCommand request;
+        request.loading = DashboardLoad::Background;
+        request.timeoutMs = 15000;
+        request.preflight = [root = approvedRoot, result] {
+            QDirIterator folders(root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+            while (folders.hasNext() && result->inspected < 256) {
+                const auto candidate = localDirectory(folders.next());
+                ++result->inspected;
+                if (!candidate.isEmpty() && within(root, candidate) && gitMarker(candidate))
+                    result->paths.append(candidate);
+            }
+            return QString{};
+        };
+        discovery = new DashboardProcess(std::move(request), this);
+        scan->setEnabled(false);
+        status->setStatus(DashboardStatus::State::Loading,
+            txt("Discovering repositories…", "Đang dò tìm kho mã…"), entries.isEmpty());
+        updateCatalogState();
+        connect(discovery, &DashboardProcess::completed, this, [this, result](const DashboardCommandResult &reply) {
+            std::exchange(discovery, nullptr)->deleteLater();
+            scan->setEnabled(true);
+            if (reply.failure != DashboardCommandResult::Failure::None) {
+                status->setStatus(DashboardStatus::State::Error,
+                    txt("Repository discovery did not finish.", "Dò tìm kho mã chưa hoàn tất."));
+                updateCatalogState();
+                return;
+            }
+            int added = 0;
+            for (const auto &candidate : std::as_const(result->paths)) {
+                if (entries.size() >= 128) break;
+                if (find(candidate) >= 0) continue;
+                Entry entry;
+                entry.binding.path = candidate;
+                entries.append(entry);
+                ++added;
+            }
+            if (selectedPath.isEmpty() && !entries.isEmpty())
+                selectedPath = entries.first().binding.path;
+            refill();
+            publishSelection();
+            showSelection();
+            status->setStatus(entries.isEmpty() ? DashboardStatus::State::Empty : DashboardStatus::State::Success,
+                txt("Added %1 binding(s) from %2 immediate folders.",
+                    "Đã thêm %1 liên kết sau khi đọc %2 thư mục trực tiếp.").arg(added).arg(result->inspected));
+            if (!selectedPath.isEmpty()) enqueue(selectedPath);
+        });
     }
 
     void enqueue(const QString &candidate)
     {
         const int row = find(candidate);
-        if (candidate.isEmpty() || row < 0 || pending.contains(candidate) ||
+        if (candidate.isEmpty() || row < 0 ||
             (samePath(candidate, probing) && probingRevision == entries.at(row).revisionOverride))
             return;
-        if (samePath(candidate, selectedPath))
+        if (samePath(candidate, selectedPath)) {
+            pending.removeAll(candidate);
             pending.prepend(candidate);
-        else
+        } else if (!pending.contains(candidate)) {
             pending.append(candidate);
+        }
         next();
     }
 
@@ -753,8 +761,9 @@ struct RepositoryWorkspace::State : QObject {
             entries[row] = entry;
             model->updateRow(row, rowValues(entry));
             if (samePath(selectedPath, candidate)) {
-                status->setText(entry.error.isEmpty() ? txt("Repository observed locally.", "Đã xác minh kho mã cục bộ.")
-                                                     : txt("Repository validation requires attention.", "Cần xem lại việc xác minh kho mã."));
+                if (!discovery) status->setStatus(entry.error.isEmpty() ? DashboardStatus::State::Success : DashboardStatus::State::Error,
+                    entry.error.isEmpty() ? txt("Repository observed locally.", "Đã xác minh kho mã cục bộ.")
+                                          : txt("Repository validation requires attention.", "Cần xem lại việc xác minh kho mã."));
                 showSelection(false);
                 emit page->selectionChanged(entry.binding);
                 if (entry.observed)
@@ -770,7 +779,8 @@ struct RepositoryWorkspace::State : QObject {
         inspectVerification(this, connection, binding, "History", {}, {},
             [this, binding](const QJsonObject &response, const QString &) {
                 const int row = find(binding.path);
-                if (row < 0 || entries[row].binding.revision != binding.revision || response.value("status") != "PASS")
+                if (row < 0 || entries[row].binding.revision != binding.revision
+                    || entries[row].binding.profile != binding.profile || response.value("status") != "PASS")
                     return;
                 auto &entry = entries[row];
                 entry.recentRuns.clear();
@@ -805,8 +815,9 @@ struct RepositoryWorkspace::State : QObject {
         Entry observation;
         observation.binding = {candidate, {}, entries.at(row).binding.profile};
         observation.revisionOverride = entries.at(row).revisionOverride;
-        if (samePath(selectedPath, candidate))
-            status->setText(txt("Validating local Git state…", "Đang xác minh trạng thái Git cục bộ…"));
+        if (samePath(selectedPath, candidate) && !discovery)
+            status->setStatus(DashboardStatus::State::Loading,
+                txt("Validating local Git state…", "Đang xác minh trạng thái Git cục bộ…"));
         if (localDirectory(candidate).isEmpty() || !gitMarker(candidate)) {
             observation.error = txt("The registered Git worktree is unavailable.", "Worktree Git đã đăng ký không khả dụng.");
             complete(candidate, observation);
@@ -907,7 +918,9 @@ struct RepositoryWorkspace::State : QObject {
     QLineEdit *revision = nullptr;
     QLineEdit *profile = nullptr;
     QLabel *hint = nullptr;
-    QLabel *status = nullptr;
+    DashboardStatus *status = nullptr;
+    DashboardProcess *discovery = nullptr;
+    QTimer filter;
     QLabel *empty = nullptr;
     QLabel *pathLabel = nullptr;
     QLabel *revisionLabel = nullptr;
@@ -1129,7 +1142,7 @@ struct ToolsWorkspace::State : QObject {
         repair = action(controls, "toolRepair");
         version = action(controls, "toolValidate");
         toolsLayout->addLayout(controls);
-        toolModel = new RegistryModel(this);
+        toolModel = new RegistryModel(this, 0);
         toolProxy = new QSortFilterProxyModel(this);
         toolProxy->setSourceModel(toolModel);
         toolProxy->setFilterKeyColumn(-1);

@@ -51,6 +51,7 @@ public:
     void retranslate(bool vietnamese);
     void setAppearance(const DashboardAppearance &appearance);
     void retryPendingConnection();
+    void setTablePreferences(QSettings &preferences) { tablePreferences_ = &preferences; }
     std::function<bool()> connectionChangeAllowed;
 
 signals:
@@ -86,6 +87,7 @@ private:
 
     QList<std::function<void(bool)>> captions_;
     DashboardConnection appliedConnection_;
+    QSettings *tablePreferences_ = nullptr;
     QLineEdit *repository_ = nullptr;
     QLineEdit *revision_ = nullptr;
     QLineEdit *engine_ = nullptr;

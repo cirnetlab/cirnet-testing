@@ -1,5 +1,6 @@
 #include "dashboard_activity.h"
 #include "dashboard_columns.h"
+#include "dashboard_status.h"
 #include "dashboard_typography.h"
 
 #include "dashboard_workflow.h"
@@ -34,6 +35,7 @@
 #include <QTextDocument>
 #include <QStandardItemModel>
 #include <QTableView>
+#include <QScrollBar>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
@@ -309,11 +311,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     facets->addStretch();
     layout->addLayout(facets);
     layout->addWidget(customDates_, 0, Qt::AlignLeft);
-    state_ = new QLabel;
-    state_->setObjectName("activityState");
-    state_->setProperty("muted", true);
-    state_->setTextFormat(Qt::PlainText);
-    state_->setWordWrap(true);
+    state_ = new DashboardStatus("activityState");
     layout->addWidget(state_);
     summary_ = new QLabel;
     summary_->setObjectName("activitySummary");
@@ -342,6 +340,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     auto *split = new QSplitter(Qt::Vertical);
     table_ = new QTableView;
     table_->setObjectName("activityRuns");
+    state_->attachPlaceholder(table_->viewport());
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(monitor ? QAbstractItemView::SingleSelection : QAbstractItemView::ExtendedSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -365,7 +364,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     const auto saveHeader = [this, header] {
         preferences_.setValue(preferencesKey("columns"), header->saveState());
     };
-    new DashboardColumns(table_, preferences_, preferencesKey("columnWidths"), {160, 76, 95, 138, 82, 130, 160});
+    new DashboardColumns(table_, preferences_, preferencesKey("columnWidths"), {160, 76, 95, 138, 82, 130, 160}, false);
     connect(header, &QHeaderView::sectionMoved, this, saveHeader);
     connect(header, &QHeaderView::sortIndicatorChanged, this, saveHeader);
     split->addWidget(table_);
@@ -553,6 +552,9 @@ void DashboardActivity::showColumnsMenu(const QPoint &position)
             preferences_.setValue(preferencesKey("columns"), header->saveState());
         });
     }
+    menu.addSeparator();
+    if (auto *columns = table_->findChild<DashboardColumns *>())
+        columns->addSizingActions(menu);
     menu.exec(position);
 }
 
@@ -670,7 +672,8 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     drawRuns(runs_);
     if (detail_) detail_->clear();
     if (path.isEmpty())
-        state_->setText(text("Select a local repository to view runs.", "Chọn kho mã cục bộ để xem lượt chạy."));
+        state_->setStatus(DashboardStatus::State::Idle,
+            text("Select a local repository to view runs.", "Chọn kho mã cục bộ để xem lượt chạy."));
     if (isVisible()) refresh();
     else cancelActivityRead();
 }
@@ -728,8 +731,8 @@ void DashboardActivity::updateActions()
     next_->setEnabled(actionable && nextOffset_ >= 0);
     copy_->setEnabled(actionable && !id.isEmpty());
     const bool hasRuns = model_->rowCount() > 0;
-    table_->parentWidget()->setVisible(hasRuns);
-    emptyTitle_->parentWidget()->setVisible(!hasRuns);
+    table_->parentWidget()->setVisible(hasRuns || readingActivity_);
+    emptyTitle_->parentWidget()->setVisible(!hasRuns && !readingActivity_);
     const bool filtered = !exactRun_.isEmpty() || !search_->text().trimmed().isEmpty()
         || !kind_->currentData().toString().isEmpty() || !verdict_->currentData().toString().isEmpty()
         || !period_->currentData().toString().isEmpty() || !repositoryFilter_->currentData().toString().isEmpty();
@@ -763,7 +766,8 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
     nextOffset_ = other.nextOffset_;
     observedAt_ = other.observedAt_;
     stale_ = false;
-    state_->setText(other.state_->text());
+    state_->setStatus(runs_.isEmpty() ? DashboardStatus::State::Empty : DashboardStatus::State::Success,
+                      other.state_->text());
     if (changed) drawRuns(runs_);
     else updateActions();
     return true;
@@ -782,6 +786,7 @@ void DashboardActivity::cancelActivityRead()
     activityRead_.clear();
     readingActivity_ = false;
     busy_ = false;
+    state_->setStatus(DashboardStatus::State::Idle, {});
 }
 
 void DashboardActivity::refreshIfStale(int seconds, DashboardLoad loading)
@@ -814,7 +819,8 @@ void DashboardActivity::refresh(DashboardLoad loading)
     requestedGeneration_ = observationGeneration_;
     busy_ = true;
     updateActions();
-    if (interactiveBusy()) state_->setText(text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"));
+    state_->setStatus(DashboardStatus::State::Loading,
+        text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"), runs_.isEmpty());
     QJsonObject request{{"limit", PageSize}, {"offset", offset_}};
     const auto kind = kind_->currentData().toString();
     const auto status = verdict_->currentData().toString();
@@ -858,28 +864,31 @@ void DashboardActivity::refresh(DashboardLoad loading)
                 const bool update = stale_ || previousRuns != runs_ || previousAggregate != aggregate_;
                 stale_ = false;
                 if (update) drawRuns(runs_);
-                state_->setText(runs_.isEmpty() ?
+                auto message = runs_.isEmpty() ?
                     (exactRun_.isEmpty() ? text("No matching local runs.", "Chưa có lượt chạy cục bộ phù hợp.")
                          : text("Run ID %1 was not found in this observation.", "Không tìm thấy ID %1 trong lần quan sát này.")
                                .arg(exactRun_))
                     : text("%1 local matches · %2", "%1 lượt chạy cục bộ · %2")
                         .arg(exactRun_.isEmpty() ? result.value("total").toInt() : runs_.size())
-                        .arg(result.value("observedAt").toString()));
+                        .arg(result.value("observedAt").toString());
                 if (result.value("truncated").toBool() || result.value("unreadable").toInt() > 0)
-                    state_->setText(state_->text() + text(" · Partial scan; totals are provisional",
-                                                          " · Chỉ quét một phần; tổng số là tạm thời"));
+                    message += text(" · Partial scan; totals are provisional", " · Chỉ quét một phần; tổng số là tạm thời");
                 const auto unreadable = result.value("unreadable").toInt();
                 if (unreadable > 0)
-                    state_->setText(state_->text() + text(" · %1 unreadable", " · %1 mục không đọc được").arg(unreadable));
+                    message += text(" · %1 unreadable", " · %1 mục không đọc được").arg(unreadable);
+                state_->setStatus(runs_.isEmpty() ? DashboardStatus::State::Empty : DashboardStatus::State::Success, message);
                 inspect = inspectFocusedRun_ && !runs_.isEmpty();
                 if (inspect) inspectFocusedRun_ = false;
                 if (runObservation) runObservation(result);
             } else {
                 stale_ = true;
                 const auto reason = error.isEmpty() ? response.value("reason").toString(response.value("status").toString()) : error;
-                state_->setText((runs_.isEmpty() ? text("Unavailable · ", "Không khả dụng · ")
-                                              : text("Previous observation · ", "Quan sát trước · ")) + reason);
+                state_->setStatus(DashboardStatus::State::Error,
+                    (runs_.isEmpty() ? text("Unavailable · ", "Không khả dụng · ")
+                                    : text("Previous observation · ", "Quan sát trước · ")) + reason);
             }
+        } else {
+            state_->setStatus(DashboardStatus::State::Idle, {});
         }
         updateActions();
         if (inspect && generation == observationGeneration_) command("Status");
@@ -897,9 +906,23 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
         keep.insert(exactRun_);
     }
     const auto previousCurrent = table_->currentIndex().siblingAtColumn(0).data(Qt::UserRole).toJsonObject().value("runId");
+    const int scroll = table_->verticalScrollBar()->value();
+    QHash<QString, int> rowsById;
+    for (int row = 0; row < model_->rowCount(); ++row)
+        rowsById.insert(model_->index(row, 0).data(Qt::UserRole).toJsonObject().value("runId").toString(), row);
+    QSet<QString> incoming;
+    for (const auto &entry : runs) incoming.insert(entry.toObject().value("runId").toString());
+    const bool updateInPlace = runs.size() == model_->rowCount() && incoming.size() == runs.size()
+        && !incoming.contains(QString{}) && std::all_of(incoming.cbegin(), incoming.cend(),
+            [&rowsById](const QString &id) { return rowsById.contains(id); });
+    auto *header = table_->horizontalHeader();
+    bool sortChanged = false;
     drawing_ = true;
-    table_->setSortingEnabled(false);
-    model_->removeRows(0, model_->rowCount());
+    table_->setUpdatesEnabled(false);
+    if (!updateInPlace) {
+        table_->setSortingEnabled(false);
+        model_->removeRows(0, model_->rowCount());
+    }
     for (const auto &entry : runs) {
         auto run = entry.toObject();
         const auto state = run.value("state").toString();
@@ -917,21 +940,25 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
         const QStringList values{run.value("checkId").toString(), current ? QString{} : verdict, label,
             started.isValid() ? started.toLocalTime().toString("yyyy-MM-dd HH:mm") : QString{}, elapsed,
             QFileInfo(run.value("repository").toString()).fileName(), run.value("runId").toString()};
-        QList<QStandardItem *> row;
-        for (const auto &value : values) {
-            auto *item = new QStandardItem(value);
-            item->setToolTip(value);
-            item->setData(value, SortRole);
-            row << item;
+        if (!updateInPlace) model_->insertRow(model_->rowCount());
+        const int row = updateInPlace ? rowsById.value(run.value("runId").toString()) : model_->rowCount() - 1;
+        for (int column = 0; column < values.size(); ++column) {
+            const auto index = model_->index(row, column);
+            const auto &value = values.at(column);
+            const QVariant typed = column == 3 ? QVariant(started.isValid() ? started.toMSecsSinceEpoch() : qint64(0))
+                : column == 4 ? QVariant(elapsedMs) : QVariant(value);
+            const bool changedSortValue = index.data(SortRole) != typed;
+            const bool changedRecord = column == 0 && index.data(Qt::UserRole).toJsonObject() != run;
+            if (updateInPlace && !changedSortValue && !changedRecord && index.data().toString() == value) continue;
+            QMap<int, QVariant> roles{{Qt::DisplayRole, value}, {Qt::ToolTipRole, value}, {SortRole, typed}};
+            if (column == 0) roles.insert(Qt::UserRole, run);
+            model_->setItemData(index, roles);
+            sortChanged |= changedSortValue && column == header->sortIndicatorSection();
         }
-        row.first()->setData(run, Qt::UserRole);
-        row.at(3)->setData(started.isValid() ? started.toMSecsSinceEpoch() : qint64(0), SortRole);
-        row.at(4)->setData(elapsedMs, SortRole);
-        model_->appendRow(row);
     }
-    table_->setSortingEnabled(true);
+    if (!updateInPlace) table_->setSortingEnabled(true);
+    else if (sortChanged) model_->sort(header->sortIndicatorSection(), header->sortIndicatorOrder());
     auto *selection = table_->selectionModel();
-    auto *header = table_->horizontalHeader();
     int visual = 0;
     while (visual < header->count() - 1 && table_->isColumnHidden(header->logicalIndex(visual))) ++visual;
     QModelIndex focus;
@@ -946,6 +973,8 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
         selection->setCurrentIndex(focus, QItemSelectionModel::NoUpdate);
         if (!exactRun_.isEmpty()) table_->scrollTo(focus);
     }
+    if (exactRun_.isEmpty()) table_->verticalScrollBar()->setValue(scroll);
+    table_->setUpdatesEnabled(true);
     drawing_ = false;
     updateBaseline();
     updateActions();

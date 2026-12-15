@@ -9,6 +9,7 @@
 class QComboBox;
 class QDateEdit;
 class QLabel;
+class DashboardStatus;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -67,7 +68,8 @@ private:
     QString exactRun_, displayedRun_;
     QJsonArray runs_;
     QJsonObject aggregate_;
-    QLabel *state_, *summary_, *plans_ = nullptr, *benchmarkTrend_ = nullptr;
+    DashboardStatus *state_;
+    QLabel *summary_, *plans_ = nullptr, *benchmarkTrend_ = nullptr;
     QLabel *emptyTitle_ = nullptr;
     QLabel *emptyHelp_ = nullptr;
     QLineEdit *search_;

@@ -1,6 +1,7 @@
 #include "dashboard.h"
 #include "dashboard_icons.h"
 #include "dashboard_columns.h"
+#include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_activity.h"
 #include "dashboard_cards.h"
@@ -10,6 +11,7 @@
 #include <QStyledItemDelegate>
 #include "dashboard_pages.h"
 #include "dashboard_process.h"
+#include "dashboard_status.h"
 #include "dashboard_settings.h"
 #include "dashboard_workflow.h"
 
@@ -50,39 +52,30 @@
 #include <QSortFilterProxyModel>
 #include <QTabWidget>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextFragment>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <array>
 #include <utility>
 
-class DashboardRecordModel final : public QAbstractTableModel {
+class DashboardRecordModel final : public DashboardTableRows {
 public:
-    using QAbstractTableModel::QAbstractTableModel;
-    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : rows_.size(); }
-    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : 4; }
-    QVariant data(const QModelIndex &index, int role) const override {
-        if (!index.isValid() || index.row() >= rows_.size() || (role != Qt::DisplayRole && role != Qt::ToolTipRole))
-            return {};
-        return rows_.at(index.row()).value(index.column());
+    explicit DashboardRecordModel(QObject *parent = nullptr) : DashboardTableRows(2, parent)
+    {
+        setHeaders({"Task", "Readiness", "ID", "Revision"});
     }
-    QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
-        return orientation == Qt::Horizontal && role == Qt::DisplayRole ? headings_.value(section) : QVariant{};
+
+    void replace(QList<QStringList> values, const QStringList &headings)
+    {
+        setHeaders(headings);
+        setRows(std::move(values));
     }
-    void replace(QVector<QStringList> values, QStringList headings) {
-        if (rows_ == values && headings_ == headings) return;
-        beginResetModel();
-        rows_ = std::move(values);
-        headings_ = std::move(headings);
-        endResetModel();
-    }
-private:
-    QVector<QStringList> rows_;
-    QStringList headings_;
 };
 
 namespace {
@@ -651,6 +644,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     surface_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     dataPage_ = scrollingPage();
     settings_ = new DashboardSettings(connection_, light_, vietnamese_, fontSize_, automatic);
+    settings_->setTablePreferences(preferences_);
     settings_->setAppearance(appearance_);
     target_ = {connection_.repository, connection_.revision, {}};
     updateSearchContext();
@@ -780,6 +774,8 @@ QWidget *Dashboard::makeRecordWorkspace()
     toolbar->addWidget(recordColumns_);
     toolbar->addWidget(inspectorToggle_);
     layout->addLayout(toolbar);
+    taskStatus_ = new DashboardStatus("taskTableStatus");
+    layout->addWidget(taskStatus_);
 
     recordsSplit_ = new QSplitter(Qt::Horizontal);
     recordsSplit_->setChildrenCollapsible(false);
@@ -795,6 +791,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     table_->setModel(recordProxy_);
     table_->setSortingEnabled(true);
     table_->setObjectName("records");
+    taskStatus_->attachPlaceholder(table_->viewport());
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -853,7 +850,10 @@ QWidget *Dashboard::makeRecordWorkspace()
     recordsSplit_->setStretchFactor(1, 5);
     recordsSplit_->setSizes({610, 500});
 
-    connect(filter_, &QLineEdit::textChanged, this, &Dashboard::fillRecords);
+    taskFilterTimer_.setSingleShot(true);
+    taskFilterTimer_.setInterval(100);
+    connect(&taskFilterTimer_, &QTimer::timeout, this, &Dashboard::filterTasksInBackground);
+    connect(filter_, &QLineEdit::textChanged, this, &Dashboard::queueRecordFilter);
     connect(stateFilter_, &QComboBox::currentIndexChanged, this, &Dashboard::fillRecords);
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
         [this](const QModelIndex &index) { selectRecord(recordProxy_->mapToSource(index).row()); });
@@ -1037,7 +1037,10 @@ void Dashboard::installColumnMenu(QTableView *table, const QString &preference)
     header->setSectionsMovable(true);
     const auto saved = preferences_.value(preference).toByteArray();
     if (!saved.isEmpty() && header->restoreState(saved)) table->showColumn(0);
-    new DashboardColumns(table, preferences_, preference + "Widths", {265, 135, 100, 190});
+    if (auto *columns = table->findChild<DashboardColumns *>())
+        columns->useHostMenu();
+    else
+        new DashboardColumns(table, preferences_, preference + "Widths", {265, 135, 100, 190}, false);
     header->setContextMenuPolicy(Qt::CustomContextMenu);
     const auto save = [this, header, preference] { preferences_.setValue(preference, header->saveState()); };
     connect(header, &QHeaderView::sectionMoved, this, save);
@@ -1071,6 +1074,9 @@ void Dashboard::showColumnMenu(QTableView *table, const QString &preference, con
             preferences_.setValue(preference, table->horizontalHeader()->saveState());
         });
     }
+    menu.addSeparator();
+    if (auto *columns = table->findChild<DashboardColumns *>())
+        columns->addSizingActions(menu);
     menu.exec(at);
 }
 
@@ -1280,6 +1286,7 @@ void Dashboard::requestNext()
         if (requests_.isEmpty() || !foregroundRequests_.contains(requests_.first())
             || foregroundRequests_.contains(activeQuery_)) {
             updateChrome();
+            updateTaskLoading();
             return;
         }
         // An obsolete speculative read must not block an interactive read.
@@ -1289,12 +1296,14 @@ void Dashboard::requestNext()
     }
     if (requests_.isEmpty()) {
         updateChrome();
+        updateTaskLoading();
         return;
     }
     activeQuery_ = requests_.takeFirst();
     activeCheckpoint_ = activeQuery_ == "Continuity" ? selectedCheckpoint_ : QString{};
     const auto loading = foregroundRequests_.contains(activeQuery_) ? DashboardLoad::Foreground : DashboardLoad::Background;
     updateChrome();
+    updateTaskLoading();
     client_.request(connection_, activeQuery_, activeCheckpoint_, loading);
 }
 
@@ -1650,6 +1659,7 @@ void Dashboard::readRecords()
     const auto key = pageKey();
     const bool tasks = key == "Tasks";
     recordLists_->setCurrentWidget(tasks ? static_cast<QWidget *>(table_) : documents_);
+    taskStatus_->setVisible(tasks);
     stateFilter_->setVisible(tasks);
     recordColumns_->setVisible(tasks);
     filter_->setPlaceholderText(tasks ? label("Search tasks", "Tìm nhiệm vụ")
@@ -1723,28 +1733,91 @@ void Dashboard::readRecords()
     fillRecords();
 }
 
+Dashboard::FilteredTasks Dashboard::filterTasks(const QVector<Record> &records, const QString &text,
+                                                const QString &state, bool vietnamese)
+{
+    FilteredTasks matches;
+    for (int index = 0; index < records.size(); ++index) {
+        const auto &record = records.at(index);
+        if (!state.isEmpty() && record.state != state) continue;
+        const auto readiness = historicalReadiness(record.state, vietnamese);
+        if (!text.isEmpty()
+            && !(record.id + ' ' + record.title + ' ' + record.state + ' ' + readiness).contains(text, Qt::CaseInsensitive))
+            continue;
+        matches.indexes.append(index);
+        matches.rows.append({record.title, readiness, record.id, record.revision});
+    }
+    return matches;
+}
+
+void Dashboard::queueRecordFilter()
+{
+    if (pageKey() != "Tasks" || records_.size() < 512) {
+        fillRecords();
+        return;
+    }
+    ++taskFilterGeneration_;
+    taskFiltering_ = true;
+    updateTaskLoading();
+    taskFilterTimer_.start();
+}
+
+void Dashboard::filterTasksInBackground()
+{
+    if (pageKey() != "Tasks" || taskFilterRunning_) return;
+    taskFilterRunning_ = true;
+    const auto generation = taskFilterGeneration_;
+    auto *watcher = new QFutureWatcher<FilteredTasks>(this);
+    connect(watcher, &QFutureWatcher<FilteredTasks>::finished, this, [this, watcher, generation] {
+        watcher->deleteLater();
+        taskFilterRunning_ = false;
+        if (pageKey() != "Tasks" || !taskFiltering_) return;
+        if (generation != taskFilterGeneration_) {
+            if (!taskFilterTimer_.isActive()) filterTasksInBackground();
+            return;
+        }
+        taskFiltering_ = false;
+        auto matches = watcher->result();
+        displayRecords(std::move(matches.indexes), std::move(matches.rows));
+    });
+    const auto text = filter_->text().trimmed();
+    const auto state = stateFilter_->currentData().toString();
+    watcher->setFuture(QtConcurrent::run([records = records_, text, state, vi = vietnamese_] {
+        return filterTasks(records, text, state, vi);
+    }));
+}
+
 void Dashboard::fillRecords()
 {
-    const bool tasks = pageKey() == "Tasks";
+    taskFilterTimer_.stop();
+    ++taskFilterGeneration_;
+    taskFiltering_ = false;
     const auto text = filter_->text().trimmed();
-    const auto state = tasks ? stateFilter_->currentData().toString() : QString{};
-    const QSignalBlocker blockedTable(table_->selectionModel());
-    const QSignalBlocker blockedDocuments(documents_);
-    QVector<QStringList> rows;
-    documents_->clear();
-    visibleRecords_.clear();
-    int active = -1;
+    if (pageKey() == "Tasks") {
+        auto matches = filterTasks(records_, text, stateFilter_->currentData().toString(), vietnamese_);
+        displayRecords(std::move(matches.indexes), std::move(matches.rows));
+        return;
+    }
+    QList<int> visible;
     for (int index = 0; index < records_.size(); ++index) {
         const auto &record = records_.at(index);
-        const auto readiness = tasks ? historicalReadiness(record.state, vietnamese_) : QString{};
-        if ((!state.isEmpty() && record.state != state)
-            || (!text.isEmpty() && !(record.id + " " + record.title + " " + record.state + " " + readiness).contains(text, Qt::CaseInsensitive)))
-            continue;
-        const int row = visibleRecords_.size();
-        visibleRecords_.append(index);
-        if (tasks) {
-            rows.append({record.title, readiness, record.id, record.revision});
-        } else {
+        if (text.isEmpty() || (record.id + ' ' + record.title + ' ' + record.state).contains(text, Qt::CaseInsensitive))
+            visible.append(index);
+    }
+    displayRecords(std::move(visible));
+}
+
+void Dashboard::displayRecords(QList<int> visible, QList<QStringList> rows)
+{
+    const bool tasks = pageKey() == "Tasks";
+    const QSignalBlocker blockedTable(table_->selectionModel());
+    const QSignalBlocker blockedDocuments(documents_);
+    if (!tasks) documents_->clear();
+    visibleRecords_ = std::move(visible);
+    int active = -1;
+    for (int row = 0; row < visibleRecords_.size(); ++row) {
+        const auto &record = records_.at(visibleRecords_.at(row));
+        if (!tasks) {
             auto *entry = new QListWidgetItem(navigationIcon(8, light_ ? QColor("#2867b8") : QColor("#88c6ff")),
                                                record.title, documents_);
             entry->setToolTip(record.title);
@@ -1758,14 +1831,42 @@ void Dashboard::fillRecords()
         recordModel_->replace(std::move(rows), {label("Task", "Nhiệm vụ"), label("Readiness", "Mức sẵn sàng"),
             "ID", label("Revision", "Revision")});
         const auto index = recordProxy_->mapFromSource(recordModel_->index(active, 0));
-        table_->setCurrentIndex(index);
-        if (index.isValid()) table_->scrollTo(index, QAbstractItemView::EnsureVisible);
+        if (table_->currentIndex().siblingAtColumn(0) != index) {
+            table_->setCurrentIndex(index);
+            if (index.isValid()) table_->scrollTo(index, QAbstractItemView::EnsureVisible);
+        }
     } else {
         documents_->setCurrentRow(active);
     }
     recordCount_->setText(QStringLiteral("%1 / %2").arg(visibleRecords_.size()).arg(records_.size()));
     recordCount_->setToolTip(label("Visible records / total records", "Hồ sơ đang hiển thị / tổng hồ sơ"));
     selectRecord(active);
+    updateTaskLoading();
+}
+
+void Dashboard::updateTaskLoading()
+{
+    if (!taskStatus_) return;
+    using State = DashboardStatus::State;
+    if (pageKey() != "Tasks") {
+        taskFiltering_ = false;
+        taskStatus_->setStatus(State::Idle, {});
+        return;
+    }
+    const bool pending = activeQuery_ == "Tasks" || requests_.contains("Tasks");
+    const bool empty = !recordModel_->rowCount();
+    if (pending || taskFiltering_) {
+        taskStatus_->setStatus(State::Loading,
+            taskFiltering_ ? label("Filtering tasks…", "Đang lọc nhiệm vụ…")
+            : empty ? label("Loading tasks…", "Đang tải nhiệm vụ…")
+                    : label("Refreshing tasks…", "Đang làm mới nhiệm vụ…"), empty && !responses_.contains("Tasks"));
+    } else if (queryErrors_.contains("Tasks")) {
+        taskStatus_->setStatus(State::Error, queryErrors_.value("Tasks"));
+    } else if (empty && responses_.contains("Tasks")) {
+        taskStatus_->setStatus(State::Empty, label("No matching tasks.", "Không có nhiệm vụ phù hợp."));
+    } else {
+        taskStatus_->setStatus(responses_.contains("Tasks") ? State::Success : State::Idle, {});
+    }
 }
 
 const Dashboard::Record *Dashboard::selectedRecord() const

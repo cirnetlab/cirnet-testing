@@ -1,6 +1,7 @@
 #include "dashboard_settings.h"
 #include "dashboard_color_contrast.h"
 #include "dashboard_color_picker.h"
+#include "dashboard_columns.h"
 #include "dashboard_process.h"
 #include "dashboard_status.h"
 #include "dashboard_icons.h"
@@ -31,6 +32,7 @@
 #include <QRegularExpression>
 #include <QProcess>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStyleOptionButton>
 #include <QVBoxLayout>
@@ -1036,12 +1038,20 @@ void DashboardSettings::updateAppearanceControls()
 }
 
 namespace {
+class StorageUsageItem final : public QTableWidgetItem {
+public:
+    bool operator<(const QTableWidgetItem &other) const override
+    {
+        return data(Qt::UserRole).toLongLong() < other.data(Qt::UserRole).toLongLong();
+    }
+};
+
 class StorageDialog final : public QDialog {
 public:
     StorageDialog(DashboardConnection connection, bool vietnamese, std::function<bool()> canConfigure,
-                  std::function<void()> configurationChanged, QWidget *parent)
+                  std::function<void()> configurationChanged, QSettings *preferences, QWidget *parent)
         : QDialog(parent), connection_(std::move(connection)), vietnamese_(vietnamese),
-          canConfigure_(std::move(canConfigure)), configurationChanged_(std::move(configurationChanged))
+          canConfigure_(std::move(canConfigure)), configurationChanged_(std::move(configurationChanged)), preferences_(preferences)
     {
         setObjectName("storageManager");
         setWindowTitle(trText("Storage management", "Quản lý lưu trữ"));
@@ -1128,11 +1138,12 @@ private:
         return widget;
     }
 
-    QVBoxLayout *page(const QString &title, QVBoxLayout **footer = nullptr)
+    QVBoxLayout *page(const QString &title, QVBoxLayout **footer = nullptr, bool reserveScrollGutter = false)
     {
         auto *scroll = new QScrollArea;
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
+        if (reserveScrollGutter) scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         scroll->viewport()->setObjectName("dashboardViewport");
         auto *body = new QWidget;
         body->setObjectName("dashboardContent");
@@ -1237,7 +1248,7 @@ private:
 
     void buildRepositories()
     {
-        auto *layout = page(trText("Repositories", "Kho mã"));
+        auto *layout = page(trText("Repositories", "Kho mã"), nullptr, true);
         auto *toolbar = new QHBoxLayout;
         search_ = new QLineEdit;
         search_->setObjectName("storageSearch");
@@ -1264,6 +1275,17 @@ private:
         table_->setSelectionMode(QAbstractItemView::SingleSelection);
         table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table_->verticalHeader()->hide();
+        if (preferences_) {
+            auto *header = table_->horizontalHeader();
+            const QString key = QStringLiteral("workspace/storageRepositoryColumns");
+            header->setSectionsMovable(true);
+            table_->setSortingEnabled(true);
+            if (!header->restoreState(preferences_->value(key).toByteArray())) table_->sortItems(0, Qt::AscendingOrder);
+            new DashboardColumns(table_, *preferences_, key + "Widths", {310, 130, 135});
+            const auto save = [this, header, key] { preferences_->setValue(key, header->saveState()); };
+            connect(header, &QHeaderView::sectionMoved, this, save);
+            connect(header, &QHeaderView::sortIndicatorChanged, this, save);
+        }
         layout->addWidget(table_, 1);
         repositoryStatus_ = new DashboardStatus("storageRepositoryStatus");
         layout->addWidget(repositoryStatus_);
@@ -1280,6 +1302,7 @@ private:
         repositoryPath_->setAccessibleName(trText("Resolved path", "Đường dẫn đã phân giải"));
         repositoryPath_->setReadOnly(true);
         openPath_ = button(trText("Open folder", "Mở thư mục"), "storageOpenPath");
+        openPath_->setEnabled(false);
         openPath_->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
         connect(repositoryPath_, &QLineEdit::textChanged, repositoryPath_, &QWidget::setToolTip);
         row->addWidget(repositoryPath_, 1);
@@ -1288,7 +1311,10 @@ private:
         repositoryHealth_ = new DashboardStatus("storageRepositoryHealth");
         locations->addWidget(repositoryHealth_);
         connect(refresh_, &QPushButton::clicked, this, [this] { inspect(false); });
-        connect(search_, &QLineEdit::textChanged, this, &StorageDialog::showRepositories);
+        filter_.setSingleShot(true);
+        filter_.setInterval(100);
+        connect(search_, &QLineEdit::textChanged, this, [this] { filter_.start(); });
+        connect(&filter_, &QTimer::timeout, this, &StorageDialog::showRepositories);
         connect(table_, &QTableWidget::currentCellChanged, this, [this] { showRepositoryPaths(); });
         connect(pathType_, &QComboBox::currentIndexChanged, this, &StorageDialog::showPath);
         connect(openPath_, &QPushButton::clicked, this, [this] { probePath(true); });
@@ -1485,37 +1511,57 @@ private:
 
     void showRepositories()
     {
+        filter_.stop();
         const auto term = QDir::fromNativeSeparators(search_->text().trimmed());
-        const auto current = table_->currentRow() >= 0 ? table_->item(table_->currentRow(), 0)->text() : QString{};
+        const auto *current = table_->item(table_->currentRow(), 0);
+        const auto selectedPath = current ? current->data(Qt::UserRole).toJsonObject().value("checkout").toString() : QString{};
+        const int scroll = table_->verticalScrollBar()->value();
         const QSignalBlocker blocker(table_);
         table_->setUpdatesEnabled(false);
-        table_->setRowCount(0);
-        rows_ = {};
-        int selected = 0;
+        const bool sorted = table_->isSortingEnabled();
+        table_->setSortingEnabled(false);
+        int count = 0;
         const auto repositories = inventory_.value("repositories").toArray();
         for (const auto &value : repositories) {
             const auto repo = value.toObject();
             const auto id = repo.value("id").toString();
             const auto path = QDir::fromNativeSeparators(repo.value("checkout").toString());
             if (!id.contains(term, Qt::CaseInsensitive) && !path.contains(term, Qt::CaseInsensitive)) continue;
-            const auto index = table_->rowCount();
-            table_->insertRow(index);
-            rows_.append(repo);
+            const int index = count++;
+            if (index == table_->rowCount()) {
+                table_->insertRow(index);
+                table_->setItem(index, 0, new QTableWidgetItem);
+                table_->setItem(index, 1, new StorageUsageItem);
+                table_->setItem(index, 2, new QTableWidgetItem);
+            }
             const auto health = repo.value("health").toString();
             const auto measured = repo.value("bytes").isDouble();
-            auto *name = new QTableWidgetItem(id);
+            auto *name = table_->item(index, 0);
+            name->setText(id);
+            name->setData(Qt::UserRole, repo);
             name->setToolTip(QDir::toNativeSeparators(path));
-            table_->setItem(index, 0, name);
-            table_->setItem(index, 1, new QTableWidgetItem(measured ? size(repo.value("bytes").toInteger()) : QStringLiteral("—")));
-            auto *state = new QTableWidgetItem(health == "PASS" ? trText("Ready", "Sẵn sàng")
+            auto *usage = table_->item(index, 1);
+            usage->setText(measured ? size(repo.value("bytes").toInteger()) : QStringLiteral("—"));
+            usage->setData(Qt::UserRole, repo.value("bytes").toInteger(-1));
+            auto *state = table_->item(index, 2);
+            state->setText(health == "PASS" ? trText("Ready", "Sẵn sàng")
                 : health == "BLOCKED" ? (measured ? trText("Partial", "Một phần") : trText("Blocked", "Bị chặn"))
                 : trText("Local defaults", "Mặc định"));
             state->setToolTip(repo.value("reason").toString());
-            table_->setItem(index, 2, state);
-            if (id == current || (current.isEmpty() && path.compare(QDir::fromNativeSeparators(connection_.repository), pathCase) == 0))
-                selected = index;
         }
-        if (table_->rowCount()) table_->selectRow(selected);
+        table_->setRowCount(count);
+        table_->setSortingEnabled(sorted);
+        int selected = 0;
+        const auto preferred = selectedPath.isEmpty() ? connection_.repository : selectedPath;
+        for (int index = 0; index < count; ++index) {
+            const auto path = table_->item(index, 0)->data(Qt::UserRole).toJsonObject().value("checkout").toString();
+            if (QDir::fromNativeSeparators(path).compare(QDir::fromNativeSeparators(preferred), pathCase) == 0) {
+                selected = index;
+                break;
+            }
+        }
+        if (count) table_->selectRow(selected);
+        table_->verticalScrollBar()->setValue(scroll);
         table_->setUpdatesEnabled(true);
         showRepositoryPaths();
         if (!inventory_.isEmpty() && !pending(Work::Inventory)) {
@@ -1529,7 +1575,8 @@ private:
     void showRepositoryPaths()
     {
         const auto index = table_->currentRow();
-        const auto selected = index < 0 ? QJsonObject{} : rows_.at(index).toObject();
+        const auto *row = table_->item(index, 0);
+        const auto selected = row ? row->data(Qt::UserRole).toJsonObject() : QJsonObject{};
         const QSignalBlocker blocker(pathType_);
         pathType_->clear();
         for (const auto &[key, title] : QList<std::pair<QString, QString>>{
@@ -1857,6 +1904,7 @@ private:
     bool vietnamese_;
     std::function<bool()> canConfigure_;
     std::function<void()> configurationChanged_;
+    QSettings *preferences_;
     QTabWidget *tabs_ = nullptr;
     QLineEdit *root_ = nullptr, *discovery_ = nullptr, *search_ = nullptr, *repositoryPath_ = nullptr, *target_ = nullptr;
     QLabel *source_ = nullptr;
@@ -1871,7 +1919,7 @@ private:
     std::array<DashboardProcess *, static_cast<size_t>(Work::Count)> jobs_{};
     DashboardProcess *pathProbe_ = nullptr;
     QJsonObject inventory_;
-    QJsonArray rows_;
+    QTimer filter_;
     Review configuration_, transfer_;
     QString pathReason_, checkedPath_;
     bool closing_ = false;
@@ -1886,7 +1934,7 @@ private:
 void DashboardSettings::openStorage()
 {
     auto *dialog = new StorageDialog(appliedConnection_, vietnamese_, connectionChangeAllowed,
-        [this] { emit connectionSaved(appliedConnection_); }, this);
+        [this] { emit connectionSaved(appliedConnection_); }, tablePreferences_, this);
     dialog->open();
 }
 

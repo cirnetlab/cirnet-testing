@@ -30,6 +30,7 @@ class QStackedWidget;
 class QTableView;
 class QSortFilterProxyModel;
 class DashboardRecordModel;
+class DashboardStatus;
 class QTextBrowser;
 
 class Dashboard final : public QMainWindow {
@@ -89,6 +90,15 @@ private:
     void renderPage();
     void readRecords();
     void fillRecords();
+    void queueRecordFilter();
+    void filterTasksInBackground();
+    void updateTaskLoading();
+    struct FilteredTasks {
+        QList<int> indexes;
+        QList<QStringList> rows;
+    };
+    static FilteredTasks filterTasks(const QVector<Record> &records, const QString &text, const QString &state, bool vietnamese);
+    void displayRecords(QList<int> visible, QList<QStringList> rows = {});
     void selectRecord(int row);
     const Record *selectedRecord() const;
     void openRecord(const QString &highlight = {});
@@ -122,6 +132,11 @@ private:
     QString recordsUnavailable_;
     QVector<Record> records_;
     QVector<int> visibleRecords_;
+    QTimer taskFilterTimer_;
+    quint64 taskFilterGeneration_ = 0;
+    bool taskFiltering_ = false;
+    bool taskFilterRunning_ = false;
+    DashboardStatus *taskStatus_ = nullptr;
     QString selectedId_;
     QString inspectedId_;
     QString inspectedRevision_;

@@ -2,16 +2,26 @@
 
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 class QHeaderView;
+class QMenu;
 class QSettings;
+class QShortcut;
 class QTableView;
+class QWidget;
 
 class DashboardColumns final : public QObject {
+    Q_OBJECT
+
 public:
-    DashboardColumns(QTableView *table, QSettings &settings, const QString &key, QList<int> preferred = {});
+    DashboardColumns(QTableView *table, QSettings &settings, const QString &key,
+                     QList<int> preferred = {}, bool standaloneMenu = true);
+    void addSizingActions(QMenu &menu);
+    void useHostMenu();
     void fitContents();
+    void resetWidths();
 
 protected:
     bool eventFilter(QObject *target, QEvent *event) override;
@@ -20,6 +30,11 @@ private:
     void schedule();
     void allocate();
     void saveWidths();
+    int separatorAt(int x) const;
+    int edgeOf(int logical) const;
+    void showGuide(int logical);
+    void endBodyResize();
+    void fitColumn(int logical);
 
     QTableView *table_;
     QHeaderView *header_;
@@ -27,7 +42,14 @@ private:
     QString key_;
     QList<int> preferred_;
     QList<int> manual_;
+    QPointer<QWidget> guide_;
+    QShortcut *shortcut_ = nullptr;
+    int draggedColumn_ = -1;
+    int headerHandle_ = -1;
+    int startX_ = 0;
+    int startWidth_ = 0;
     bool pending_ = false;
+    bool standaloneMenu_;
     bool applying_ = false;
     bool pointerDown_ = false;
     bool resized_ = false;

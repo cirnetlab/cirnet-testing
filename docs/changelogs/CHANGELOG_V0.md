@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Share Dashboard column resizing from headers and table bodies, with
+  content fitting and width reset. Reduce table updates and retain visible
+  data during refresh.
+
 - Show task-specific loading states in Storage Management and keep unrelated
   controls responsive while storage commands run.
 

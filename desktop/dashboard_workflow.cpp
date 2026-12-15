@@ -1,6 +1,7 @@
 
 #include "dashboard_workflow.h"
 #include "dashboard_columns.h"
+#include "dashboard_status.h"
 #include "dashboard_typography.h"
 #include "dashboard_process.h"
 #include "dashboard_icons.h"
@@ -346,13 +347,7 @@ public:
             header->setSectionsClickable(true);
             for (int column = 0; column < headers.size(); ++column)
                 table->horizontalHeaderItem(column)->setToolTip(headers.at(column));
-            auto *columns = new DashboardColumns(table, preferences, "workspace/columns/" + name, {45, 300, 175});
-            header->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(header, &QHeaderView::customContextMenuRequested, table, [&copy, header, table, columns](const QPoint &point) {
-                QMenu menu(table);
-                auto *fit = menu.addAction(copy("Fit columns to contents", "Vừa độ rộng theo nội dung"));
-                if (menu.exec(header->mapToGlobal(point)) == fit) columns->fitContents();
-            });
+            new DashboardColumns(table, preferences, "workspace/columns/" + name, {45, 300, 175});
             auto *actions = new QHBoxLayout;
             auto *add = button(actions, copy("Add row", "Thêm dòng"), "");
             auto *remove = button(actions, copy("Remove selected row", "Xóa dòng đã chọn"), "");
@@ -2095,9 +2090,7 @@ public:
         historyOpen_ = button(historyActions, copy_("Inspect", "Xem kết quả"), "verificationInspect");
         historyWrite_ = button(historyActions, copy_("Export JSON", "Xuất JSON"), "verificationExport");
         historyLayout->addLayout(historyActions);
-        historyStatus_ = caption({});
-        historyStatus_->setObjectName("verificationHistoryStatus");
-        historyStatus_->hide();
+        historyStatus_ = new DashboardStatus("verificationHistoryStatus");
         historyLayout->addWidget(historyStatus_);
         if (benchmark_) {
             auto *comparison = new QHBoxLayout;
@@ -2121,6 +2114,7 @@ public:
         historyLayout->addLayout(historySamples_);
         historyOutput_ = textArea(true, "verificationHistoryOutput");
         historyLayout->addWidget(historyOutput_, 1);
+        historyStatus_->attachPlaceholder(historyOutput_->viewport());
         tabs->addTab(history, benchmark ? copy_("Compare saved runs", "So sánh các lượt đo")
                                        : copy_("Test reports", "Báo cáo kiểm thử"));
         if (benchmark_) {
@@ -2828,16 +2822,22 @@ private:
     }
 
     void historyAction(const QString &action, QJsonObject request = {}) {
+        if (historyBusy_) return;
         if (action == "History") ++historyGeneration_;
         historyBusy_ = true;
-        historyStatus_->show();
-        historyStatus_->setText(copy_("Reading run history…", "Đang đọc lịch sử lượt chạy…"));
+        historyStatus_->setStatus(DashboardStatus::State::Loading,
+            action == "History" ? copy_("Reading run history…", "Đang đọc lịch sử lượt chạy…")
+                                 : copy_("Reading report evidence…", "Đang đọc bằng chứng báo cáo…"),
+            action == "History" && history_.isEmpty() && historyOutput_->toPlainText().isEmpty());
         controls();
         if (action != "History")
             request.insert("runId", historyRun_->currentData().toString());
         submit(action, request, [this, action](const auto &response, const auto &error) {
             const auto result = response.value("result").toObject();
-            historyStatus_->setText(responseMessage(response, error));
+            const bool passed = response.value("status") == "PASS";
+            historyStatus_->setStatus(!passed ? DashboardStatus::State::Error
+                : action == "History" && result.value("runs").toArray().isEmpty() ? DashboardStatus::State::Empty
+                : DashboardStatus::State::Success, responseMessage(response, error));
             if (action == "History" && response.value("status") == "PASS") {
                 replaceHistory(result.value("runs").toArray());
             } else if (action == "Export" && response.value("status") == "PASS") {
@@ -2847,7 +2847,8 @@ private:
                     return run.value("runId") == id;
                 });
                 if (id.isEmpty() || report.value("runId") != id) {
-                    historyStatus_->setText(copy_("The selected report could not be read.", "Không thể đọc báo cáo đã chọn."));
+                    historyStatus_->setStatus(DashboardStatus::State::Error,
+                        copy_("The selected report could not be read.", "Không thể đọc báo cáo đã chọn."));
                     historyBusy_ = false;
                     controls();
                     return;
@@ -2855,18 +2856,19 @@ private:
                 const auto path = chooseReportExportPath(this, copy_("Export report", "Xuất báo cáo"),
                     copy_("JSON reports (*.json)", "Báo cáo JSON (*.json)"), "json");
                 if (path.isEmpty()) {
-                    historyStatus_->setText(copy_("Export cancelled.", "Đã hủy xuất báo cáo."));
+                    historyStatus_->setStatus(DashboardStatus::State::Idle, copy_("Export cancelled.", "Đã hủy xuất báo cáo."));
                 } else if (QFileInfo(path).suffix().compare("json", Qt::CaseInsensitive) != 0 ||
                            (source != history_.cend() && reportExportOverwritesSource(path, source->value("reportPath").toString()))) {
-                    historyStatus_->setText(copy_("Choose a different JSON file from the source report.",
-                                           "Hãy chọn tệp JSON khác với báo cáo gốc."));
+                    historyStatus_->setStatus(DashboardStatus::State::Error,
+                        copy_("Choose a different JSON file from the source report.", "Hãy chọn tệp JSON khác với báo cáo gốc."));
                 } else {
                     QSaveFile file(path);
                     const auto contents = QJsonDocument(report).toJson();
                     if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit())
-                        historyStatus_->setText(copy_("The report could not be exported.", "Không thể xuất báo cáo."));
+                        historyStatus_->setStatus(DashboardStatus::State::Error,
+                            copy_("The report could not be exported.", "Không thể xuất báo cáo."));
                     else
-                        historyStatus_->setText(copy_("Report exported.", "Đã xuất báo cáo."));
+                        historyStatus_->setStatus(DashboardStatus::State::Success, copy_("Report exported.", "Đã xuất báo cáo."));
                 }
             } else {
                 showResult(historySamples_, result);
@@ -2914,7 +2916,7 @@ private:
     QLabel *status_ = nullptr;
     QPlainTextEdit *output_ = nullptr;
     QPlainTextEdit *historyOutput_ = nullptr;
-    QLabel *historyStatus_ = nullptr;
+    DashboardStatus *historyStatus_ = nullptr;
     QLabel *context_ = nullptr;
     QSplitter *benchmarkSplit_ = nullptr;
     QPushButton *recovery_ = nullptr;

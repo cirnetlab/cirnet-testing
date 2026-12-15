@@ -1341,6 +1341,204 @@
           }
         }
       ]
+    },
+    {
+      "versions": [
+        {
+          "revisionNumber": 1,
+          "savedAt": "2026-12-15T01:12:16.2681116Z",
+          "record": {
+            "id": "dashboard-table-ux",
+            "kind": "plan",
+            "title": "Dashboard table processing, resizing and loading UX",
+            "parentId": null,
+            "scope": "repository",
+            "repository": "cirnet-testing",
+            "revision": "8a25368f0724f0bbb636e97dae8c26598e544c11",
+            "paths": [
+              "desktop/dashboard_columns.cpp",
+              "desktop/dashboard_columns.h",
+              "desktop/dashboard.cpp",
+              "desktop/dashboard.h",
+              "desktop/dashboard_activity.cpp",
+              "desktop/dashboard_activity.h",
+              "desktop/dashboard_registry.cpp",
+              "desktop/dashboard_settings.cpp",
+              "desktop/dashboard_workflow.cpp",
+              "desktop/dashboard_status.cpp",
+              "desktop/dashboard_process.cpp",
+              "desktop/tests",
+              "desktop/CMakeLists.txt",
+              "en/docs/development-management.md",
+              "vi/docs/development-management.md",
+              "docs/changelogs/CHANGELOG_V0.md"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 0,
+            "description": "Owner approved saving and implementing the scoped Windows Dashboard table work on baseline 8a25368. Preserve Core, CLI, integrity, and authorization. Measure first and migrate dynamic models only where evidence warrants it.",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "resize",
+                "text": "Share header and viewport column resizing, adaptive width allocation, content fit, reset, and persisted layout."
+              },
+              {
+                "id": "processing",
+                "text": "Optimize updates, filtering, typed sorts, stable record identity, request handling, and loading on affected tables. Retain small bounded tables where migration is not justified."
+              },
+              {
+                "id": "evidence",
+                "text": "Run comparable native benchmarks and criterion-level Windows interaction checks. Preserve backend contracts and safeguards."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-resize",
+                "text": "Verify header/body drag, double-click fit, explicit fit/reset, persisted widths and layout, reordered and hidden sections, horizontal scroll, narrow/wide and DPI, and editor/selection/context-menu isolation.",
+                "requirementIds": [
+                  "resize"
+                ]
+              },
+              {
+                "id": "ac-data",
+                "text": "Verify identity-safe updates and actions, retained selection/scroll/sort/filter, debounced filtering and no stale-response publication.",
+                "requirementIds": [
+                  "processing"
+                ]
+              },
+              {
+                "id": "ac-loading",
+                "text": "Verify initial and refresh loading, existing data retained, hidden/reduced-motion behavior, concurrent requests, cancellation, timeout and error.",
+                "requirementIds": [
+                  "processing"
+                ]
+              },
+              {
+                "id": "ac-measure",
+                "text": "Compare load, refresh, filter, sort, GUI callback latency, CPU and memory at 100, 1,000 and 10,000 rows where supported; identify bounded views and sampling limitations.",
+                "requirementIds": [
+                  "processing",
+                  "evidence"
+                ]
+              },
+              {
+                "id": "ac-native",
+                "text": "Build and launch native Windows Dashboard; run regressions, capture representative EN/VI Light/Dark screenshots and retain criterion-level evidence without Core, CLI, or authorization changes.",
+                "requirementIds": [
+                  "resize",
+                  "evidence"
+                ]
+              }
+            ],
+            "specification": "",
+            "specificationPath": "",
+            "references": [
+              "en/rules/engineering-workspace-ui.md",
+              "en/docs/development-management.md"
+            ],
+            "checkpointKey": "dashboard-table-ux"
+          }
+        },
+        {
+          "revisionNumber": 2,
+          "savedAt": "2026-12-15T01:37:20.1288268Z",
+          "record": {
+            "id": "dashboard-table-ux",
+            "kind": "plan",
+            "title": "Dashboard table processing, resizing and loading UX",
+            "parentId": null,
+            "scope": "repository",
+            "repository": "cirnet-testing",
+            "revision": "8a25368f0724f0bbb636e97dae8c26598e544c11",
+            "paths": [
+              "desktop/dashboard_columns.cpp",
+              "desktop/dashboard_columns.h",
+              "desktop/dashboard.cpp",
+              "desktop/dashboard.h",
+              "desktop/dashboard_activity.cpp",
+              "desktop/dashboard_activity.h",
+              "desktop/dashboard_registry.cpp",
+              "desktop/dashboard_settings.cpp",
+              "desktop/dashboard_workflow.cpp",
+              "desktop/dashboard_status.cpp",
+              "desktop/dashboard_process.cpp",
+              "desktop/tests",
+              "desktop/CMakeLists.txt",
+              "en/docs/development-management.md",
+              "vi/docs/development-management.md",
+              "docs/changelogs/CHANGELOG_V0.md",
+              "desktop/dashboard_table_rows.h",
+              "desktop/dashboard_settings.h"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 0,
+            "description": "Owner approved saving and implementing the scoped Windows Dashboard table work on baseline 8a25368. Preserve Core, CLI, integrity, and authorization. Measure first and migrate dynamic models only where evidence warrants it.",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "resize",
+                "text": "Share header and viewport column resizing, adaptive width allocation, content fit, reset, and persisted layout."
+              },
+              {
+                "id": "processing",
+                "text": "Optimize updates, filtering, typed sorts, stable record identity, request handling, and loading on affected tables. Retain small bounded tables where migration is not justified."
+              },
+              {
+                "id": "evidence",
+                "text": "Run comparable native benchmarks and criterion-level Windows interaction checks. Preserve backend contracts and safeguards."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-resize",
+                "text": "Verify header/body drag, double-click fit, explicit fit/reset, persisted widths and layout, reordered and hidden sections, horizontal scroll, narrow/wide and DPI, and editor/selection/context-menu isolation.",
+                "requirementIds": [
+                  "resize"
+                ]
+              },
+              {
+                "id": "ac-data",
+                "text": "Verify identity-safe updates and actions, retained selection/scroll/sort/filter, debounced filtering and no stale-response publication.",
+                "requirementIds": [
+                  "processing"
+                ]
+              },
+              {
+                "id": "ac-loading",
+                "text": "Verify initial and refresh loading, existing data retained, hidden/reduced-motion behavior, concurrent requests, cancellation, timeout and error.",
+                "requirementIds": [
+                  "processing"
+                ]
+              },
+              {
+                "id": "ac-measure",
+                "text": "Compare load, refresh, filter, sort, GUI callback latency, CPU and memory at 100, 1,000 and 10,000 rows where supported; identify bounded views and sampling limitations.",
+                "requirementIds": [
+                  "processing",
+                  "evidence"
+                ]
+              },
+              {
+                "id": "ac-native",
+                "text": "Build and launch native Windows Dashboard; run regressions, capture representative EN/VI Light/Dark screenshots and retain criterion-level evidence without Core, CLI, or authorization changes.",
+                "requirementIds": [
+                  "resize",
+                  "evidence"
+                ]
+              }
+            ],
+            "specification": "",
+            "specificationPath": "",
+            "references": [
+              "en/rules/engineering-workspace-ui.md",
+              "en/docs/development-management.md"
+            ],
+            "checkpointKey": "dashboard-table-ux"
+          }
+        }
+      ]
     }
   ],
   "progress": [

@@ -1,8 +1,11 @@
 #include "dashboard_status.h"
 
 #include <QEvent>
+#include <QAbstractItemView>
+#include <QHeaderView>
 #include <QPainter>
 #include <QStyle>
+#include <QTableView>
 
 namespace {
 constexpr int indicatorSize = 14;
@@ -28,6 +31,24 @@ protected:
         color.setAlpha(28);
         painter.setPen(Qt::NoPen);
         painter.setBrush(color);
+        if (const auto *table = qobject_cast<QTableView *>(parentWidget()->parentWidget())) {
+            const auto *header = table->horizontalHeader();
+            const int spacing = table->verticalHeader()->defaultSectionSize();
+            const int barHeight = qBound(6, spacing / 3, 11);
+            for (int row = 0; row < 3 && (row + 1) * spacing <= height(); ++row) {
+                for (int visual = 0; visual < header->count(); ++visual) {
+                    const int column = header->logicalIndex(visual);
+                    if (header->isSectionHidden(column)) continue;
+                    const int left = header->sectionViewportPosition(column) + 12;
+                    const int section = header->sectionSize(column);
+                    if (left > width() || left + section < 0 || section <= 24) continue;
+                    const qreal length = (section - 24) * (row == 1 ? .55 : .72);
+                    painter.drawRoundedRect(QRectF(left, row * spacing + (spacing - barHeight) / 2,
+                                                   length, barHeight), 3, 3);
+                }
+            }
+            return;
+        }
         const auto available = qMax(0, width() - 36);
         const int rowHeight = qMax(7, fontMetrics().height() / 2);
         int y = 16;

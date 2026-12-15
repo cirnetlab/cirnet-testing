@@ -1,12 +1,15 @@
 #include <QScopeGuard>
 #include <QTabBar>
 #include "dashboard.h"
+#include "dashboard_columns.h"
 #include "dashboard_process.h"
+#include "dashboard_table_rows.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -23,6 +26,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QHeaderView>
 #include <QProcess>
 #include <QPlainTextEdit>
@@ -75,6 +79,9 @@ private slots:
     void homeDoesNotReuseFailedEvidence();
     void workspaceSettingsAndResize();
     void presentationPolish();
+    void sharedColumnResizing_data();
+    void sharedColumnResizing();
+    void incrementalTableRows();
     void backgroundPreloadAndRefresh();
     void loadingPolicyMeasurement();
     void nativeSession();
@@ -863,7 +870,7 @@ void DashboardTest::storageLoadingStates()
     QTRY_COMPARE(calls().count("Inspect\n"), 2);
     QVERIFY(search->isEnabled());
     search->setText("missing");
-    QCOMPARE(table->rowCount(), 0);
+    QTRY_COMPARE(table->rowCount(), 0);
     QCOMPARE(state(repositories), QString("loading"));
     dialog->reject();
     QTRY_VERIFY(!dialog);
@@ -884,6 +891,160 @@ void DashboardTest::storagePreflightDeadline()
     QCOMPARE(answer.failure, DashboardCommandResult::Failure::TimedOut);
     QTest::qWait(320);
     QCOMPARE(completed.size(), 1);
+}
+
+void DashboardTest::sharedColumnResizing_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::newRow("en-light") << false;
+    QTest::newRow("vi-dark") << true;
+}
+
+void DashboardTest::sharedColumnResizing()
+{
+    QFETCH(bool, dark);
+    QSettings preferences(root_.filePath("shared-columns.ini"), QSettings::IniFormat);
+    const QString key = "test/sharedColumns";
+    preferences.remove(key);
+    preferences.setValue("vietnamese", dark);
+    QPalette colors = QApplication::palette();
+    if (dark) {
+        colors.setColor(QPalette::Window, QColor("#172535"));
+        colors.setColor(QPalette::Button, QColor("#1e3147"));
+        colors.setColor(QPalette::Base, QColor("#172535"));
+        colors.setColor(QPalette::AlternateBase, QColor("#1e3147"));
+        colors.setColor(QPalette::Text, QColor("#e3edf8"));
+        colors.setColor(QPalette::WindowText, QColor("#e3edf8"));
+        colors.setColor(QPalette::ButtonText, QColor("#e3edf8"));
+        colors.setColor(QPalette::Highlight, QColor("#76b8ff"));
+    }
+    int manualWidth = 0;
+    const auto mouse = [](QWidget *widget, QEvent::Type type, const QPoint &point,
+                          Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, QPointF(point), QPointF(widget->mapToGlobal(point)), button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(widget, &event);
+    };
+    const auto setup = [&](QTableWidget &table) {
+        table.resize(760, 375);
+        table.setPalette(colors);
+        table.setAlternatingRowColors(true);
+        table.setHorizontalHeaderLabels(dark ? QStringList{"Nhiệm vụ", "Tiến độ", "Kho mã", "Phiên bản"}
+                                             : QStringList{"Task", "Progress", "Repository", "Revision"});
+        table.setItem(0, 0, new QTableWidgetItem("A much longer task title for content fitting"));
+        table.setItem(1, 1, new QTableWidgetItem("Editable cell"));
+        table.setEditTriggers(QAbstractItemView::DoubleClicked);
+        table.setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        table.horizontalHeader()->setSectionsMovable(true);
+        new DashboardColumns(&table, preferences, key, {200, 170, 185, 170});
+        table.show();
+    };
+    {
+        QTableWidget table(18, 4);
+        setup(table);
+        auto *header = table.horizontalHeader();
+        auto *viewport = table.viewport();
+        auto *columns = table.findChild<DashboardColumns *>();
+        QVERIFY(columns);
+        QTRY_VERIFY(header->sectionSize(0) >= 185);
+        QTRY_COMPARE(header->length(), viewport->width());
+        const auto captureDirectory = qEnvironmentVariable("CIRNET_TABLE_CAPTURE_DIR");
+        const auto edge = [&](int column) {
+            return header->sectionViewportPosition(column) + header->sectionSize(column) - 1;
+        };
+        table.setCurrentCell(1, 1);
+        const int previous = header->sectionSize(0);
+        const QPoint from(edge(0), viewport->height() - 24);
+        mouse(viewport, QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+        QTRY_COMPARE(viewport->cursor().shape(), Qt::SplitHCursor);
+        auto *guide = table.findChild<QWidget *>("dashboardColumnGuide");
+        QTRY_VERIFY(guide && guide->isVisible());
+        QCOMPARE(guide->height(), viewport->height());
+        if (!captureDirectory.isEmpty())
+            QVERIFY(table.grab().save(QDir(captureDirectory).filePath(dark ? "body-resize-vi-dark.png" : "body-resize-en-light.png")));
+        mouse(viewport, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        mouse(viewport, QEvent::MouseMove, from + QPoint(58, 0), Qt::NoButton, Qt::LeftButton);
+        mouse(viewport, QEvent::MouseButtonRelease, from + QPoint(58, 0), Qt::LeftButton, Qt::NoButton);
+        QTRY_COMPARE(header->sectionSize(0), previous + 58);
+        QCOMPARE(table.currentRow(), 1);
+        QCOMPARE(table.currentColumn(), 1);
+        QCOMPARE(preferences.value(key).toList().at(0).toInt(), previous + 58);
+        table.hideColumn(1);
+        header->moveSection(header->visualIndex(0), 2);
+        table.resize(310, 330);
+        QTRY_VERIFY(table.horizontalScrollBar()->maximum() > 0);
+        table.horizontalScrollBar()->setValue(table.horizontalScrollBar()->maximum());
+        QTRY_VERIFY(edge(0) > 0 && edge(0) < viewport->width());
+        const auto narrowWidth = header->sectionSize(0);
+        const QPoint scrolled(edge(0), 34);
+        mouse(viewport, QEvent::MouseButtonDblClick, scrolled, Qt::LeftButton, Qt::LeftButton);
+        QTRY_VERIFY(header->sectionSize(0) != narrowWidth);
+        QVERIFY(header->sectionSize(0) >= table.fontMetrics().horizontalAdvance(table.item(0, 0)->text()));
+        QVERIFY(table.isColumnHidden(1));
+        table.resize(760, 375);
+        QTRY_VERIFY(edge(0) > 0 && edge(0) < header->viewport()->width());
+        const int beforeHeaderDrag = header->sectionSize(0);
+        const QPoint headerEdge(edge(0), header->height() / 2);
+        QVERIFY(headerEdge.x() > 0 && headerEdge.x() < header->viewport()->width());
+        mouse(header->viewport(), QEvent::MouseButtonPress, headerEdge, Qt::LeftButton, Qt::LeftButton);
+        mouse(header->viewport(), QEvent::MouseMove, headerEdge + QPoint(-26, 0), Qt::NoButton, Qt::LeftButton);
+        mouse(header->viewport(), QEvent::MouseButtonRelease, headerEdge + QPoint(-26, 0), Qt::LeftButton, Qt::NoButton);
+        QTRY_VERIFY(header->sectionSize(0) < beforeHeaderDrag);
+        manualWidth = header->sectionSize(0);
+        QCOMPARE(preferences.value(key).toList().at(0).toInt(), manualWidth);
+    }
+    QTableWidget table(18, 4);
+    setup(table);
+    QTRY_COMPARE(table.columnWidth(0), manualWidth);
+    auto *columns = table.findChild<DashboardColumns *>();
+    table.hideColumn(2);
+    table.horizontalHeader()->moveSection(0, 1);
+    QMenu menu;
+    columns->addSizingActions(menu);
+    QCOMPARE(menu.actions().size(), 2);
+    menu.actions().first()->trigger();
+    QTRY_VERIFY(table.columnWidth(0) >= table.fontMetrics().horizontalAdvance(table.item(0, 0)->text()));
+    menu.actions().last()->trigger();
+    QVERIFY(!preferences.contains(key));
+    QVERIFY(table.isColumnHidden(2));
+    QCOMPARE(table.horizontalHeader()->visualIndex(0), 1);
+    QTRY_COMPARE(table.horizontalHeader()->length(), table.viewport()->width());
+    table.setCurrentCell(1, 1);
+    const QPoint cell = table.visualItemRect(table.item(1, 1)).center();
+    QVERIFY(table.viewport()->rect().contains(cell));
+    QTest::mouseClick(table.viewport(), Qt::LeftButton, Qt::NoModifier, cell);
+    QTest::mouseDClick(table.viewport(), Qt::LeftButton, Qt::NoModifier, cell);
+    QTRY_VERIFY(table.viewport()->findChild<QLineEdit *>());
+    auto *editor = table.viewport()->findChild<QLineEdit *>();
+    editor->setText("Edited");
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTRY_COMPARE(table.item(1, 1)->text(), QString("Edited"));
+    table.setContextMenuPolicy(Qt::CustomContextMenu);
+    QSignalSpy context(&table, &QWidget::customContextMenuRequested);
+    QContextMenuEvent event(QContextMenuEvent::Mouse, cell, table.viewport()->mapToGlobal(cell));
+    QApplication::sendEvent(table.viewport(), &event);
+    QCOMPARE(context.size(), 1);
+}
+
+void DashboardTest::incrementalTableRows()
+{
+    DashboardTableRows model(0);
+    model.setHeaders({"ID", "Value"});
+    model.setRows({{"a", "first"}, {"b", "second"}, {"c", "third"}});
+    QPersistentModelIndex selected(model.index(1, 0));
+    QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    model.setRows({{"a", "changed"}, {"b", "second"}, {"c", "third"}});
+    QCOMPARE(reset.size(), 0);
+    QCOMPARE(changed.size(), 1);
+    QCOMPARE(selected.data().toString(), QString("b"));
+    model.setRows({{"new", "fourth"}, {"a", "changed"}, {"b", "second"}, {"c", "third"}});
+    QCOMPARE(reset.size(), 0);
+    QCOMPARE(selected.row(), 2);
+    QCOMPARE(selected.data().toString(), QString("b"));
+    model.setRows({{"a", "changed"}, {"b", "second"}, {"c", "third"}});
+    QCOMPARE(selected.row(), 1);
+    QCOMPARE(selected.data().toString(), QString("b"));
+    QCOMPARE(changed.size(), 1);
 }
 
 void DashboardTest::nativeStorageWorkspace()
@@ -1013,11 +1174,11 @@ void DashboardTest::nativeStorageWorkspace()
             QVERIFY(table && search && pathType && path && open);
             QCOMPARE(table->rowCount(), 3);
             search->setText("cirnet-fixture");
-            QCOMPARE(table->rowCount(), 2);
+            QTRY_COMPARE(table->rowCount(), 2);
             search->setText("no-such-fixture");
-            QCOMPARE(table->rowCount(), 0);
+            QTRY_COMPARE(table->rowCount(), 0);
             search->setText("cirnet-testing");
-            QCOMPARE(table->rowCount(), 1);
+            QTRY_COMPARE(table->rowCount(), 1);
             auto pathIndex = -1;
             for (int index = 0; index < pathType->count(); ++index)
                 if (QDir::fromNativeSeparators(pathType->itemData(index).toString()) == artifactRoot + "/verification/v1") pathIndex = index;
@@ -2150,7 +2311,7 @@ void DashboardTest::shellAndMonitoring()
         table->sortByColumn(0, Qt::DescendingOrder);
         auto *filter = window.findChild<QLineEdit *>("filter");
         filter->setText("Additional task 399");
-        QCOMPARE(table->model()->rowCount(), 11);
+        QTRY_COMPARE(table->model()->rowCount(), 11);
         window.resize(780, 560);
         QTRY_VERIFY(columns->isVisible() && columns->geometry().right() < columns->parentWidget()->width());
         window.close();
