@@ -2132,6 +2132,37 @@
           }
         ]
       }
+    },
+    {
+      "planId": "dashboard-table-ux",
+      "revisionNumber": 2,
+      "recordedAt": "2026-12-15T04:05:25.3871672Z",
+      "evidenceBasis": {
+        "ac-resize": "4568db3fbd7674c110df5e683d84d4a9c7f27134c18fc825d312ad5d12c54b5d"
+      },
+      "entry": {
+        "id": "dashboard-column-divider-verified",
+        "summary": "Verified a continuous accent-colored column resize guide.",
+        "status": "verified",
+        "checkpointKey": "dashboard-table-ux",
+        "repositoryRevision": "331864e1d3bba8cc593b9887466ce1f1e6906c50",
+        "changes": [
+          "Painted a single opaque guide across the header and body on hover, click, and drag."
+        ],
+        "decisions": [
+          "Use the current Highlight palette role and dismiss the guide when the pointer leaves the divider."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-resize",
+            "observation": "Windows Qt pixel checks confirmed the exact accent across the header/body seam before movement, after releasing a click, and during resizing in EN Light and VI Dark at 100%, 125%, 150%, and 200%. Native sizing, width persistence, editor and selection checks, all four Dashboard CTest suites, and launcher Build and Check passed.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
