@@ -936,7 +936,7 @@ void DashboardTest::sharedColumnResizing()
         QMouseEvent event(type, QPointF(point), QPointF(widget->mapToGlobal(point)), button, buttons, Qt::NoModifier);
         QApplication::sendEvent(widget, &event);
     };
-    const auto setup = [&](QTableWidget &table) {
+    const auto setup = [&](QTableWidget &table, const QString &settingsKey) {
         table.resize(760, 375);
         table.setPalette(colors);
         table.setAlternatingRowColors(true);
@@ -947,12 +947,12 @@ void DashboardTest::sharedColumnResizing()
         table.setEditTriggers(QAbstractItemView::DoubleClicked);
         table.setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         table.horizontalHeader()->setSectionsMovable(true);
-        new DashboardColumns(&table, preferences, key, {200, 170, 185, 170});
+        new DashboardColumns(&table, preferences, settingsKey, {200, 170, 185, 170});
         table.show();
     };
     {
         QTableWidget table(18, 4);
-        setup(table);
+        setup(table, key);
         auto *header = table.horizontalHeader();
         auto *viewport = table.viewport();
         auto *columns = table.findChild<DashboardColumns *>();
@@ -1028,8 +1028,70 @@ void DashboardTest::sharedColumnResizing()
         mouse(header->viewport(), QEvent::MouseMove, QPoint(edge(0) - 12, headerEdge.y()), Qt::NoButton, Qt::NoButton);
         QVERIFY(!guide->isVisible());
     }
+    {
+        QTableWidget table(4, 4);
+        const auto shortKey = key + "/short";
+        preferences.remove(shortKey);
+        setup(table, shortKey);
+        auto *header = table.horizontalHeader();
+        auto *body = table.viewport();
+        auto *guide = table.findChild<QWidget *>("dashboardColumnGuide");
+        QVERIFY(guide);
+        QTRY_COMPARE(header->length(), body->width());
+        const int x = header->sectionSize(0) - 1;
+        const QPoint headerPoint(x, header->height() / 2);
+        const int bodyTop = body->mapTo(&table, QPoint()).y();
+        const auto rowEnd = [&](int row) {
+            return table.rowViewportPosition(row) + table.rowHeight(row);
+        };
+        QVERIFY(rowEnd(3) + 24 < body->height());
+        mouse(header->viewport(), QEvent::MouseMove, headerPoint, Qt::NoButton, Qt::NoButton);
+        QVERIFY(guide->isVisible());
+        QCOMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(3));
+        const auto captureDirectory = qEnvironmentVariable("CIRNET_TABLE_CAPTURE_DIR");
+        if (!captureDirectory.isEmpty()) {
+            const auto capture = dark ? "short-table-vi-dark.png" : "short-table-en-light.png";
+            QVERIFY(table.grab().save(QDir(captureDirectory).filePath(capture)));
+        }
+
+        table.setRowHeight(3, table.rowHeight(3) + 8);
+        QTRY_COMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(3));
+        table.hideRow(3);
+        QTRY_COMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(2));
+        table.showRow(3);
+        QTRY_COMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(3));
+
+        const QPoint rowPoint(x, rowEnd(2) + 2);
+        const QPoint blankPoint(x, rowEnd(3) + 12);
+        mouse(body, QEvent::MouseMove, blankPoint, Qt::NoButton, Qt::NoButton);
+        QVERIFY(!guide->isVisible());
+        QVERIFY(body->cursor().shape() != Qt::SplitHCursor);
+        mouse(body, QEvent::MouseMove, rowPoint, Qt::NoButton, Qt::NoButton);
+        QVERIFY(guide->isVisible());
+        const int width = table.columnWidth(0);
+        mouse(body, QEvent::MouseButtonPress, rowPoint, Qt::LeftButton, Qt::LeftButton);
+        mouse(body, QEvent::MouseMove, blankPoint + QPoint(20, 0), Qt::NoButton, Qt::LeftButton);
+        QVERIFY(guide->isVisible());
+        QCOMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(3));
+        mouse(body, QEvent::MouseButtonRelease, blankPoint + QPoint(20, 0), Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(table.columnWidth(0), width + 20);
+        QVERIFY(!guide->isVisible());
+
+        const int resizedEdge = table.columnWidth(0) - 1;
+        mouse(body, QEvent::MouseMove, QPoint(resizedEdge, rowPoint.y()), Qt::NoButton, Qt::NoButton);
+        QVERIFY(guide->isVisible());
+        table.setRowCount(3);
+        QTRY_VERIFY(!guide->isVisible());
+        QCOMPARE(body->cursor().shape(), Qt::ArrowCursor);
+        mouse(header->viewport(), QEvent::MouseMove, QPoint(resizedEdge, headerPoint.y()), Qt::NoButton, Qt::NoButton);
+        table.setRowCount(0);
+        QTRY_COMPARE(guide->geometry().bottom() + 1, bodyTop);
+        QVERIFY(guide->isVisible());
+        table.setRowCount(4);
+        QTRY_COMPARE(guide->geometry().bottom() + 1, bodyTop + rowEnd(3));
+    }
     QTableWidget table(18, 4);
-    setup(table);
+    setup(table, key);
     QTRY_COMPARE(table.columnWidth(0), manualWidth);
     auto *columns = table.findChild<DashboardColumns *>();
     table.hideColumn(2);
@@ -1077,13 +1139,22 @@ void DashboardTest::styledColumnResizing()
     preferences.setValue("appearance/mode", mode);
     preferences.setValue("appearance/accent", configuredAccent);
     preferences.setValue("autoRefresh", false);
-    const auto fixturePath = root_.filePath("cirnet-resize-fixture");
-    QVERIFY(QDir().mkpath(fixturePath));
+    const auto fixturePath = root_.filePath("cirnet-resize-fixture-" + mode);
+    const QDir fixture(fixturePath);
+    QVERIFY(fixture.mkpath(".git"));
+    QVERIFY(fixture.mkpath("scripts/continuity"));
+    QVERIFY(fixture.mkpath("desktop"));
+    for (const auto &scriptPath : {"scripts/continuity/storage.ps1", "desktop/read-core.ps1"}) {
+        QFile script(fixture.filePath(scriptPath));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+    }
     preferences.setValue("workspace/repositories", QJsonDocument(QJsonArray{
         QJsonObject{{"path", fixturePath}}
     }).toJson(QJsonDocument::Compact));
 
-    Dashboard window(connection_, preferences);
+    auto connection = connection_;
+    connection.repository = fixturePath;
+    Dashboard window(connection, preferences);
     window.resize(1190, 800);
     window.show();
     auto *navigation = window.findChild<QListWidget *>("navigation");
@@ -1099,13 +1170,18 @@ void DashboardTest::styledColumnResizing()
         QVERIFY(guideWidget);
         QCoreApplication::processEvents();
         QTRY_VERIFY(header->sectionSize(0) > 30 && header->sectionSize(1) > 30);
+        QTRY_VERIFY(table->rowAt(0) >= 0);
         const auto edge = [&] { return header->sectionViewportPosition(0) + header->sectionSize(0); };
         const auto verifyGuide = [&](const QString &capture = {}) {
             const auto shot = table->grab();
             const auto image = shot.toImage();
             const qreal scale = shot.devicePixelRatio();
             const int top = headerSurface->mapTo(table, QPoint()).y();
-            const int bottom = body->mapTo(table, QPoint(0, body->height())).y();
+            const int lastRow = table->rowAt(body->height() - 1);
+            const int end = lastRow >= 0 ? body->height()
+                                          : table->rowViewportPosition(table->model()->rowCount() - 1)
+                                                + table->rowHeight(table->model()->rowCount() - 1);
+            const int bottom = body->mapTo(table, QPoint(0, end)).y();
             const int x = body->mapTo(table, QPoint(edge(), 0)).x();
             const int guide = qFloor((x - 0.5) * scale);
             if (!captures.isEmpty() && !capture.isEmpty())
@@ -1119,6 +1195,9 @@ void DashboardTest::styledColumnResizing()
             }
             for (int y = qCeil(top * scale); y < qFloor(bottom * scale); ++y)
                 QCOMPARE(image.pixelColor(guide, y), accent);
+            const int bodyBottom = body->mapTo(table, QPoint(0, body->height())).y();
+            for (int y = qCeil(bottom * scale); y < qFloor(bodyBottom * scale); ++y)
+                QVERIFY2(image.pixelColor(guide, y) != accent, "Resize guide extends below the last row");
         };
 
         const auto sendMouse = [](QWidget *surface, QEvent::Type type, const QPoint &point,
@@ -1128,7 +1207,8 @@ void DashboardTest::styledColumnResizing()
         };
         const auto drag = [&](QWidget *surface, const QString &origin) {
             const int width = header->sectionSize(0);
-            const QPoint start(edge() + 2, surface->height() / 2);
+            const QPoint start(edge() + 2, surface == body ? table->rowHeight(table->rowAt(0)) / 2
+                                                          : surface->height() / 2);
             const QPoint end = start + QPoint(32, 0);
             QVERIFY(surface->rect().contains(end));
             sendMouse(surface, QEvent::MouseMove, start, Qt::NoButton, Qt::NoButton);

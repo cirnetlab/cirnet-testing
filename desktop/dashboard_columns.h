@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QPoint>
 #include <QPointer>
 #include <QString>
 
@@ -32,7 +33,8 @@ private:
     void schedule();
     void allocate();
     void saveWidths();
-    int separatorAt(int x) const;
+    int visibleRowsHeight() const;
+    int separatorAt(const QWidget *surface, const QPoint &point) const;
     int edgeOf(int logical) const;
     void updateGuide();
     void endResize();
@@ -46,9 +48,10 @@ private:
     QList<int> manual_;
     QPointer<QWidget> guide_;
     QPointer<QWidget> dragSurface_;
+    QPointer<QWidget> hoverSurface_;
+    QPoint hoverPoint_;
     QShortcut *shortcut_ = nullptr;
     int draggedColumn_ = -1;
-    int hoverX_ = -1;
     int startX_ = 0;
     int startWidth_ = 0;
     bool pending_ = false;

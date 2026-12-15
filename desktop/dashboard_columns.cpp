@@ -91,6 +91,11 @@ DashboardColumns::DashboardColumns(QTableView *table, QSettings &settings, const
     });
     connect(header_, &QHeaderView::sectionMoved, this, &DashboardColumns::updateGuide);
     connect(table_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DashboardColumns::updateGuide);
+    auto *rows = table_->verticalHeader();
+    connect(rows, &QHeaderView::sectionCountChanged, this, &DashboardColumns::updateGuide);
+    connect(rows, &QHeaderView::sectionResized, this, &DashboardColumns::updateGuide);
+    connect(rows, &QHeaderView::geometriesChanged, this, &DashboardColumns::updateGuide);
+    connect(table_->verticalScrollBar(), &QScrollBar::valueChanged, this, &DashboardColumns::updateGuide);
     schedule();
 }
 
@@ -102,8 +107,7 @@ bool DashboardColumns::eventFilter(QObject *target, QEvent *event)
     if (type == QEvent::ToolTip) {
         const auto global = static_cast<QHelpEvent *>(event)->globalPos();
         const auto overSeparator = [this, global](QWidget *surface) {
-            const auto point = surface->mapFromGlobal(global);
-            return surface->isVisible() && surface->rect().contains(point) && separatorAt(point.x()) >= 0;
+            return separatorAt(surface, surface->mapFromGlobal(global)) >= 0;
         };
         if (dragSurface_ || overSeparator(headerSurface) || overSeparator(body)) {
             QToolTip::hideText();
@@ -118,10 +122,11 @@ bool DashboardColumns::eventFilter(QObject *target, QEvent *event)
             return handleMouse(surface, static_cast<QMouseEvent *>(event));
 
         if (dragSurface_ == surface && (type == QEvent::Hide || type == QEvent::UngrabMouse)) {
-            hoverX_ = -1;
+            hoverSurface_.clear();
+            surface->unsetCursor();
             endResize();
-        } else if (!dragSurface_ && (type == QEvent::Leave || type == QEvent::Hide)) {
-            hoverX_ = -1;
+        } else if (!dragSurface_ && hoverSurface_ == surface && (type == QEvent::Leave || type == QEvent::Hide)) {
+            hoverSurface_.clear();
             surface->unsetCursor();
             updateGuide();
         }
@@ -141,8 +146,7 @@ bool DashboardColumns::handleMouse(QWidget *surface, const QMouseEvent *mouse)
             header_->resizeSection(draggedColumn_, qBound(header_->minimumSectionSize(), startWidth_ + delta,
                                                          header_->maximumSectionSize()));
         } else if (type == QEvent::MouseButtonRelease && mouse->button() == Qt::LeftButton) {
-            const auto point = dragSurface_->mapFromGlobal(global);
-            hoverX_ = dragSurface_->rect().contains(point) ? point.x() : -1;
+            hoverPoint_ = dragSurface_->mapFromGlobal(global);
             endResize();
         }
         return true;
@@ -153,10 +157,11 @@ bool DashboardColumns::handleMouse(QWidget *surface, const QMouseEvent *mouse)
         && mouse->button() == Qt::LeftButton;
     if (!hover && !leftPress) return false;
 
-    hoverX_ = mouse->position().toPoint().x();
-    const int logical = separatorAt(hoverX_);
-    if (logical >= 0) surface->setCursor(Qt::SplitHCursor);
-    else surface->unsetCursor();
+    if (hoverSurface_ && hoverSurface_ != surface && hoverSurface_->cursor().shape() == Qt::SplitHCursor)
+        hoverSurface_->unsetCursor();
+    hoverSurface_ = surface;
+    hoverPoint_ = mouse->position().toPoint();
+    const int logical = separatorAt(surface, hoverPoint_);
     if (hover || logical < 0) {
         updateGuide();
         return logical >= 0 && surface == header_->viewport();
@@ -180,17 +185,26 @@ int DashboardColumns::edgeOf(int logical) const
     return header_->sectionViewportPosition(logical) + (header_->isRightToLeft() ? 0 : header_->sectionSize(logical));
 }
 
-int DashboardColumns::separatorAt(int x) const
+int DashboardColumns::visibleRowsHeight() const
 {
-    if (x < 0 || x >= table_->viewport()->width()) return -1;
+    const auto *rows = table_->verticalHeader();
+    return qBound(0, rows->length() - rows->offset(), table_->viewport()->height());
+}
+
+int DashboardColumns::separatorAt(const QWidget *surface, const QPoint &point) const
+{
+    if (!surface || !surface->isVisible() || !surface->rect().contains(point)) return -1;
+    const auto *viewport = table_->viewport();
+    const int x = point.x();
+    if (x >= viewport->width() || (surface == viewport && point.y() >= visibleRowsHeight())) return -1;
     const int grip = qBound(3, header_->style()->pixelMetric(QStyle::PM_HeaderGripMargin, nullptr, header_), 6);
     int result = -1;
     int distance = grip + 1;
-    for (const int point : {x - grip, x, x + grip}) {
-        const int logical = header_->logicalIndexAt(point);
+    for (const int probe : {x - grip, x, x + grip}) {
+        const int logical = header_->logicalIndexAt(probe);
         if (logical < 0) continue;
         const int edge = edgeOf(logical);
-        if (edge <= 0 || edge > table_->viewport()->width()) continue;
+        if (edge <= 0 || edge > viewport->width()) continue;
         const int candidate = qAbs(edge - x);
         if (candidate < distance) {
             result = logical;
@@ -203,17 +217,27 @@ int DashboardColumns::separatorAt(int x) const
 void DashboardColumns::updateGuide()
 {
     if (!guide_) return;
-    const int logical = dragSurface_ ? draggedColumn_ : separatorAt(hoverX_);
+    const int logical = dragSurface_ ? draggedColumn_ : separatorAt(hoverSurface_, hoverPoint_);
+    if (!dragSurface_ && hoverSurface_) {
+        const auto cursor = hoverSurface_->cursor().shape();
+        if (logical >= 0 && cursor != Qt::SplitHCursor) hoverSurface_->setCursor(Qt::SplitHCursor);
+        else if (logical < 0 && cursor == Qt::SplitHCursor) hoverSurface_->unsetCursor();
+    }
     const int x = logical >= 0 && logical < header_->count() && !header_->isSectionHidden(logical) ? edgeOf(logical) : -1;
     auto *viewport = table_->viewport();
     if (x <= 0 || x > viewport->width() || !viewport->isVisible()) {
         guide_->hide();
         return;
     }
-    // A single guide crosses the header/body seam and covers the native grid line.
+    // Cover the header seam and visible row grid without painting into the blank viewport.
     const auto body = viewport->mapTo(table_, QPoint(x - 1, 0));
     const int top = header_->isVisible() ? header_->viewport()->mapTo(table_, QPoint(0, 0)).y() : body.y();
-    guide_->setGeometry(body.x(), top, qMin(2, viewport->width() - x + 1), body.y() + viewport->height() - top);
+    const int height = body.y() + visibleRowsHeight() - top;
+    if (height <= 0) {
+        guide_->hide();
+        return;
+    }
+    guide_->setGeometry(body.x(), top, qMin(2, viewport->width() - x + 1), height);
     if (guide_->isHidden()) {
         QToolTip::hideText();
         guide_->raise();
@@ -232,7 +256,6 @@ void DashboardColumns::endResize()
     dragSurface_.clear();
     draggedColumn_ = -1;
     if (QWidget::mouseGrabber() == surface) surface->releaseMouse();
-    if (separatorAt(hoverX_) < 0) surface->unsetCursor();
     updateGuide();
     schedule();
 }
