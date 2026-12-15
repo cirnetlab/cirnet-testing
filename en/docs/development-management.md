@@ -420,8 +420,10 @@ If the launcher reports a missing, outdated or damaged build, prepare a fresh
 local runtime with `./Start-Dashboard.ps1 -Build`. For the first build, put CMake,
 Cargo and the Qt kit's matching C++ toolchain on PATH. If CMake needs the Qt
 location, add `-QtRoot $qt` with the local Qt kit directory, or set
-`CIRNET_DASHBOARD_QT_ROOT`. The build deploys the Qt libraries and Windows
-platform plugin with the selected kit's `windeployqt`.
+`CIRNET_DASHBOARD_QT_ROOT`. When the CMake cache records an absolute compiler
+path, the launcher adds its directory to PATH for the build and restores PATH
+afterward. The build deploys the Qt libraries and Windows platform plugin with
+the selected kit's `windeployqt`.
 
 The launcher requires a [configured Storage root](distribution.md#shared-storage-and-lifecycle).
 It allocates or reuses the Dashboard session under

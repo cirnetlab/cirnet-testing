@@ -414,8 +414,10 @@ Khi launcher báo thiếu bản build, bản build đã cũ hoặc bị hỏng, 
 `./Start-Dashboard.ps1 -Build` để chuẩn bị runtime cục bộ mới. Khi build lần
 đầu, thêm CMake, Cargo và bộ biên dịch C++ tương ứng với bộ Qt vào PATH.
 Nếu CMake cần vị trí Qt, thêm `-QtRoot $qt` với thư mục bộ Qt cục bộ, hoặc
-đặt `CIRNET_DASHBOARD_QT_ROOT`. Bước build dùng `windeployqt` của bộ Qt
-đã chọn để triển khai thư viện và plugin nền tảng Windows.
+đặt `CIRNET_DASHBOARD_QT_ROOT`. Khi bộ đệm CMake lưu đường dẫn tuyệt đối của
+trình biên dịch, launcher thêm thư mục của trình biên dịch vào PATH trong lúc
+build rồi khôi phục PATH ban đầu. Bước build dùng `windeployqt` của bộ Qt đã
+chọn để triển khai thư viện và plugin nền tảng Windows.
 
 Launcher yêu cầu [root lưu trữ đã cấu hình](distribution.md#lưu-trữ-chung-và-vòng-đời-dữ-liệu).
 Launcher cấp phát hoặc dùng lại phiên Dashboard dưới
@@ -584,4 +586,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 1fc668dece6d8bc7bb8ada40c4a951af21ed90c0a153fcedf669b72f26456fbc -->
+<!-- source-sha256: c31bf394ee0c58c6686404dadbd6841ddb6e1c34ee2a5ceac1a1cad8d84ab98f -->

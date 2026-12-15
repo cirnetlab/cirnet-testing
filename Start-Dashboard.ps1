@@ -50,6 +50,21 @@ function Get-DashboardRuntimeFiles([string]$Directory) {
     $files
 }
 
+function Set-DashboardCompilerPath([string]$Cache, [string]$OriginalPath) {
+    if (![IO.File]::Exists($Cache)) { return }
+    $entry = Select-String -LiteralPath $Cache -Pattern '^CMAKE_CXX_COMPILER:[^=]+=(.+)$' | Select-Object -First 1
+    if (!$entry) { return }
+    $compiler = $entry.Matches[0].Groups[1].Value
+    if (![IO.Path]::IsPathFullyQualified($compiler)) { return }
+    if (![IO.File]::Exists($compiler)) {
+        throw "The cached Dashboard compiler is missing at '$compiler'. Restore the toolchain or select a separate compatible artifact session."
+    }
+
+    # The compiler's child tools may load DLLs from its bin directory through PATH.
+    $directory = [IO.Path]::GetDirectoryName($compiler)
+    $env:Path = if ($OriginalPath) { "$directory$([IO.Path]::PathSeparator)$OriginalPath" } else { $directory }
+}
+
 function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [string]$Revision, [string]$Source) {
     $Output = $Workspace.directory
     $lockPath = Resolve-CirnetPath $Output 'build.lock'
@@ -60,11 +75,12 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path
         $qtBuild = Resolve-CirnetPath $Output 'qt'
         $coreBuild = Resolve-CirnetPath $Output 'core'
+        $cache = Resolve-CirnetPath $qtBuild 'CMakeCache.txt'
         foreach ($path in @($qtBuild, $coreBuild)) { Assert-CirnetStoragePath $Repository $path }
         $log = Resolve-CirnetPath $Workspace.paths.logs "dashboard-$([guid]::NewGuid().ToString('N')).log"
         $environment = $Workspace.environment
         $environment.CARGO_TARGET_DIR = $environment.CARGO_BUILD_BUILD_DIR = $coreBuild
-        $previousEnvironment = @{}
+        $previousEnvironment = @{ Path = [Environment]::GetEnvironmentVariable('Path') }
         foreach ($name in $environment.Keys) {
             $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
             [Environment]::SetEnvironmentVariable($name, $environment[$name])
@@ -74,7 +90,6 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$qtBuild/bin")
         if ($QtRoot) {
             $requestedQt = Resolve-CirnetRoot $QtRoot
-            $cache = Join-Path $qtBuild 'CMakeCache.txt'
             if ([IO.File]::Exists($cache)) {
                 $savedQt = Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$' | Select-Object -First 1
                 if ($savedQt -and [IO.DirectoryInfo]::new($savedQt.Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName -ine $requestedQt) {
@@ -83,18 +98,20 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
             }
             $cmakeArgs += "-DQt6_ROOT=$requestedQt"
         }
+        Set-DashboardCompilerPath $cache $previousEnvironment.Path
         & $cmake @cmakeArgs 2>&1 | Tee-Object -FilePath $log
-        if ($LASTEXITCODE) { throw 'Qt configure failed. Select a Qt 6.5+ Widgets kit with -QtRoot and use its matching C++ toolchain.' }
-        $qtConfig = @(Select-String -LiteralPath (Join-Path $qtBuild 'CMakeCache.txt') -Pattern '^Qt6_DIR:PATH=(.+)$')
+        if ($LASTEXITCODE) { throw "Qt configure failed (exit $LASTEXITCODE). See '$log'. Use a Qt 6.5+ Widgets kit and its matching C++ toolchain." }
+        Set-DashboardCompilerPath $cache $previousEnvironment.Path
+        $qtConfig = @(Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$')
         if ($qtConfig.Count -ne 1) { throw 'CMake did not report the Qt kit used for this build.' }
         $qtPrefix = [IO.DirectoryInfo]::new($qtConfig[0].Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName
         $deploy = Resolve-CirnetPath $qtPrefix 'bin/windeployqt.exe'
         if (![IO.File]::Exists($deploy)) { throw "The selected Qt kit is missing windeployqt.exe: $qtPrefix" }
         & $cmake --build $qtBuild --config Release --target cirnet-dashboard 2>&1 | Tee-Object -FilePath $log -Append
-        if ($LASTEXITCODE) { throw 'Dashboard build failed. See the CMake output.' }
+        if ($LASTEXITCODE) { throw "Dashboard build failed (exit $LASTEXITCODE). See '$log'." }
         & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine-poc/Cargo.toml') 2>&1 |
             Tee-Object -FilePath $log -Append
-        if ($LASTEXITCODE) { throw 'Management Core build failed. See the Cargo output.' }
+        if ($LASTEXITCODE) { throw "Management Core build failed (exit $LASTEXITCODE). See '$log'." }
 
         # A failed build cannot replace the receipt or alter a runtime that is already open.
         $generation = [guid]::NewGuid().ToString('N')
@@ -104,7 +121,7 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         [IO.File]::Copy((Join-Path $coreBuild 'release/cirnet-task.exe'), (Join-Path $runtime 'cirnet-task.exe'))
         & $deploy --release --no-translations --compiler-runtime --dir $runtime (Join-Path $runtime 'cirnet-dashboard.exe') 2>&1 |
             Tee-Object -FilePath $log -Append
-        if ($LASTEXITCODE) { throw 'Qt runtime deployment failed. See the windeployqt output.' }
+        if ($LASTEXITCODE) { throw "Qt runtime deployment failed (exit $LASTEXITCODE). See '$log'." }
         $files = Get-DashboardRuntimeFiles $runtime
         if ((Get-DashboardSourceFingerprint $Repository) -cne $Source) {
             throw 'Dashboard or Management Core sources changed during the build. Build again.'
