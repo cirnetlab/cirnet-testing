@@ -2163,6 +2163,37 @@
           }
         ]
       }
+    },
+    {
+      "planId": "dashboard-table-ux",
+      "revisionNumber": 2,
+      "recordedAt": "2026-12-15T04:22:05.5263886Z",
+      "evidenceBasis": {
+        "ac-resize": "4568db3fbd7674c110df5e683d84d4a9c7f27134c18fc825d312ad5d12c54b5d"
+      },
+      "entry": {
+        "id": "dashboard-shared-divider-handler-verified",
+        "summary": "Verified a single shared resize gesture and accent guide on styled Dashboard tables.",
+        "status": "verified",
+        "checkpointKey": "dashboard-table-ux",
+        "repositoryRevision": "31ea12f1439b6005be220ce715b144e26e2b0af2",
+        "changes": [
+          "Consolidated header and body gestures and removed the separate header hover stroke. The guide uses the active accent token and tooltip events are suppressed at the divider."
+        ],
+        "decisions": [
+          "Kept column sorting, menus, layout preferences, and direct resizing in the shared component."
+        ],
+        "blockers": [],
+        "evidence": [
+          {
+            "criterionId": "ac-resize",
+            "observation": "Native Windows Qt tests on the styled Repositories and Storage Management views checked one accent stroke across the full divider, both resize surfaces, dismissal, and tooltip suppression. The default light and custom dark accents passed at 100%, 125%, 150%, and 200% scaling. Shared resize and persistence coverage, four Dashboard CTest suites, and launcher Build and Check passed.",
+            "result": "PASS",
+            "artifact": "",
+            "sha256": ""
+          }
+        ]
+      }
     }
   ]
 }
