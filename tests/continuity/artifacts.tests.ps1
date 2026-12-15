@@ -12,7 +12,8 @@ $continuity = Join-Path $toolkit 'scripts/task-continuity.ps1'
 $benchmark = Join-Path $toolkit 'scripts/benchmark/run.ps1'
 $role = Join-Path $toolkit 'scripts/benchmark/role.ps1'
 $shell = (Get-Process -Id $PID).Path
-$scratchRoot = (Get-Item -LiteralPath $Scratch).FullName
+# GetTempPath supplies a trailing separator, while DirectoryInfo.Parent omits it.
+$scratchRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath $Scratch).FullName)
 $fixture = Join-Path $scratchRoot ('af-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $root = Join-Path $fixture 'storage'
 $profile = Join-Path $fixture 'profile'
@@ -268,7 +269,8 @@ finally {
         [Environment]::SetEnvironmentVariable($name, $original[$name] ?? [NullString]::Value)
     }
     $resolved = Get-Item -LiteralPath $fixture
-    if ($resolved.Parent.FullName -cne $scratchRoot -or $resolved.Name -cnotmatch '^af-[a-f0-9]{8}$' -or
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if (!$resolved.Parent.FullName.Equals($scratchRoot, $comparison) -or $resolved.Name -cnotmatch '^af-[a-f0-9]{8}$' -or
         $resolved.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe artifact fixture cleanup path.' }
     Remove-Item -LiteralPath $resolved.FullName -Recurse -Force
 }
