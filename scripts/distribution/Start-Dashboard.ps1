@@ -44,7 +44,7 @@ if ($Settings) {
     }
     $arguments += @('--settings', $settingsPath)
 } else {
-    Import-Module (Join-Path $appRoot 'scripts/continuity/Repository.psm1')
+    Import-Module (Join-Path $appRoot 'scripts/continuity/Repository.psm1') -Force
     try {
         $checkout = Get-ContinuityRepository $repositoryRoot
         $settingsPath = (Get-CirnetDashboardPaths $checkout (Get-CirnetStorageConfiguration $checkout)).settings

@@ -12,7 +12,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (!$IsWindows) { throw 'The repository Dashboard launcher requires Windows.' }
 
 Import-Module (Join-Path $PSScriptRoot 'scripts/shared/Bundle.psm1')
-Import-Module (Join-Path $PSScriptRoot 'scripts/continuity/Repository.psm1')
+# A PowerShell session can retain the exports from before a checkout update.
+Import-Module (Join-Path $PSScriptRoot 'scripts/continuity/Repository.psm1') -Force
 
 function Get-DashboardSourceFingerprint($Repository) {
     $paths = Get-GitRecords (Invoke-ContinuityGit $Repository.root @('ls-files', '--cached', '--others',

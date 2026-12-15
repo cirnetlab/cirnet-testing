@@ -19,8 +19,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'Repository.psm1')
-Import-Module (Join-Path $PSScriptRoot 'Storage.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Repository.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Storage.psm1') -Force
 
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
