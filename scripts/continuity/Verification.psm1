@@ -454,7 +454,7 @@ function Save-ClaimStdout($Repository, [string]$Relative, [byte[]]$Bytes) {
     Get-CirnetPayloadHash $Bytes
 }
 
-function Invoke-ContinuityMeasurement($Repository, $Measurement, [int]$TimeoutSeconds, [string]$ClaimOutputPath) {
+function Invoke-ContinuityMeasurement($Repository, $Measurement, [int]$TimeoutSeconds, [string]$ClaimOutputPath, $ArtifactWorkspace) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Measurement.toolPath
     $info.WorkingDirectory = $Repository.root
@@ -466,6 +466,21 @@ function Invoke-ContinuityMeasurement($Repository, $Measurement, [int]$TimeoutSe
             if ($name -cnotin @('PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','windir','TEMP','TMP','TMPDIR','PATHEXT',
                 'HOME','USERPROFILE','HOMEDRIVE','HOMEPATH')) { $null = $info.Environment.Remove($name) }
         }
+    }
+    if ($ArtifactWorkspace) {
+        $directory = $ArtifactWorkspace.directory
+        $scratch = Resolve-CirnetPath $directory "scratch/$([guid]::NewGuid().ToString('N'))"
+        $null = [IO.Directory]::CreateDirectory($scratch)
+        foreach ($name in @('TEMP','TMP','TMPDIR')) { $info.Environment[$name] = $scratch }
+        $info.Environment['CARGO_TARGET_DIR'] = Resolve-CirnetPath $directory 'cargo-target'
+        $info.Environment['CIRNET_STORAGE'] = $ArtifactWorkspace.root
+        $context = ConvertTo-Json -InputObject $ArtifactWorkspace.context -Depth 5 -Compress
+        foreach ($prefix in @('CIRNET','NETCIRCUIT')) {
+            $info.Environment["${prefix}_ARTIFACTS_DIR"] = $ArtifactWorkspace.parent
+            $info.Environment["${prefix}_ARTIFACTS_SESSION"] = $directory
+            $info.Environment["${prefix}_ARTIFACTS_CONTEXT"] = $context
+        }
+        $info.Environment['CIRNET_ARTIFACTS_TASK_KEY'] = $ArtifactWorkspace.taskKey
     }
     foreach ($arg in $Measurement.arguments) { $info.ArgumentList.Add($arg) }
     $observation = Invoke-CirnetControlledProcess -Info $info -TimeoutSeconds $TimeoutSeconds -StdoutLimit 1MB

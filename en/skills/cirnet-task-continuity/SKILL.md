@@ -42,9 +42,11 @@ shared tasks without a Task ID.
    a trusted channel. The receiving session verifies the package and
    revalidates live Git, references, evidence and authority before acting.
 
-Recover compatible artifact sessions using the original `TaskKey` and the
-recorded marker digest. Check build inputs before reuse. See the Task
-Continuity distribution guide for session inspection and authorized cleanup.
+For Testing builds, use `storage.ps1 -Action AllocateArtifacts` with the
+original `TaskKey`, purpose and every involved worktree. For recovery use
+`ResolveArtifacts` and compare the recorded marker digest and build inputs.
+Keep temporary files and logs in the allocated session. Use the distribution
+guide to review historical paths before requesting cleanup authority.
 
 Keep the execution plan and acceptance in the checkpoint. Pin durable specs
 from their owners. If an SDD ledger exists, reconcile its plan identity,

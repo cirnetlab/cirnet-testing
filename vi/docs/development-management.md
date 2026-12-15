@@ -416,13 +416,12 @@ Nếu CMake cần vị trí Qt, thêm `-QtRoot $qt` với thư mục bộ Qt c�
 đặt `CIRNET_DASHBOARD_QT_ROOT`. Bước build dùng `windeployqt` của bộ Qt
 đã chọn để triển khai thư viện và plugin nền tảng Windows.
 
-Launcher dùng namespace tạo phẩm bên ngoài khi đã cấu hình
-[thư mục lưu trữ chung CIRNET](distribution.md#lưu-trữ-chung-và-vòng-đời-dữ-liệu).
-Nếu chưa cấu hình, launcher chọn
-`.cirnet-build-output/cirnet-testing` cạnh checkout, với
-`Branch/.cirnet-build-output` trong thư mục cùng cấp làm phương án dự phòng
-nếu đã tồn tại. Mỗi checkout có bản build riêng. Build một lần rồi chạy lại
-launcher để mở ứng dụng.
+Launcher yêu cầu [root lưu trữ đã cấu hình](distribution.md#lưu-trữ-chung-và-vòng-đời-dữ-liệu).
+Launcher cấp phát hoặc dùng lại phiên Dashboard dưới
+`<root>/.cirnet-build-output/cirnet-testing/`. `-Build` và `-Check` trả về
+workspace và SHA-256 của marker. Dùng lại phiên và bộ Qt ở lần mở tiếp theo.
+Nếu đổi trình biên dịch hoặc bộ sinh, cấp phát phiên riêng và chọn phiên đó
+bằng `CIRNET_ARTIFACTS_SESSION`.
 Dashboard lưu [tùy chọn trong vùng lưu trữ chung](distribution.md#cấu-hình-dashboard)
 để có thể thay thế hoặc dọn thư mục build độc lập.
 
@@ -432,6 +431,8 @@ Bảng điều khiển đọc một snapshot Rules chính xác cùng bản nhậ
 ở trạng thái chuẩn bị. Dùng checkout CIRNET Testing đáng tin cậy, bản build
 cirnet-task hiện có và PowerShell 7.2 trở lên. Build với Qt 6.5+ Widgets và
 Concurrent, C++20 và CMake 3.22+. Bật kiểm thử khi có thành phần Qt Test.
+Dùng [phiên đã cấp phát](distribution.md#dùng-lại-phiên-artifact-của-task)
+và đặt `$build` vào thư mục con `qt` của phiên.
 
 ```powershell
 cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON
@@ -577,4 +578,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 0f34988d0d70f8abc45be390a1d3db0dc850c4b64aa5ff7a2978a7da54ed7ba1 -->
+<!-- source-sha256: c84d8699d41434ef02656acc2021fa331c4d3520bba571ec1fd9faafef9c33f8 -->

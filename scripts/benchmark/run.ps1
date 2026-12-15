@@ -22,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Scenarios.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
+Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $runner = Join-Path $PSScriptRoot 'role.ps1'
@@ -29,12 +30,16 @@ $reporter = Join-Path $PSScriptRoot 'report.mjs'
 $suiteSource = 'tests/benchmark'
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 
-$temp = if (!(Get-CirnetStorageSelection)) {
-    (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
+$checkout = Get-ContinuityRepository $repo
+$configuration = Get-CirnetStorageConfiguration $checkout
+$review = $PSCmdlet.ParameterSetName -eq 'Review'
+$temp = if ($configuration -and $review -and $OutputRoot) {
+    Get-CirnetArtifactParent $checkout $configuration
+} elseif ($configuration -or !$OutputRoot) {
+    (Get-CirnetArtifactWorkspace -Repository $checkout -Purpose agent-benchmark -Create:(!$review -and !$OutputRoot)).directory
 } else {
-    $owned = Get-ContinuityLocalStorage (Get-ContinuityRepository $repo) artifacts
-    [void][IO.Directory]::CreateDirectory($owned)
-    Resolve-CirnetRoot -Path $owned
+    # Explicit isolated output remains available to the benchmark fixture runner.
+    (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName
 }
 if (!$OutputRoot) { $OutputRoot = $temp }
 $output = (Get-Item -LiteralPath $OutputRoot).FullName
@@ -58,7 +63,7 @@ $cases = @(Select-BenchmarkScenarios @(Get-BenchmarkScenarios $catalog) $CaseId 
 if (-not $cases.Count) { throw 'Select at least one benchmark scenario.' }
 $plannedCalls = $cases.Count
 $isShim = $CodexPath -and [IO.Path]::GetExtension($CodexPath) -ieq '.ps1'
-if ($MeasureInitialInput -and (-not $Execute -or $isShim -or $relativeOutput -eq '.')) {
+if ($MeasureInitialInput -and (-not $Execute -or $isShim -or !$PSBoundParameters.ContainsKey('OutputRoot') -or $relativeOutput -eq '.')) {
     throw 'Initial input measurement requires authorized native execution and a dedicated OutputRoot.'
 }
 

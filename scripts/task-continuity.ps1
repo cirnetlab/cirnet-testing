@@ -48,6 +48,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'continuity/Checkpoint.psm1')
 Import-Module (Join-Path $PSScriptRoot 'continuity/Verification.psm1')
+Import-Module (Join-Path $PSScriptRoot 'continuity/Artifacts.psm1')
 Import-Module (Join-Path $PSScriptRoot 'continuity/Handoff.psm1')
 
 $Action = $Action.ToLowerInvariant()
@@ -435,6 +436,11 @@ try {
             $Arguments += @('-CheckpointRoot', [IO.Path]::GetDirectoryName($store))
         }
         $measurement = New-ContinuityMeasurement $checkout $store $state $Kind $Executable $Arguments $InputPath $EnvironmentName
+        $artifactWorkspace = if ($measurement.phase -ceq 'running' -and !$ClaimOutputPath -and $Kind -cin @('build','test') -and
+            (Get-CirnetStorageSelection) -and (Get-CirnetRepositoryId $checkout -Optional)) {
+            Get-CirnetArtifactWorkspace -Repository $checkout -RelatedRepository @($RelatedRoot.Values) `
+                -Purpose continuity -TaskKey $state.taskKey -Create
+        }
         if ($ClaimOutputPath) {
             $verifier = Join-Path $PSScriptRoot 'verify-claim.ps1'
             if ($measurement.phase -cne 'running' -or [IO.Path]::GetFileName($measurement.toolPath) -inotmatch '^pwsh(?:\.exe)?\z' -or
@@ -458,7 +464,9 @@ try {
             if ($ClaimOutputPath) {
                 Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds -ClaimOutputPath $ClaimOutputPath
             }
-            else { Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds }
+            else {
+                Invoke-ContinuityMeasurement $checkout $measurement $TimeoutSeconds -ArtifactWorkspace $artifactWorkspace
+            }
             $after = Get-ContinuityGitSnapshot $checkout
             $measurement.afterGitFingerprint = Get-ContinuityGitFingerprint $after
             $referenceProblems = @(Get-ContinuityReferenceProblems $checkout $store $state.references $RelatedRoot)

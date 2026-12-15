@@ -98,7 +98,8 @@ int main(int argc, char **argv)
             };
             DashboardConnection configuration{value(repository), value(revision), value(engine), value(shell),
                                                value(profile), parser.isSet(fixture), managed, parser.isSet(isolatedAuthoring),
-                                               parser.value(verificationStorage)};
+                                               parser.isSet(verificationStorage) ? parser.value(verificationStorage)
+                                                                                : preferences.verificationStorage()};
             Dashboard window(configuration, preferences.global(), nullptr, &preferences.workspace());
             if (!isolated) {
                 window.setStorageConfigurationHandler(script, [&](const QStringList &arguments) {

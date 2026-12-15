@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Checkpoint.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Artifacts.psm1')
 
 function Get-StorageTree([string]$Root, [switch]$Hash, [string]$HeldLock, [switch]$Inventory) {
     $Root = Resolve-CirnetRoot $Root
@@ -135,6 +136,7 @@ function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
         discovery = $discovery; repositories = $repositories; rejectedCheckouts = $excluded
         checkpointsRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/tasks' }
         artifactsRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet-build-output' }
+        sharedBuildsRoot = if ($Config) { Get-CirnetArtifactParent $Repository $Config -Shared }
         archiveRoot = if ($Config) { Resolve-CirnetPath $Config.root '.cirnet/storage-archives' }
         stagingRoot = $stages
         shared = $shared; sharedBytes = if ($shared) { (Get-StorageTree $shared -Inventory).bytes }
@@ -225,6 +227,15 @@ function Invoke-DashboardSettingsSession($Repository, [string]$LegacySettings) {
             }
         }
         catch { $paths.warning = $_.Exception.Message }
+        if (Get-CirnetStorageSelection) {
+            try {
+                $workspace = Get-CirnetArtifactWorkspace -Repository $Repository -Purpose verification -Create
+                $paths.verificationStorage = Resolve-CirnetPath $workspace.directory 'verification/v1'
+            }
+            catch {
+                if (!$paths.Contains('warning')) { $paths.warning = $_.Exception.Message }
+            }
+        }
         $result = Get-DashboardLaunchPaths $Repository $paths $LegacySettings
         [Console]::WriteLine((ConvertTo-Json @{ status = 'PASS'; result = $result } -Depth 7 -Compress))
         [Console]::Out.Flush()

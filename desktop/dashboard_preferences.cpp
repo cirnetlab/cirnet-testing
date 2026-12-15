@@ -170,6 +170,7 @@ bool DashboardPreferences::open(const QString &shell, const QString &script, con
         return false;
     }
     notice_ = result.value("warning").toString();
+    verificationStorage_ = result.value("verificationStorage").toString();
 
     QByteArray original;
     Values values;

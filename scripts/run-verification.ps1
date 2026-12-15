@@ -7,17 +7,19 @@ param(
     [string]$Engine,
     [string]$RequestFile,
     [string]$StorageRoot,
-    [string]$ProductProfile
+    [string]$ProductProfile,
+    [string[]]$RelatedRepository
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 try {
-    Import-Module (Join-Path $PSScriptRoot 'quality/Independent.psm1')
+    Import-Module (Join-Path $PSScriptRoot 'quality/Independent.psm1') -Force
     $parameters = @{
         Action = $Action; Repository = $Repository; Revision = $Revision
         Engine = $Engine; RequestFile = $RequestFile; StorageRoot = $StorageRoot; ProductProfile = $ProductProfile
+        RelatedRepository = $RelatedRepository
     }
     $response = Invoke-CirnetIndependentVerification @parameters
 }

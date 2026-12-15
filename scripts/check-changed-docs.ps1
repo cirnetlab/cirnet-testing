@@ -116,6 +116,32 @@ else {
     Write-Host "Reviewing $($added.Count) added Markdown file(s) from Git base to checkout HEAD."
 }
 $checkerArgs = @('run', '--manifest-path', $manifest, '--offline', '--locked', '--bin', 'check-docs', '--', '--root', $checkout) + $added
-& cargo @checkerArgs
-if ($gitFailure -and $LASTEXITCODE -eq 0) { exit 1 }
-exit $LASTEXITCODE
+Import-Module (Join-Path $PSScriptRoot 'continuity/Repository.psm1')
+Import-Module (Join-Path $PSScriptRoot 'continuity/Artifacts.psm1')
+Import-Module (Join-Path $PSScriptRoot 'shared/Bundle.psm1')
+$tempEnvironment = @{}
+try {
+    if (Get-CirnetStorageSelection) {
+        $owner = Get-ContinuityRepository (Split-Path -Parent $PSScriptRoot)
+        $workspace = Get-CirnetArtifactWorkspace -Repository $owner -Purpose documentation -Create
+        $scratch = Resolve-CirnetPath $workspace.directory 'scratch'
+        $cargoTarget = Resolve-CirnetPath $workspace.directory 'cargo-target'
+        foreach ($path in @($scratch, $cargoTarget)) { Assert-CirnetStoragePath $owner $path }
+        $null = [IO.Directory]::CreateDirectory($scratch)
+        foreach ($name in @('TEMP','TMP','TMPDIR')) {
+            $tempEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $scratch)
+        }
+        $checkerArgs = @('run', '--target-dir', $cargoTarget) +
+            $checkerArgs[1..($checkerArgs.Count - 1)]
+    }
+    & cargo @checkerArgs
+    $exitCode = $LASTEXITCODE
+}
+finally {
+    foreach ($name in $tempEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $tempEnvironment[$name] ?? [NullString]::Value)
+    }
+}
+if ($gitFailure -and $exitCode -eq 0) { exit 1 }
+exit $exitCode

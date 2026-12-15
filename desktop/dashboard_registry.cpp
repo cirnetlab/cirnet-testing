@@ -265,7 +265,7 @@ void inspectVerification(QObject *context, const DashboardConnection &connection
     QStringList arguments{"-NoLogo", "-NoProfile", "-NonInteractive", "-File", QDir::toNativeSeparators(script),
                            "-Action", operation, "-Repository", QDir::toNativeSeparators(selected.path),
                            "-Revision", selected.revision};
-    if (!connection.verificationStorage.isEmpty())
+    if (!connection.verificationStorage.isEmpty() && samePath(connection.repository, selected.path))
         arguments << "-StorageRoot" << QDir::toNativeSeparators(connection.verificationStorage);
     if (!profilePath.isEmpty())
         arguments << "-ProductProfile" << QDir::toNativeSeparators(profilePath);
@@ -1092,8 +1092,8 @@ QString verificationStorage(const DashboardConnection &connection)
 
 QString profileStorage(const DashboardConnection &connection)
 {
-    const QString storage = verificationStorage(connection);
-    if (storage.isEmpty())
+    const QString storage = QDir::fromNativeSeparators(connection.verificationStorage);
+    if (!localPath(storage))
         return {};
     for (QString current = QDir::cleanPath(storage); !current.isEmpty();) {
         const QFileInfo info(current);

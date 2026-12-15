@@ -114,8 +114,9 @@ Select an existing local directory outside Git using **Settings → Storage →
 Manage storage**, or set `CIRNET_STORAGE` before starting Dashboard, CLI or a
 Coding Agent. The resolver uses `CIRNET_STORAGE`, then
 `CIRNET_LOCAL_STORAGE_ROOT`, then the saved per-user CIRNET profile. Explicit
-`-CheckpointRoot` and `-StorageRoot` parameters select their existing
-alternate stores. Without configuration, the existing local defaults apply.
+`-CheckpointRoot` selects an existing alternate checkpoint store. Verification
+can read historical evidence with `-StorageRoot`. A managed run accepts that
+option only for `verification/v1` within an owned session.
 
 CIRNETLAB identity comes from a single canonical local GitHub origin.
 Discovery scans the chosen directory's immediate worktrees without contacting
@@ -127,13 +128,14 @@ Use `-Shared` for discovery without a task ID. Resume supplies explicit
 tasks in their original namespace remain available through their bound
 worktree and explicit checkpoint root.
 
-Build output uses `<root>/.cirnet-build-output/<repository-id>`, with Testing
-and software Benchmark runs in `verification/v1` beneath it. Existing
-`cirnet-rules` checkpoints retain their namespace and seals. When both
-artifact namespaces exist, the canonical root uses `cirnet-testing` and
-legacy environment configuration continues using `cirnet-rules`. Checkpoint
-namespace conflicts are reported for explicit resolution. Set TEMP, TMP and
-TMPDIR for tests that require an owned scratch directory.
+Single-repository build sessions use
+`<root>/.cirnet-build-output/<repository-id>/<allocated-session>/`.
+Multi-repository sessions use
+`<root>/cirnet-testing-storage/shared-builds/<allocated-session>/`.
+Testing and software Benchmark runs use `verification/v1` inside their
+session. Keep tool caches, fixtures, logs and scratch inside the session.
+An existing `cirnet-rules` checkpoint retains its namespace and seal.
+Historical build output remains at its original path.
 
 In **General**, validate the shared root and repository discovery folder
 before saving. One confirmed profile configures all eligible repositories.
@@ -183,8 +185,8 @@ details and local tool bindings are scoped to the launch worktree. The
 root-local `storage.json` holds the repository discovery preference.
 The per-user `CIRNET/storage.json` in local application data only locates the
 selected root. An unconfigured Dashboard uses `CIRNET_STORAGE` under local
-application data and initializes it on first launch. Builds and checkpoints
-continue using their existing defaults until a shared root is selected.
+application data and initializes it on first launch. Set a shared root before
+starting a managed build. Task Continuity keeps its checkpoint defaults.
 
 On first use, Dashboard looks for the previous worktree build INI, the
 installed `data/dashboard.ini` where applicable, and native Qt preferences.
@@ -329,24 +331,38 @@ Exercise combined native Superpowers recovery separately.
 
 ### Reuse a task's artifact session
 
-Resume the same Task ID on the original worktree. After reviewing the recovered
-checkpoint and confirming current scope, use its `TaskKey` as
-`CIRNET_ARTIFACTS_TASK_KEY` for a new allocation or a later invocation. Record
-`node $allocator --session-info` output and the build parameters in the existing
-progress notes. A no-change save retains the current snapshot.
+After reviewing the checkpoint, use the original worktree and `TaskKey`.
+Run the Storage CLI from the approved Testing checkout or use its absolute
+script path from another directory.
 
-For recovery, use the same Task Key, restore the recorded
-`CIRNET_ARTIFACTS_SESSION`, and run `--session-info` from the owning
-checkout. Compare the marker SHA-256 and context with the checkpoint. Verify
-toolchain, profile, generator and dependency configuration before using the
-cache. Review the build and evidence independently. If the session is missing or
-differs, leave its evidence intact and record a newly authorized allocation.
+```powershell
+$cli = Join-Path $testing 'scripts/continuity/storage.ps1'
+$allocation = @{ Repository = $checkout; Purpose = 'verification'; TaskKey = $taskKey }
+# Include every additional worktree for a shared build or verification.
+# $allocation.RelatedRepository = @($otherCheckout)
+$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json
+if ($reply.status -ne 'PASS') { throw $reply.reason }
+$workspace = $reply.result
+$env:CIRNET_ARTIFACTS_SESSION = $workspace.directory
+$env:CIRNET_ARTIFACTS_TASK_KEY = $workspace.taskKey
+$env:CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -InputObject $workspace.context -Compress
+$env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $workspace.directory 'scratch'
+[void][IO.Directory]::CreateDirectory($env:TEMP)
+```
 
-Use `--session-info` before reviewing a cleanup. Check candidate/profile
-pointers, checkpoint notes, evidence, optional offline inputs and active
-processes. Only after separate cleanup authorization, run
-`node $allocator --cleanup $session` with the verified owner context and Task
-Key. Preserve incomplete and historical sessions while references are unresolved.
+An allocation with the same owner, worktree set, purpose and Task Key reuses
+its directory across processes and agent accounts. Record the returned path,
+context, marker SHA-256 and build parameters in progress. `ResolveArtifacts`
+checks the recorded selection without creating a directory. Compare the receipt
+and verify toolchain, generator, profile and dependencies before reusing caches.
+Pass `-RelatedRepository` to `run-verification.ps1` when the verification uses
+multiple worktrees. Task Continuity's managed build and test commands use
+the recovered Task Key and related worktrees for child output.
+
+Choose the existing Storage root before allocating. A stale or foreign session
+or a conflicting parent requires a corrected selection. Review historical paths,
+checkpoint references, active processes and retained inputs before asking for
+separate cleanup or migration approval.
 
 ### Find and recover an unfinished task
 

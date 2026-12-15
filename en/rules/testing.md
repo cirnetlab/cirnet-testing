@@ -14,6 +14,10 @@ requirements are defined in the standalone [baseline](../AGENTS.md).
 Read test scripts before execution when their side effects are unclear. Use the
 repo's allocator/output directory; determine whether a command downloads tools,
 changes locks, starts services or needs fixtures before running it.
+For Testing-owned builds and verification, [allocate or resolve a Storage
+session](../docs/distribution.md#reuse-a-tasks-artifact-session) before running
+tools. Put fixtures, caches, logs and TEMP, TMP and TMPDIR inside that session.
+Use the recorded Task Key and workspace when resuming from another chat.
 Use [verification evidence](../docs/distribution.md#verification-evidence)
 when previewing owner checks, assessing required stages or bounding retries.
 

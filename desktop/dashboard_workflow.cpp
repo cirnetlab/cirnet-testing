@@ -185,7 +185,8 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
         args << "-Revision" << selection.revision;
         if (!engine.isEmpty())
             args << "-Engine" << QDir::toNativeSeparators(engine);
-        if (!source.verificationStorage.isEmpty())
+        if (!source.verificationStorage.isEmpty() && QDir::cleanPath(QDir::fromNativeSeparators(source.repository))
+            == QDir::cleanPath(QDir::fromNativeSeparators(selection.repository)))
             args << "-StorageRoot" << QDir::toNativeSeparators(source.verificationStorage);
         if (!profile.isEmpty())
             args << "-ProductProfile" << QDir::toNativeSeparators(profile);

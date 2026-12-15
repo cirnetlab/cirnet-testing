@@ -1486,6 +1486,7 @@ private:
                 {"checkpointsRoot", trText("Repository checkpoints", "Điểm lưu của kho mã")},
                 {"shared", trText("Shared checkpoints", "Điểm lưu dùng chung")},
                 {"artifactsRoot", trText("Build output and verification", "Bản dựng và kiểm chứng")},
+                {"sharedBuildsRoot", trText("Shared builds and verification", "Bản dựng và kiểm chứng dùng chung")},
                 {"dashboardSettings", trText("Dashboard settings", "Cấu hình Dashboard")},
                 {"archiveRoot", trText("Archives", "Bản lưu")},
                 {"stagingRoot", trText("Interrupted staging", "Bản sao tạm")}}) {

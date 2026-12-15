@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Scenarios.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
-Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
+Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -576,7 +576,7 @@ $output = Resolve-LocalRoot $OutputRoot
 $temp = if (!(Get-CirnetStorageSelection)) {
     Resolve-LocalRoot ([IO.Path]::GetTempPath())
 } else {
-    Get-ContinuityLocalStorage (Get-ContinuityRepository $repo) artifacts
+    (Get-CirnetArtifactWorkspace -Repository (Get-ContinuityRepository $repo) -Purpose agent-benchmark).directory
 }
 if (-not (Test-Beneath $temp $output) -or (Test-Beneath $repo $output) -or (Test-Beneath $rules $output)) {
     throw '-OutputRoot must be under the approved benchmark root outside the worktree and rules snapshot.'

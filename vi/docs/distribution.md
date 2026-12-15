@@ -106,8 +106,9 @@ Chọn thư mục cục bộ đã tồn tại bên ngoài Git trong **Cài đặ
 Quản lý lưu trữ**, hoặc đặt `CIRNET_STORAGE` trước khi mở Dashboard, CLI hay
 Coding Agent. Thứ tự ưu tiên là `CIRNET_STORAGE`,
 `CIRNET_LOCAL_STORAGE_ROOT`, rồi hồ sơ CIRNET đã lưu theo người dùng.
-Tham số `-CheckpointRoot` và `-StorageRoot` chỉ định các kho thay thế hiện có.
-Khi chưa cấu hình, các đường dẫn cục bộ mặc định vẫn được sử dụng.
+Tham số `-CheckpointRoot` chọn kho điểm lưu thay thế hiện có. Dùng
+`-StorageRoot` để đọc bằng chứng lịch sử. Lượt kiểm chứng được quản lý chỉ
+chấp nhận tham số này cho `verification/v1` trong phiên có xác nhận sở hữu.
 
 Danh tính CIRNETLAB được xác định từ một origin GitHub chính tắc trong Git
 cục bộ. Tính năng dò tìm quét worktree trực tiếp dưới thư mục đã chọn mà
@@ -118,12 +119,14 @@ Dùng `-Shared` để dò tìm khi chưa biết ID công việc. Khi tiếp tụ
 `-RelatedRoot` khớp worktree và revision đã niêm phong. Công việc cũ vẫn dùng
 worktree đã gắn và có thể chọn thư mục checkpoint cụ thể.
 
-Đầu ra bản dựng dùng `<root>/.cirnet-build-output/<repository-id>`.
-Các lượt Kiểm thử và Đo kiểm phần mềm nằm trong `verification/v1` bên dưới.
-Điểm lưu `cirnet-rules` hiện có giữ namespace và niêm phong. Khi có cả hai
-namespace tạo phẩm, cấu hình chính tắc dùng `cirnet-testing`, còn biến môi
-trường cũ tiếp tục dùng `cirnet-rules`. Xung đột namespace checkpoint được báo
-để xử lý rõ ràng. Đặt TEMP, TMP và TMPDIR cho các test cần thư mục tạm riêng.
+Phiên build một kho mã dùng
+`<root>/.cirnet-build-output/<repository-id>/<allocated-session>/`.
+Phiên nhiều kho mã dùng
+`<root>/cirnet-testing-storage/shared-builds/<allocated-session>/`.
+Các lượt Kiểm thử và Đo kiểm phần mềm dùng `verification/v1` trong phiên.
+Lưu cache công cụ, fixture, log và tệp tạm trong cùng phiên. Điểm lưu
+`cirnet-rules` hiện có giữ namespace và niêm phong. Bản dựng lịch sử giữ
+đường dẫn ban đầu.
 
 Trong tab **Chung**, xác thực thư mục lưu trữ và thư mục dò tìm kho mã trước
 khi lưu. Một hồ sơ được xác nhận áp dụng cho tất cả kho mã hợp lệ. Tab **Kho
@@ -174,7 +177,7 @@ và đường dẫn công cụ cục bộ lưu theo worktree dùng để khởi 
 `CIRNET/storage.json` trong dữ liệu ứng dụng cục bộ của người dùng chỉ lưu
 đường dẫn root đã chọn. Nếu chưa cấu hình, Dashboard khởi tạo thư mục
 `CIRNET_STORAGE` trong dữ liệu ứng dụng cục bộ ở lần mở đầu tiên. Bản build
-và checkpoint vẫn dùng mặc định hiện có cho đến khi chọn root chung.
+được quản lý cần root chung đã chọn. Task Continuity giữ mặc định cho checkpoint.
 
 Ở lần đầu sử dụng, Dashboard tìm INI trong thư mục build cũ của worktree,
 `data/dashboard.ini` của bản cài đặt nếu có, và tùy chọn Qt native.
@@ -315,22 +318,38 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 ### Dùng lại phiên artifact của task
 
-Khôi phục cùng Task ID trên worktree gốc. Sau khi review checkpoint và xác nhận
-phạm vi hiện tại, dùng `TaskKey` của task làm `CIRNET_ARTIFACTS_TASK_KEY`
-khi cấp phát hoặc chạy lại. Ghi đầu ra `node $allocator --session-info` và
-tham số build trong tiến độ hiện có. Lưu khi không đổi sẽ giữ snapshot hiện tại.
+Sau khi kiểm tra checkpoint, dùng worktree gốc và `TaskKey`. Chạy CLI lưu trữ
+từ checkout Testing đã được duyệt hoặc dùng đường dẫn tuyệt đối của script khi
+đang ở thư mục khác.
 
-Khi phục hồi, dùng cùng Task Key, khôi phục `CIRNET_ARTIFACTS_SESSION` đã ghi
-và chạy `--session-info` từ checkout sở hữu. So sánh SHA-256 của marker và
-ngữ cảnh với checkpoint. Kiểm tra toolchain, profile, bộ sinh và cấu hình phụ
-thuộc trước khi dùng cache. Kiểm tra riêng bản build và bằng chứng. Nếu thiếu
-phiên hoặc thông tin không khớp, giữ bằng chứng và ghi phiên mới đã được phép.
+```powershell
+$cli = Join-Path $testing 'scripts/continuity/storage.ps1'
+$allocation = @{ Repository = $checkout; Purpose = 'verification'; TaskKey = $taskKey }
+# Khai báo các worktree còn lại nếu build hoặc kiểm chứng dùng chung.
+# $allocation.RelatedRepository = @($otherCheckout)
+$reply = & $cli -Action AllocateArtifacts @allocation | ConvertFrom-Json
+if ($reply.status -ne 'PASS') { throw $reply.reason }
+$workspace = $reply.result
+$env:CIRNET_ARTIFACTS_SESSION = $workspace.directory
+$env:CIRNET_ARTIFACTS_TASK_KEY = $workspace.taskKey
+$env:CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -InputObject $workspace.context -Compress
+$env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $workspace.directory 'scratch'
+[void][IO.Directory]::CreateDirectory($env:TEMP)
+```
 
-Chạy `--session-info` trước khi review dọn dẹp. Kiểm tra con trỏ candidate và
-profile, ghi chú checkpoint, bằng chứng, đầu vào offline và tiến trình đang chạy.
-Chỉ khi được phép dọn dẹp riêng, chạy `node $allocator --cleanup $session` với
-ngữ cảnh sở hữu và Task Key đã xác minh. Giữ phiên dở dang và lịch sử khi còn
-tham chiếu chưa rõ.
+Cùng chủ sở hữu, tập worktree, mục đích và Task Key sẽ dùng lại thư mục giữa
+các tiến trình và tài khoản agent. Ghi đường dẫn, ngữ cảnh, SHA-256 của marker
+và tham số build vào tiến độ. `ResolveArtifacts` kiểm tra lựa chọn đã ghi
+mà không tạo thư mục. Đối chiếu biên nhận và kiểm tra toolchain, bộ sinh,
+profile và phụ thuộc trước khi dùng lại cache. Truyền `-RelatedRepository`
+cho `run-verification.ps1` khi lượt kiểm chứng dùng nhiều worktree. Lệnh
+build và test được Task Continuity quản lý dùng Task Key đã phục hồi và các
+worktree liên quan cho đầu ra của tiến trình con.
+
+Chọn root lưu trữ hiện có trước khi cấp phát. Khi phiên cũ sai ngữ cảnh, thuộc
+task khác hoặc thư mục cha xung đột, hãy sửa lựa chọn. Kiểm tra đường dẫn lịch
+sử, tham chiếu checkpoint, tiến trình đang chạy và đầu vào cần giữ trước khi
+xin phê duyệt riêng cho di chuyển hoặc dọn dẹp.
 
 ### Tìm và khôi phục task chưa hoàn tất
 
@@ -825,4 +844,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 3bc9941e289964690b13906cac3d76ffff9fbdb1fd1324e9cbe8ad68617f1b41 -->
+<!-- source-sha256: 0fc90a225e178084767a64f576d735e27abb2980b5f7529caf7bd8afa154a192 -->

@@ -14,6 +14,10 @@ yêu cầu báo cáo được định nghĩa trong [bộ quy tắc nền tảng]
 Đọc script kiểm thử trước khi chạy nếu chưa rõ tác dụng phụ. Dùng cơ chế cấp phát/
 thư mục đầu ra của repo; xác định lệnh có tải công cụ, thay đổi tệp khóa, khởi động
 dịch vụ hoặc cần fixture hay không trước khi chạy.
+Với build và kiểm chứng do Testing quản lý, [cấp phát hoặc phân giải phiên
+lưu trữ](../docs/distribution.md#dùng-lại-phiên-artifact-của-task) trước khi chạy
+công cụ. Đặt fixture, cache, log và TEMP, TMP, TMPDIR trong phiên đó. Dùng
+Task Key và workspace đã ghi khi tiếp tục từ cuộc trò chuyện khác.
 Dùng [bằng chứng kiểm chứng](../docs/distribution.md#bằng-chứng-kiểm-chứng)
 khi xem trước phép kiểm của chủ sở hữu, đánh giá bước bắt buộc hoặc giới hạn lần thử lại.
 
@@ -36,4 +40,4 @@ mềm với kiểm chứng vật lý. [Skill kiểm chứng](../skills/cirnet-ve
 định nghĩa các trường báo cáo FPGA/RTL và giữ sự phân biệt này khi được cài riêng.
 
 <!-- source: en/rules/testing.md -->
-<!-- source-sha256: 438569e7b7d294c7e48019a975f7b3d3c281939ee36303cd253cfac0f1acedb0 -->
+<!-- source-sha256: 7e6f9c3a6886ce79c85ad33bc4d9fc60d86262adf06c44323113a81d1b8bb12e -->

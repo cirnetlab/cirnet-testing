@@ -220,11 +220,11 @@ function Get-CirnetStorageNamespace($Repository, $Configuration,
     $parent = if ($Kind -eq 'artifacts') { '.cirnet-build-output' } else { '.cirnet/tasks' }
     if ($Kind -eq 'shared') { $id = 'cirnet-shared-repository' }
     $destination = Resolve-CirnetPath $Configuration.root "$parent/$id"
-    if ($id -ceq 'cirnet-testing') {
+    if ($id -ceq 'cirnet-testing' -and $Kind -ceq 'checkpoints') {
         $alias = Resolve-CirnetPath $Configuration.root "$parent/cirnet-rules"
         $canonicalExists = $null -ne (Get-ContinuityAttributes $destination)
         $aliasExists = $null -ne (Get-ContinuityAttributes $alias)
-        if ($canonicalExists -and $aliasExists -and $Kind -ceq 'checkpoints') {
+        if ($canonicalExists -and $aliasExists) {
             throw "Conflicting Testing and Rules namespaces under $parent."
         }
         if ($Configuration.source -ceq 'CIRNET_LOCAL_STORAGE_ROOT' -or (!$canonicalExists -and $aliasExists)) {

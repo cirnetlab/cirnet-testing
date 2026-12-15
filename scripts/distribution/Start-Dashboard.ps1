@@ -47,7 +47,8 @@ if ($Settings) {
     Import-Module (Join-Path $appRoot 'scripts/continuity/Repository.psm1') -Force
     try {
         $checkout = Get-ContinuityRepository $repositoryRoot
-        $settingsPath = (Get-CirnetDashboardPaths $checkout (Get-CirnetStorageConfiguration $checkout)).settings
+        $configuration = Get-CirnetStorageConfiguration $checkout
+        $settingsPath = (Get-CirnetDashboardPaths $checkout $configuration).settings
     } catch {
         # The Dashboard reports resolution failures and offers a temporary session.
         Write-Verbose $_.Exception.Message

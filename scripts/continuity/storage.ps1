@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Inspect', 'List', 'Configure', 'Migrate', 'Archive', 'Restore', 'Cleanup',
-        'Dashboard', 'DashboardSession', 'TransferDashboard')][string]$Action,
+        'Dashboard', 'DashboardSession', 'TransferDashboard', 'AllocateArtifacts', 'ResolveArtifacts')][string]$Action,
     [string]$Repository = (Get-Location).ProviderPath,
     [string]$Root,
     [string]$DiscoveryRoot,
@@ -14,7 +14,11 @@ param(
     [string]$ExpectedPreview,
     [switch]$ConfirmChange,
     [string]$LegacySettings,
-    [switch]$KeepDashboardSettings
+    [switch]$KeepDashboardSettings,
+    [string[]]$RelatedRepository,
+    [string]$Purpose = 'build',
+    [string]$TaskKey,
+    [string]$Session
 )
 
 Set-StrictMode -Version Latest
@@ -26,6 +30,17 @@ try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $parameters = @{} + $PSBoundParameters
     $parameters.Repository = Get-ContinuityRepository $Repository
+    if ($Action -in @('AllocateArtifacts','ResolveArtifacts')) {
+        if (@($PSBoundParameters.Keys | Where-Object {
+            $_ -in @('Root','DiscoveryRoot','Operation','Offset','Area','Item','TargetRoot',
+                'ExpectedPreview','ConfirmChange','LegacySettings','KeepDashboardSettings')
+        }).Count) { throw 'Use the artifact parameters and configured CIRNET Storage root for allocation.' }
+        Import-Module (Join-Path $PSScriptRoot 'Artifacts.psm1') -Force
+        $result = Get-CirnetArtifactWorkspace -Repository $parameters.Repository -RelatedRepository $RelatedRepository `
+            -Purpose $Purpose -TaskKey $TaskKey -Session $Session -Create:($Action -eq 'AllocateArtifacts')
+        @{ status = 'PASS'; result = $result } | ConvertTo-Json -Depth 8 -Compress
+        return
+    }
     if ($Action -eq 'DashboardSession') {
         Invoke-DashboardSettingsSession $parameters.Repository $LegacySettings
         return

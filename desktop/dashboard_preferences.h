@@ -24,10 +24,12 @@ public:
     QSettings &global() const { return *global_; }
     QSettings &workspace() const { return workspace_ ? *workspace_ : *global_; }
     QString notice() const { return notice_; }
+    QString verificationStorage() const { return verificationStorage_; }
 
 private:
     QTemporaryDir temporary_;
     QProcess session_;
     std::unique_ptr<QSettings> global_, workspace_;
     QString notice_;
+    QString verificationStorage_;
 };

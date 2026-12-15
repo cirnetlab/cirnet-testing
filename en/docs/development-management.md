@@ -422,12 +422,12 @@ location, add `-QtRoot $qt` with the local Qt kit directory, or set
 `CIRNET_DASHBOARD_QT_ROOT`. The build deploys the Qt libraries and Windows
 platform plugin with the selected kit's `windeployqt`.
 
-The launcher uses the external artifact namespace when the
-[shared CIRNET storage root](distribution.md#shared-storage-and-lifecycle) is
-configured. Otherwise the launcher
-selects `.cirnet-build-output/cirnet-testing` beside the checkout, with the
-existing sibling `Branch/.cirnet-build-output` as a fallback. It keeps each
-checkout's build separate. Build once and run the launcher again to open the app.
+The launcher requires a [configured Storage root](distribution.md#shared-storage-and-lifecycle).
+It allocates or reuses the Dashboard session under
+`<root>/.cirnet-build-output/cirnet-testing/`. `-Build` and `-Check` report
+the workspace and its marker SHA-256. Use the same session and Qt kit on the
+next launch. For a different compiler or generator, allocate a separate
+session and select it with `CIRNET_ARTIFACTS_SESSION`.
 The Dashboard saves [preferences in shared Storage](distribution.md#dashboard-settings)
 so the build directory can be replaced or cleaned independently.
 
@@ -438,6 +438,8 @@ Use a trusted CIRNET Testing checkout, an existing build of cirnet-task, and
 PowerShell 7.2 or later. Build with Qt 6.5+ Widgets and Concurrent, C++20
 and CMake 3.22+.
 Enable testing when the Qt Test component is available.
+Use an [allocated session](distribution.md#reuse-a-tasks-artifact-session)
+and set `$build` to its `qt` subdirectory.
 
 ```powershell
 cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON

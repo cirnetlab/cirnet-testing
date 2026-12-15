@@ -14,6 +14,7 @@ if (!$IsWindows) { throw 'The repository Dashboard launcher requires Windows.' }
 Import-Module (Join-Path $PSScriptRoot 'scripts/shared/Bundle.psm1')
 # A PowerShell session can retain the exports from before a checkout update.
 Import-Module (Join-Path $PSScriptRoot 'scripts/continuity/Repository.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'scripts/continuity/Artifacts.psm1') -Force
 
 function Get-DashboardSourceFingerprint($Repository) {
     $paths = Get-GitRecords (Invoke-ContinuityGit $Repository.root @('ls-files', '--cached', '--others',
@@ -59,10 +60,28 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
         $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path
         $qtBuild = Resolve-CirnetPath $Output 'qt'
         $coreBuild = Resolve-CirnetPath $Output 'core'
+        $scratch = Resolve-CirnetPath $Output 'scratch'
+        foreach ($path in @($qtBuild, $coreBuild, $scratch)) { Assert-CirnetStoragePath $Repository $path }
+        $null = [IO.Directory]::CreateDirectory($scratch)
+        $previousTemp = @{}
+        foreach ($name in @('TEMP','TMP','TMPDIR')) {
+            $previousTemp[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $scratch)
+        }
         $cmakeArgs = @('-S', (Join-Path $Repository.root 'desktop'), '-B', $qtBuild, '-DBUILD_TESTING=OFF',
             '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$qtBuild/bin",
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$qtBuild/bin")
-        if ($QtRoot) { $cmakeArgs += "-DQt6_ROOT=$(Resolve-CirnetRoot $QtRoot)" }
+        if ($QtRoot) {
+            $requestedQt = Resolve-CirnetRoot $QtRoot
+            $cache = Join-Path $qtBuild 'CMakeCache.txt'
+            if ([IO.File]::Exists($cache)) {
+                $savedQt = Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$' | Select-Object -First 1
+                if ($savedQt -and [IO.DirectoryInfo]::new($savedQt.Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName -ine $requestedQt) {
+                    throw 'The Dashboard session uses a different Qt kit. Select a separate compatible artifact session.'
+                }
+            }
+            $cmakeArgs += "-DQt6_ROOT=$requestedQt"
+        }
         & $cmake @cmakeArgs
         if ($LASTEXITCODE) { throw 'Qt configure failed. Select a Qt 6.5+ Widgets kit with -QtRoot and use its matching C++ toolchain.' }
         $qtConfig = @(Select-String -LiteralPath (Join-Path $qtBuild 'CMakeCache.txt') -Pattern '^Qt6_DIR:PATH=(.+)$')
@@ -96,32 +115,22 @@ function Invoke-DashboardBuild($Repository, [string]$Output, [string]$Receipt, [
         [IO.File]::WriteAllText($pending, (ConvertTo-Json $metadata -Depth 6))
         [IO.File]::Move($pending, $Receipt, $true)
     }
-    finally { $lock.Dispose() }
+    finally {
+        if (Get-Variable previousTemp -Scope Local -ErrorAction Ignore) {
+            foreach ($name in $previousTemp.Keys) {
+                [Environment]::SetEnvironmentVariable($name, $previousTemp[$name] ?? [NullString]::Value)
+            }
+        }
+        $lock.Dispose()
+    }
 }
 
 $repository = Get-ContinuityRepository $PSScriptRoot
 $revision = Get-ContinuityHead $repository
 if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Dashboard requires a valid local Git HEAD.' }
 
-$storage = Get-ContinuityLocalStorage $repository artifacts
-if (!$storage) {
-    $parent = Split-Path -Parent $repository.root
-    $default = Resolve-CirnetPath $parent '.cirnet-build-output'
-    if (![IO.Directory]::Exists($default)) {
-        $workspace = Resolve-CirnetPath $parent 'Branch/.cirnet-build-output'
-        if ([IO.Directory]::Exists($workspace)) { $default = $workspace }
-    }
-    $storage = Resolve-CirnetPath $default 'cirnet-testing'
-}
-$worktreeKey = (Get-CirnetDashboardWorktreeKey $repository).Substring(0, 16)
-$output = Resolve-CirnetPath $storage "dashboard/$worktreeKey"
-Assert-ContinuityDestination $repository $output -Directory
-for ($path = $output; $path; $path = Split-Path -Parent $path) {
-    if ((Test-Path -LiteralPath (Join-Path $path '.git')) -or
-        ((Test-Path -LiteralPath (Join-Path $path 'HEAD')) -and (Test-Path -LiteralPath (Join-Path $path 'objects')))) {
-        throw 'Dashboard build outputs must be outside Git worktrees and administrative directories.'
-    }
-}
+$workspace = Get-CirnetArtifactWorkspace -Repository $repository -Purpose dashboard -Create:$Build
+$output = $workspace.directory
 
 $receipt = Resolve-CirnetPath $output 'build.json'
 if (!$Build -and ![IO.File]::Exists($receipt)) {
@@ -151,23 +160,16 @@ if ($files.Count -ne $metadata['files'].Count) { throw 'Dashboard runtime contai
 $dashboard = Join-Path $runtime 'cirnet-dashboard.exe'
 $core = Join-Path $runtime 'cirnet-task.exe'
 if ($Build -or $Check) {
-    [pscustomobject]@{ Status = 'PASS'; Dashboard = $dashboard; Core = $core; Revision = $revision; BuildManifest = $receipt }
+    [pscustomobject]@{ Status = 'PASS'; Dashboard = $dashboard; Core = $core; Revision = $revision; BuildManifest = $receipt
+        Workspace = $workspace.directory; MarkerSha256 = $workspace.markerSha256 }
     return
 }
 
-$legacySettings = Join-Path $output 'dashboard.ini'
-$existingVerification = Resolve-CirnetPath $output 'verification'
-# Retain existing evidence. Use a shorter root for new worktrees so vendored
-# Windows tool executables can start inside isolated dependency trees.
-$verification = if ([IO.Directory]::Exists($existingVerification)) { $existingVerification }
-    else { Resolve-CirnetPath $storage "runs/$worktreeKey" }
-Assert-ContinuityDestination $repository $verification -Directory
 $shell = (Get-Process -Id $PID).Path
 $start = [Diagnostics.ProcessStartInfo]::new($dashboard)
 $start.WorkingDirectory = $runtime
 $start.UseShellExecute = $false
-foreach ($argument in @('--repository', $repository.root, '--revision', $revision, '--engine', $core, '--pwsh', $shell,
-    '--legacy-settings', $legacySettings, '--verification-storage', $verification)) {
+foreach ($argument in @('--repository', $repository.root, '--revision', $revision, '--engine', $core, '--pwsh', $shell)) {
     $start.ArgumentList.Add($argument)
 }
 foreach ($name in @('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QT_QPA_PLATFORM')) {

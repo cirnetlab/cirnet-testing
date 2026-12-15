@@ -6,6 +6,7 @@ Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1')
 Import-Module (Join-Path $PSScriptRoot '../shared/ControlledProcess.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Checkpoint.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
+Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Adapters.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Product.psm1')
 
@@ -205,10 +206,19 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
     $plan
 }
 
-function Get-VerificationStorage([string]$Root, $Repository) {
-    if (!$Root -and $Repository -and (Get-CirnetStorageSelection) -and (Get-CirnetRepositoryId $Repository -Optional)) {
-        $artifacts = Get-ContinuityLocalStorage $Repository artifacts
-        if ($artifacts) { $Root = Resolve-CirnetPath $artifacts 'verification/v1' }
+function Get-VerificationStorage([string]$Root, $Repository, [string[]]$RelatedRepository,
+    [switch]$Build, [switch]$Create) {
+    $config = if ($Build -and $Repository) { Get-CirnetStorageConfiguration $Repository }
+    if ($Build -and ($config -or !$Root)) {
+        $session = if ($Root) { Split-Path -Parent (Split-Path -Parent (Resolve-CirnetRoot $Root)) }
+        $workspace = Get-CirnetArtifactWorkspace -Repository $Repository -RelatedRepository $RelatedRepository `
+            -Purpose verification -Session $session -Create:$Create
+        $managed = Resolve-CirnetPath $workspace.directory 'verification/v1'
+        Assert-CirnetStoragePath $Repository $managed
+        if ($Root -and (Resolve-CirnetRoot $Root) -cne $managed) {
+            throw 'Verification output must use verification/v1 within the resolved artifact session.'
+        }
+        return $managed
     }
     if (!$Root) {
         $base = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
@@ -225,18 +235,21 @@ function Get-VerificationStorage([string]$Root, $Repository) {
 }
 
 function Get-VerificationReadStores($Repository) {
-    $primary = Get-VerificationStorage '' $Repository
-    $primary
     $config = Get-CirnetStorageConfiguration $Repository
-    if (!$config) { return }
-    if ((Get-CirnetRepositoryId $Repository -Optional) -ceq 'cirnet-testing') {
-        foreach ($id in @('cirnet-testing','cirnet-rules')) {
-            $path = Resolve-CirnetPath $config.root ".cirnet-build-output/$id/verification/v1"
-            if ($path -cne $primary -and [IO.Directory]::Exists($path)) { $path }
+    $id = Get-CirnetRepositoryId $Repository -Optional
+    if ($config -and $id) {
+        Get-CirnetArtifactVerificationStores $Repository $config
+        $legacyIds = if ($id -ceq 'cirnet-testing') { @('cirnet-testing','cirnet-rules') } else { @($id) }
+        $worktree = (Get-CirnetDashboardWorktreeKey $Repository).Substring(0, 16)
+        foreach ($legacyId in $legacyIds) {
+            $parent = Resolve-CirnetPath $config.root ".cirnet-build-output/$legacyId"
+            foreach ($suffix in @('verification/v1', "runs/$worktree", "dashboard/$worktree/verification")) {
+                $path = Resolve-CirnetPath $parent $suffix
+                if ([IO.Directory]::Exists($path)) { $path }
+            }
         }
     }
-    $legacy = Get-VerificationStorage ''
-    if ($legacy -cne $primary) { $legacy }
+    Get-VerificationStorage ''
 }
 
 function Select-VerificationRunStore([string[]]$Stores, [string]$RunId) {
@@ -925,13 +938,13 @@ function Get-ProductStepResult($Plan, $Outcome, $Report) {
 
 function Invoke-CirnetIndependentVerification {
     param([string]$Action, [string]$Repository, [string]$Revision, [string]$Engine, [string]$RequestFile,
-        [string]$StorageRoot, [string]$ProductProfile)
+        [string]$StorageRoot, [string]$ProductProfile, [string[]]$RelatedRepository)
 
     $request = Read-VerificationRequest $Action $RequestFile
     $selected = Get-ContinuityRepository $Repository
     if ($ProductProfile -and $Action -cin @('Discover', 'Preview', 'Run')) {
         $profile = Read-CirnetProductProfile $selected $Revision $ProductProfile
-        $storage = Get-VerificationStorage $StorageRoot $selected
+        $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
         if ($Action -ceq 'Discover') {
             $capabilities = @(Get-CirnetProductCapabilities $profile $storage { param($root) Get-VerificationEnvironment $root })
             return New-VerificationResponse 'PASS' @{ repository = $selected.root; revision = $Revision; capabilities = $capabilities }
@@ -947,7 +960,9 @@ function Invoke-CirnetIndependentVerification {
         $plan = $product.plan
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized product fingerprint changed. Preview the check again.' }
-        return Invoke-VerificationPlan $plan $null $product.environment $storage $request.runId $product
+        $allocated = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build -Create
+        if ($allocated -cne $storage) { throw 'The authorized artifact workspace changed. Preview the check again.' }
+        return Invoke-VerificationPlan $plan $null $product.environment $allocated $request.runId $product
     }
     if ($Action -ceq 'Discover') {
         $reason = 'The sources and reviewed compiler are available. The host linker is checked during execution.'
@@ -989,16 +1004,21 @@ function Invoke-CirnetIndependentVerification {
         $compiler = Get-VerificationCompiler $Engine
         $sources = Get-VerificationSnapshot $selected $Revision
         $environment = Get-VerificationEnvironment $selected.root
-        $storage = Get-VerificationStorage $StorageRoot $selected
+        $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
         $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized command and source fingerprint changed. Preview the check again.' }
-        return Invoke-VerificationPlan $plan $sources $environment $storage $request.runId
+        $allocated = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build -Create
+        if ($allocated -cne $storage) { throw 'The authorized artifact workspace changed. Preview the check again.' }
+        return Invoke-VerificationPlan $plan $sources $environment $allocated $request.runId
     }
 
     $storage = Get-VerificationStorage $StorageRoot $selected
-    $central = !$StorageRoot -and (Get-CirnetStorageSelection)
-    $stores = @(if ($central -and $Action -cne 'Activity') { Get-VerificationReadStores $selected } else { $storage })
+    $config = try { Get-CirnetStorageConfiguration $selected }
+        catch { if (!$StorageRoot) { throw } }
+    $central = $config -and (!$StorageRoot -or (Test-ContinuityInside $config.root $storage))
+    $stores = @($storage; if ($central -and $Action -cne 'Activity') { Get-VerificationReadStores $selected }) | Select-Object -Unique
+    $stores = @($stores)
     switch -CaseSensitive ($Action) {
         'Activity' { New-VerificationResponse 'PASS' (Get-VerificationActivity $storage $selected.root $request -DiscoverStorage:$central) }
         'History' {
