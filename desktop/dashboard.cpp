@@ -2420,6 +2420,7 @@ void Dashboard::applyAppearance()
     };
     theme["interfaceSize"] = relativeText(1.0);
     theme["secondaryActionSize"] = relativeText(0.9);
+    theme["planMenuSize"] = QString::number(qMin(fontSize_ * 1.8, 21.0), 'f', 2) + "pt";
     const QFontMetrics interfaceMetrics(font);
     table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
     const auto rowLine = interfaceMetrics.height();
@@ -2483,6 +2484,9 @@ void Dashboard::applyAppearance()
         QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
         #planningWorkspace QPushButton[planRow="true"], #planningWorkspace QPushButton[planMore="true"] {
             background: transparent; padding: 0; border: 1px solid transparent;
+        }
+        #planningWorkspace QPushButton[planMore="true"], #planningWorkspace QPushButton#planDetailMenu {
+            font-size: @planMenuSize@; font-weight: 700;
         }
         #planningWorkspace QPushButton[planTwoLines="true"] { min-height: @planEntryHeight@; }
         #planningWorkspace QPushButton#planRelatedRecord { text-align: left; padding: 4px 8px; }
