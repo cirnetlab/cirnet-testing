@@ -125,6 +125,7 @@ private:
     QHash<QString, qint64> observations_;
     QHash<QString, QString> queryErrors_;
     QString activeQuery_, activeCheckpoint_;
+    QJsonObject activeWorkingPlans_;
     QTimer backgroundTimer_;
     QStringList backgroundReads_;
     QString discoveryKey_;
@@ -195,6 +196,8 @@ private:
     DashboardRecordModel *recordModel_;
     QSortFilterProxyModel *recordProxy_;
     QHash<QString,QScrollArea *> snapshotPages_;
+    QHash<QScrollArea *, QHash<QString, QJsonObject>> renderedSnapshots_;
+    QHash<QScrollArea *, bool> renderedSnapshotLanguage_;
     QListWidget *documents_;
     QWidget *inspector_;
     QLabel *recordHeading_;

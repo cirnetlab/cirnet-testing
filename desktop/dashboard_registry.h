@@ -7,7 +7,7 @@
 
 class QSettings;
 
-QString dashboardRegistryExecutable(const QSettings &settings, const QString &toolId);
+QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath);
 
 struct WorkspaceRepository {
     QString path;

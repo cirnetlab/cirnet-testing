@@ -1,34 +1,21 @@
 #include "dashboard_process.h"
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QSet>
 #include <QThread>
+#include <QThreadPool>
 #include <QTimer>
 #include <QWidget>
 #include <QtConcurrentRun>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
-
-class ProcessThread final : public QObject {
-public:
-    explicit ProcessThread(QObject *parent) : QObject(parent)
-    {
-        thread.setObjectName("Dashboard processes");
-        thread.start();
-    }
-
-    ~ProcessThread() override
-    {
-        thread.quit();
-        thread.wait();
-    }
-
-    QThread thread;
-};
 
 class ProcessJob final : public QObject {
     Q_OBJECT
@@ -36,10 +23,14 @@ class ProcessJob final : public QObject {
 public:
     explicit ProcessJob(DashboardCommand command) : command_(std::move(command)) {}
 
-    void start()
+    void start(int remainingMs, QThreadPool *preflightPool)
     {
-        if (command_.timeoutMs > 0)
-            QTimer::singleShot(command_.timeoutMs, this, [this] {
+        if (remainingMs == 0) {
+            reject(DashboardCommandResult::Failure::TimedOut);
+            return;
+        }
+        if (remainingMs > 0)
+            QTimer::singleShot(remainingMs, this, [this] {
                 if (finished_ || cancelled_) return;
                 if (process_) {
                     if (process_->state() != QProcess::NotRunning) stop(DashboardCommandResult::Failure::TimedOut);
@@ -53,10 +44,15 @@ public:
             return;
         }
         auto *watcher = new QFutureWatcher<QString>(this);
+        preflightRunning_ = true;
         connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
-            const auto detail = watcher->result();
+            preflightRunning_ = false;
             watcher->deleteLater();
-            if (finished_ || cancelled_) return;
+            if (finished_) {
+                emit released();
+                return;
+            }
+            const auto detail = watcher->result();
             if (!detail.isEmpty()) {
                 result_.failure = DashboardCommandResult::Failure::Preflight;
                 result_.detail = detail;
@@ -68,7 +64,13 @@ public:
             }
         });
         // A filesystem probe must not block the process thread or its deadlines.
-        watcher->setFuture(QtConcurrent::run(std::move(command_.preflight)));
+        watcher->setFuture(QtConcurrent::run(preflightPool, std::move(command_.preflight)));
+    }
+
+    void reject(DashboardCommandResult::Failure failure)
+    {
+        result_.failure = failure;
+        finish(-1, QProcess::NormalExit);
     }
 
     void launch()
@@ -105,11 +107,12 @@ public:
     {
         if (std::exchange(cancelled_, true) || finished_) return;
         if (process_ && process_->state() != QProcess::NotRunning) process_->kill();
-        else deleteLater();
+        else finish(-1, QProcess::NormalExit);
     }
 
 signals:
     void completed(const DashboardCommandResult &result);
+    void released();
 
 private:
     void stop(DashboardCommandResult::Failure failure)
@@ -148,7 +151,7 @@ private:
             }
             emit completed(result_);
         }
-        deleteLater();
+        if (!preflightRunning_) emit released();
     }
 
     DashboardCommand command_;
@@ -156,6 +159,158 @@ private:
     QProcess *process_ = nullptr;
     bool cancelled_ = false;
     bool finished_ = false;
+    bool preflightRunning_ = false;
+};
+
+class ProcessThread final : public QObject {
+public:
+    explicit ProcessThread(QObject *parent) : QObject(parent)
+    {
+        preflightPool_.setMaxThreadCount(3);
+        thread_.setObjectName("Dashboard processes");
+        thread_.start();
+    }
+
+    ~ProcessThread() override
+    {
+        thread_.quit();
+        thread_.wait();
+    }
+
+    void submit(DashboardProcess *request, DashboardCommand command)
+    {
+        const auto deadline = QDeadlineTimer(command.timeoutMs > 0 ? command.timeoutMs : -1);
+        const auto mode = command.loading;
+        const bool control = command.control;
+        const bool interactive = command.interactive;
+        const auto mutation = command.mutationKey;
+        const auto readKey = command.readKey;
+        if (!readKey.isEmpty()) {
+            for (auto entry = entries_.begin(); entry != entries_.end(); ++entry) {
+                if (entry->readKey != readKey || entry->requests.isEmpty() || entry->delivered) continue;
+                attach(request, entry.key(), mode);
+                return;
+            }
+        }
+        auto *job = new ProcessJob(std::move(command));
+        job->moveToThread(&thread_);
+        connect(&thread_, &QThread::finished, job, &QObject::deleteLater);
+        connect(job, &ProcessJob::completed, this, [this, job](const auto &result) {
+            auto entry = entries_.find(job);
+            if (entry == entries_.end()) return;
+            entry->delivered = true;
+            const auto requests = entry->requests;
+            for (const auto &waiter : requests) {
+                if (waiter.request) waiter.request->deliver(result);
+            }
+        }, Qt::QueuedConnection);
+        connect(job, &ProcessJob::released, this, [this, job] {
+            pending_.removeAll(job);
+            entries_.remove(job);
+            QMetaObject::invokeMethod(job, &QObject::deleteLater, Qt::QueuedConnection);
+            dispatch();
+        }, Qt::QueuedConnection);
+        entries_.insert(job, {deadline, mutation, readKey, control, interactive});
+        attach(request, job, mode);
+        if (pending_.size() >= 48) {
+            QMetaObject::invokeMethod(job, [job] { job->reject(DashboardCommandResult::Failure::Busy); }, Qt::QueuedConnection);
+            return;
+        }
+        pending_.append(job);
+        QTimer::singleShot(0, this, [this] { dispatch(); });
+        if (!deadline.isForever()) {
+            QTimer::singleShot(int(deadline.remainingTime()), this, [this, job = QPointer<ProcessJob>(job)] {
+                if (job && pending_.removeAll(job.data()))
+                    QMetaObject::invokeMethod(job.data(), [job] { job->reject(DashboardCommandResult::Failure::TimedOut); }, Qt::QueuedConnection);
+            });
+        }
+    }
+
+private:
+    struct Waiter {
+        QPointer<DashboardProcess> request;
+        DashboardLoad loading;
+    };
+
+    struct Entry {
+        QDeadlineTimer deadline;
+        QString mutation;
+        QByteArray readKey;
+        bool control;
+        bool interactive;
+        bool active = false;
+        bool background = false;
+        bool delivered = false;
+        QHash<DashboardProcess *, Waiter> requests;
+    };
+
+    void attach(DashboardProcess *request, ProcessJob *job, DashboardLoad mode)
+    {
+        entries_[job].requests.insert(request, {request, mode});
+        const auto detach = [this, job = QPointer<ProcessJob>(job), request] {
+            auto entry = entries_.find(job.data());
+            if (entry == entries_.end()) return;
+            entry->requests.remove(request);
+            if (entry->requests.isEmpty() && !entry->delivered) {
+                pending_.removeAll(job.data());
+                QMetaObject::invokeMethod(job.data(), &ProcessJob::cancel, Qt::QueuedConnection);
+            }
+            dispatch();
+        };
+        connect(request, &QObject::destroyed, this, detach);
+        connect(request, &DashboardProcess::cancelRequested, this, detach);
+        connect(request, &DashboardProcess::loadingModeChanged, this,
+                [this, job = QPointer<ProcessJob>(job), request](DashboardLoad loading) {
+            auto entry = entries_.find(job.data());
+            if (entry == entries_.end()) return;
+            if (auto waiter = entry->requests.find(request); waiter != entry->requests.end()) waiter->loading = loading;
+            dispatch();
+        });
+        QTimer::singleShot(0, this, [this] { dispatch(); });
+    }
+
+    void dispatch()
+    {
+        int regular = 0;
+        bool control = false, background = false;
+        QSet<QString> mutations;
+        for (const auto &entry : std::as_const(entries_)) {
+            if (!entry.active) continue;
+            if (entry.control) control = true;
+            else ++regular;
+            background |= entry.background;
+            if (!entry.mutation.isEmpty()) mutations.insert(entry.mutation);
+        }
+        // Reserve a slot for run status/cancellation when execution slots are busy.
+        for (int priority = 0; priority < 3; ++priority) {
+            for (qsizetype index = 0; index < pending_.size();) {
+                auto *job = pending_[index];
+                auto &entry = entries_[job];
+                const bool low = !entry.control && !entry.interactive && std::none_of(entry.requests.cbegin(), entry.requests.cend(),
+                    [](const auto &waiter) { return waiter.loading == DashboardLoad::Foreground; });
+                const int rank = entry.control ? 0 : low ? 2 : 1;
+                if (rank != priority || (entry.control ? control : regular >= 3)
+                    || (low && background) || mutations.contains(entry.mutation)) {
+                    ++index;
+                    continue;
+                }
+                pending_.removeAt(index);
+                entry.active = true;
+                entry.background = low;
+                if (entry.control) control = true;
+                else ++regular;
+                background |= low;
+                if (!entry.mutation.isEmpty()) mutations.insert(entry.mutation);
+                const int remaining = int(entry.deadline.remainingTime());
+                QMetaObject::invokeMethod(job, [this, job, remaining] { job->start(remaining, &preflightPool_); }, Qt::QueuedConnection);
+            }
+        }
+    }
+
+    QThread thread_;
+    QThreadPool preflightPool_;
+    QHash<ProcessJob *, Entry> entries_;
+    QList<ProcessJob *> pending_;
 };
 
 }
@@ -173,17 +328,15 @@ DashboardProcess::DashboardProcess(DashboardCommand command, QObject *owner, QOb
     }
 
     static auto *service = new ProcessThread(QCoreApplication::instance());
-    auto *job = new ProcessJob(std::move(command));
-    job->moveToThread(&service->thread);
-    connect(&service->thread, &QThread::finished, job, &QObject::deleteLater);
-    connect(this, &QObject::destroyed, job, &ProcessJob::cancel, Qt::QueuedConnection);
-    connect(this, &DashboardProcess::cancelRequested, job, &ProcessJob::cancel, Qt::QueuedConnection);
-    connect(job, &ProcessJob::completed, this, [this](const auto &result) {
-        if (std::exchange(settled_, true)) return;
-        emit settled();
-        emit completed(result);
-    }, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(job, &ProcessJob::start, Qt::QueuedConnection);
+    service->submit(this, std::move(command));
+}
+
+void DashboardProcess::deliver(const DashboardCommandResult &result)
+{
+    if (std::exchange(settled_, true)) return;
+    const QPointer<DashboardProcess> alive(this);
+    emit completed(result);
+    if (alive) emit settled();
 }
 
 void DashboardProcess::cancel()

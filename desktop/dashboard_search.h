@@ -19,6 +19,7 @@ public:
     void setContext(const DashboardConnection &source, const DashboardConnection &target);
     void setPages(const QList<QPair<QString, QString>> &pages, bool vietnamese);
     void observePlans(const QJsonObject &observation);
+    void observeCatalog(const QString &query, const QJsonObject &response);
     void open();
 
     std::function<void(QString, QString, QString)> activated;
@@ -49,6 +50,7 @@ private:
     QHash<QString, CoreClient *> readers_;
     QSet<QString> prepared_, pending_, unavailable_;
     QPointer<DashboardProcess> runLookup_;
+    QPointer<DashboardProcess> documentProjection_;
     QString observedRunTerm_;
     bool runUnavailable_ = false;
     bool vietnamese_ = false;

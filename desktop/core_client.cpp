@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 
 #include <utility>
@@ -46,22 +47,17 @@ void CoreClient::fail(QString message)
 }
 
 void CoreClient::request(const DashboardConnection &connection, const QString &query, const QString &record,
-                         DashboardLoad loading)
+                         DashboardLoad loading, bool reuseWorkingPlans)
 {
     cancel();
     const auto repository = QDir::toNativeSeparators(QDir::cleanPath(connection.repository));
     const auto applicationRoot = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath("..");
     const auto bridgeRoot = connection.installed ? applicationRoot : repository;
-    if (connection.installed && !QFileInfo(QDir(applicationRoot).filePath("operational.json")).isFile()) {
-        fail(tr("The installed Dashboard manifest is unavailable."));
-        return;
-    }
     const auto script = QDir(bridgeRoot).absoluteFilePath(QStringLiteral("desktop/read-core.ps1"));
     static const QRegularExpression revisionPattern(QStringLiteral("\\A[a-f0-9]{40}\\z"));
     if (!localAbsolute(connection.repository) || !localAbsolute(connection.shell)
         || !localAbsolute(connection.engine)
         || (!connection.profile.isEmpty() && !localAbsolute(connection.profile))
-        || !QFileInfo(script).isFile() || !QFileInfo(connection.shell).isExecutable()
         || !revisionPattern.match(connection.revision).hasMatch()) {
         fail(tr("Set trusted local tool paths, the CIRNET Testing checkout and an exact source revision in Settings."));
         return;
@@ -76,22 +72,37 @@ void CoreClient::request(const DashboardConnection &connection, const QString &q
         arguments << "-Record" << record;
     if (connection.fixture)
         arguments << "-FixtureMode";
+    if (reuseWorkingPlans)
+        arguments << "-SkipWorkingPlans";
 
     DashboardCommand command;
     command.program = connection.shell;
     command.arguments = arguments;
     command.directory = repository;
+    command.preflight = [connection, script, applicationRoot,
+                         manifestMissing = tr("The installed Dashboard manifest is unavailable."),
+                         toolMissing = tr("Set trusted local tool paths, the CIRNET Testing checkout and an exact source revision in Settings.")] {
+        if (connection.installed && !QFileInfo(QDir(applicationRoot).filePath("operational.json")).isFile())
+            return manifestMissing;
+        return QFileInfo(script).isFile() && QFileInfo(connection.shell).isExecutable() ? QString{} : toolMissing;
+    };
     command.timeoutMs = timeoutMs_;
     command.outputLimit = responseLimit;
     command.diagnosticLimit = diagnosticLimit;
     command.parseJson = true;
     command.loading = loading;
+    command.readKey = QJsonDocument(QJsonArray::fromStringList(QStringList{command.program} + arguments))
+        .toJson(QJsonDocument::Compact);
     auto *process = new DashboardProcess(std::move(command), this);
     process_ = process;
     connect(process, &DashboardProcess::completed, this,
             [this, process, connection, repository, query, record](const DashboardCommandResult &result) {
         if (process_ != process) return;
         using Failure = DashboardCommandResult::Failure;
+        if (result.failure == Failure::Preflight || result.failure == Failure::Busy) {
+            fail(result.detail.isEmpty() ? tr("The workspace request queue is full.") : result.detail);
+            return;
+        }
         if (result.failure == Failure::FailedToStart) {
             fail(tr("The configured PowerShell could not start."));
             return;

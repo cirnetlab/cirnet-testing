@@ -27,10 +27,14 @@ struct DashboardCommand {
     bool parseJson = false;
     bool terminateOnOverflow = true;
     DashboardLoad loading = DashboardLoad::Foreground;
+    bool interactive = false;
+    bool control = false;
+    QString mutationKey;
+    QByteArray readKey;
 };
 
 struct DashboardCommandResult {
-    enum class Failure { None, Preflight, FailedToStart, TimedOut, OutputLimit, Crashed };
+    enum class Failure { None, Preflight, FailedToStart, TimedOut, OutputLimit, Crashed, Busy };
 
     QByteArray output;
     QByteArray diagnostics;
@@ -47,6 +51,7 @@ public:
     DashboardProcess(DashboardCommand command, QObject *owner, QObject *presentationOwner = nullptr);
     void cancel();
     void setLoading(DashboardLoad loading);
+    void deliver(const DashboardCommandResult &result);
 
 signals:
     void completed(const DashboardCommandResult &result);

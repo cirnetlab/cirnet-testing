@@ -27,6 +27,9 @@ public:
     void refresh(DashboardLoad loading = DashboardLoad::Foreground);
     void refreshIfStale(int seconds = 30, DashboardLoad loading = DashboardLoad::Background);
     bool reuseObservation(const DashboardActivity &other);
+    bool sharesObservation(const DashboardActivity &other) const;
+    bool loadingObservation() const { return readingActivity_; }
+    void expireObservation();
     void setPlanObservation(const QJsonObject &observation);
     void focusRun(const QString &runId, const QString &repository = {});
     void focusWorkload(const QString &kind, const QVariantMap &sourceFilters);
@@ -62,7 +65,6 @@ private:
     qint64 observedAt_ = 0;
     unsigned requestedGeneration_ = 0;
     bool readingActivity_ = false;
-    bool foregroundRead_ = false;
     QPointer<DashboardProcess> activityRead_;
     bool stale_ = false, drawing_ = false, inspectFocusedRun_ = false;
     QString exactRun_, displayedRun_;

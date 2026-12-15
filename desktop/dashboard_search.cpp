@@ -19,6 +19,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -157,9 +158,15 @@ void DashboardSearch::setContext(const DashboardConnection &source, const Dashbo
 {
     const bool changedSource = source_.repository != source.repository || source_.revision != source.revision ||
         source_.engine != source.engine || source_.shell != source.shell ||
-        source_.profile != source.profile || source_.fixture != source.fixture;
+        source_.profile != source.profile || source_.fixture != source.fixture || source_.installed != source.installed ||
+        source_.verificationStorage != source.verificationStorage;
     if (changedSource) {
         for (auto *reader : std::as_const(readers_)) reader->cancel();
+        if (documentProjection_) {
+            documentProjection_->cancel();
+            documentProjection_->deleteLater();
+            documentProjection_.clear();
+        }
         catalog_.clear();
         documents_.clear();
         plans_.clear();
@@ -211,6 +218,18 @@ void DashboardSearch::observePlans(const QJsonObject &observation)
         }
     }
     if (isVisible()) rebuild();
+}
+
+void DashboardSearch::observeCatalog(const QString &query, const QJsonObject &response)
+{
+    if (query != "Tasks" && query != "Rules" && query != "Archive") return;
+    const auto sections = response.value("sections").toArray();
+    if (std::none_of(sections.cbegin(), sections.cend(), [](const auto &section) {
+            return section.toObject().value("status") == "PASS";
+        })) return;
+    if (auto *reader = readers_.value(query)) reader->cancel();
+    pending_.insert(query);
+    readSource(query, response, {});
 }
 
 void DashboardSearch::open()
@@ -269,7 +288,7 @@ void DashboardSearch::search()
     const QStringList routes = source_.fixture ? QStringList{"Tasks"} : QStringList{"SearchDocuments", "Tasks", "Rules", "Archive"};
     for (const auto &key : routes) {
         if (pending_.size() >= 2) break;
-        if (pending_.contains(key) || prepared_.contains(key)) continue;
+        if (pending_.contains(key) || prepared_.contains(key) || (key == "SearchDocuments" && documentProjection_)) continue;
         auto *&reader = readers_[key];
         if (!reader) {
             reader = new CoreClient(this);
@@ -305,25 +324,44 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
     if (!pending_.remove(query)) return;
     prepared_.insert(query);
     if (query == "SearchDocuments") {
-        bool readable = false;
+        QJsonObject data;
         for (const auto &item : reply.value("sections").toArray()) {
             const auto section = item.toObject();
             if (section.value("id") != "Searchable documents" || section.value("status") != "PASS") continue;
-            const auto data = section.value("data").toObject();
-            readable = !data.value("incomplete").toBool();
-            for (const auto &value : data.value("documents").toArray()) {
+            data = section.value("data").toObject();
+            break;
+        }
+        if (data.isEmpty()) {
+            unavailable_.insert(query);
+            rebuild();
+            if (isVisible()) QTimer::singleShot(0, this, &DashboardSearch::search);
+            return;
+        }
+        auto projected = std::make_shared<QList<QPair<Match, QString>>>();
+        DashboardCommand command;
+        command.timeoutMs = 10000;
+        command.preflight = [projected, rows = data.value("documents").toArray()] {
+            QTextDocument document;
+            for (const auto &value : rows) {
                 const auto row = value.toObject();
                 Match match{row.value("route").toString(), row.value("id").toString(), row.value("title").toString(), {}};
                 if (match.id.isEmpty() || !QStringList{"Rules", "Archive", "Tasks"}.contains(match.route)) continue;
-                QTextDocument document;
                 document.setMarkdown(row.value("text").toString(),
                     QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
-                documents_.append({std::move(match), document.toPlainText()});
+                projected->append({std::move(match), document.toPlainText()});
             }
-        }
-        if (!readable) unavailable_.insert(query);
-        rebuild();
-        if (isVisible() && !debounce_->isActive()) QTimer::singleShot(0, this, &DashboardSearch::search);
+            return QString{};
+        };
+        documentProjection_ = new DashboardProcess(std::move(command), this);
+        connect(documentProjection_, &DashboardProcess::completed, this,
+                [this, projected, partial = data.value("incomplete").toBool(), query](const auto &result) {
+            documentProjection_->deleteLater();
+            documentProjection_.clear();
+            const bool passed = result.failure == DashboardCommandResult::Failure::None;
+            if (passed) documents_ = std::move(*projected);
+            if (!passed || partial) unavailable_.insert(query);
+            if (isVisible()) search();
+        });
         return;
     }
     QList<Match> records;

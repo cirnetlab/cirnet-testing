@@ -6,6 +6,11 @@
 
 ### Changed
 
+- Prioritize Dashboard content, share compatible read requests, and bound
+  background work and conflicting writes. Batch committed catalog and document
+  reads, and refresh views without discarding their current observations.
+- Give the retry-policy regression a disposable managed Storage root.
+
 - Require an owned Storage artifact session for managed builds, checks and
   benchmarks. Publish shared tool paths from the allocator, reuse checkpoint
   Task Keys, and exercise allocation and entrypoint rejection in CI.

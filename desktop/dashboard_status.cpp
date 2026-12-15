@@ -88,16 +88,17 @@ DashboardStatus::~DashboardStatus()
 void DashboardStatus::setStatus(State state, const QString &message, bool showPlaceholder)
 {
     if (state_ == state && text() == message && showPlaceholder_ == showPlaceholder) return;
-    const bool starting = state == State::Loading && state_ != State::Loading;
+    const auto animates = [](State value) { return value == State::Loading || value == State::Refreshing; };
+    const bool starting = animates(state) && !animates(state_);
     state_ = state;
     setText(message);
     setToolTip(message);
     setAccessibleDescription(message);
-    static constexpr const char *states[]{"idle", "loading", "success", "empty", "error"};
+    static constexpr const char *states[]{"idle", "loading", "success", "empty", "error", "refreshing", "cancelled", "stale"};
     setProperty("statusState", QString::fromLatin1(states[static_cast<int>(state)]));
-    showPlaceholder_ = showPlaceholder;
+    showPlaceholder_ = state == State::Loading && showPlaceholder;
     if (starting) reveal_.start(revealDelayMs);
-    if (state != State::Loading) {
+    if (!animates(state)) {
         reveal_.stop();
         revealed_ = false;
     }

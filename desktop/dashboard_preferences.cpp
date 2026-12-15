@@ -2,7 +2,8 @@
 
 #include <QCryptographicHash>
 #include <QDir>
-#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFutureWatcher>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -11,6 +12,9 @@
 #include <QSettings>
 #include <QStringDecoder>
 #include <QTemporaryFile>
+#include <QTimer>
+#include <QThread>
+#include <QtConcurrentRun>
 
 namespace {
 using Values = QMap<QString, QVariant>;
@@ -120,11 +124,38 @@ bool publish(const QString &path, const QTemporaryDir &temporary, const Values &
 
 QJsonObject sessionReply(QProcess &process)
 {
-    QElapsedTimer timeout;
-    timeout.start();
-    while (!process.canReadLine() && timeout.elapsed() < 12000 && process.state() != QProcess::NotRunning)
-        process.waitForReadyRead(qMax(1, 12000 - static_cast<int>(timeout.elapsed())));
+    if (!process.canReadLine() && process.state() != QProcess::NotRunning) {
+        QEventLoop waiting;
+        QTimer deadline;
+        deadline.setSingleShot(true);
+        QObject::connect(&deadline, &QTimer::timeout, &waiting, &QEventLoop::quit);
+        QObject::connect(&process, &QProcess::readyReadStandardOutput, &waiting, [&] {
+            if (process.canReadLine() || process.bytesAvailable() >= 256 * 1024) waiting.quit();
+        });
+        QObject::connect(&process, &QProcess::finished, &waiting, &QEventLoop::quit);
+        QObject::connect(&process, &QProcess::errorOccurred, &waiting, &QEventLoop::quit);
+        deadline.start(12000);
+        waiting.exec();
+    }
     return QJsonDocument::fromJson(process.readLine(256 * 1024)).object();
+}
+
+void closeSession(QProcess &process)
+{
+    if (process.state() == QProcess::NotRunning) return;
+    QEventLoop waiting;
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&process, &QProcess::finished, &waiting, &QEventLoop::quit);
+    QObject::connect(&deadline, &QTimer::timeout, &waiting, &QEventLoop::quit);
+    process.closeWriteChannel();
+    if (process.state() == QProcess::NotRunning) return;
+    deadline.start(2000);
+    waiting.exec();
+    if (process.state() == QProcess::NotRunning) return;
+    process.kill();
+    deadline.start(2000);
+    waiting.exec();
 }
 }
 
@@ -134,12 +165,7 @@ DashboardPreferences::~DashboardPreferences()
 {
     workspace_.reset();
     global_.reset();
-    if (session_.state() == QProcess::NotRunning) return;
-    session_.closeWriteChannel();
-    if (!session_.waitForFinished(2000)) {
-        session_.kill();
-        session_.waitForFinished(2000);
-    }
+    closeSession(session_);
 }
 
 void DashboardPreferences::useIsolated(const QString &path)
@@ -162,6 +188,33 @@ bool DashboardPreferences::open(const QString &shell, const QString &script, con
 #endif
     session_.start(shell, args);
     const auto reply = sessionReply(session_);
+    QEventLoop waiting;
+    QFutureWatcher<bool> read;
+    QObject::connect(&read, &QFutureWatcher<bool>::finished, &waiting, &QEventLoop::quit);
+    auto *ownerThread = QThread::currentThread();
+    const auto askSource = [&](const QStringList &sources) {
+        QString choice;
+        QMetaObject::invokeMethod(&waiting, [&] { choice = selectSource(sources); }, Qt::BlockingQueuedConnection);
+        return choice;
+    };
+    const auto askRecovery = [&](const QString &path) {
+        bool accepted = false;
+        QMetaObject::invokeMethod(&waiting, [&] { accepted = confirmRecovery(path); }, Qt::BlockingQueuedConnection);
+        return accepted;
+    };
+    read.setFuture(QtConcurrent::run([&, ownerThread] {
+        if (!loadSettings(reply, repository, askSource, askRecovery)) return false;
+        global_->moveToThread(ownerThread);
+        workspace_->moveToThread(ownerThread);
+        return true;
+    }));
+    if (!read.isFinished()) waiting.exec();
+    return read.result();
+}
+
+bool DashboardPreferences::loadSettings(const QJsonObject &reply, const QString &repository, const SelectSource &selectSource,
+                                       const ConfirmRecovery &confirmRecovery)
+{
     const auto result = reply.value("result").toObject();
     const auto path = result.value("settings").toString();
     const auto scope = result.value("worktreeKey").toString();

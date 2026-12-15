@@ -1111,6 +1111,7 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     }
     activeQuery_.clear();
     activeCheckpoint_.clear();
+    activeWorkingPlans_ = {};
     requests_.clear();
     foregroundRequests_.clear();
     responses_.clear();
@@ -1130,6 +1131,8 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     }
     workspaces_.clear();
     snapshotPages_.clear();
+    renderedSnapshots_.clear();
+    renderedSnapshotLanguage_.clear();
     repositories_ = nullptr;
     tools_ = nullptr;
     activity_ = reports_ = nullptr;
@@ -1245,6 +1248,9 @@ void Dashboard::enqueueQuery(const QString &query, bool force, DashboardLoad loa
         }
         return;
     }
+    // These sections are derived from the pinned commit and connection only.
+    if (!force && !connection_.fixture && responses_.contains(query) && !queryErrors_.contains(query)
+        && (query == "Tasks" || query == "Roadmap" || query == "Rules" || query == "Archive")) return;
     if (!force && QDateTime::currentMSecsSinceEpoch() - observations_.value(query) < 60000) return;
     if (foreground) {
         foregroundRequests_.insert(query);
@@ -1315,10 +1321,18 @@ void Dashboard::requestNext()
     }
     activeQuery_ = requests_.takeFirst();
     activeCheckpoint_ = activeQuery_ == "Continuity" ? selectedCheckpoint_ : QString{};
+    activeWorkingPlans_ = {};
+    if (!connection_.fixture && (activeQuery_ == "Overview" || activeQuery_ == "Evidence")
+        && !queryErrors_.contains("WorkingPlans")
+        && QDateTime::currentMSecsSinceEpoch() - observations_.value("WorkingPlans") < 60000) {
+        const auto plans = responses_.value("WorkingPlans").value("sections").toArray();
+        if (plans.size() == 1 && plans.first().toObject().value("status") == "PASS")
+            activeWorkingPlans_ = plans.first().toObject();
+    }
     const auto loading = foregroundRequests_.contains(activeQuery_) ? DashboardLoad::Foreground : DashboardLoad::Background;
     updateChrome();
     updateTaskLoading();
-    client_.request(connection_, activeQuery_, activeCheckpoint_, loading);
+    client_.request(connection_, activeQuery_, activeCheckpoint_, loading, !activeWorkingPlans_.isEmpty());
 }
 
 void Dashboard::receivePage(const QJsonObject &response, const QString &error)
@@ -1327,6 +1341,7 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
     if (query.isEmpty()) return;
     const bool foreground = foregroundRequests_.remove(query);
     const auto checkpoint = std::exchange(activeCheckpoint_, QString{});
+    const auto workingPlans = std::exchange(activeWorkingPlans_, QJsonObject{});
     if (query == "Continuity" && (checkpointDetailPending_ || checkpoint != selectedCheckpoint_)) {
         requestNext();
         return;
@@ -1336,18 +1351,28 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
         && (query == "Roadmap" || query == "Evidence" || query == "Continuity");
     const auto beforeFailure = queryErrors_.value(query);
     observations_.insert(query, QDateTime::currentMSecsSinceEpoch());
+    auto observation = response;
     if (error.isEmpty()) {
+        if (!workingPlans.isEmpty()) {
+            auto sections = observation.value("sections").toArray();
+            const bool supplied = std::any_of(sections.cbegin(), sections.cend(), [](const auto &section) {
+                return section.toObject().value("id") == "Working plans";
+            });
+            if (!supplied) sections.append(workingPlans);
+            observation.insert("sections", sections);
+        }
         queryErrors_.remove(query);
-        responses_.insert(query, response);
+        responses_.insert(query, observation);
     } else {
         queryErrors_.insert(query, error);
         if (foreground && query == visibleQuery() && error != beforeFailure) showNotice(error, NoticeKind::Warning);
     }
-    const bool changed = error.isEmpty() && (previous.isEmpty() || previous.value("sections") != response.value("sections"));
-    if (query == "WorkingPlans" && activity_ && (changed || !error.isEmpty())) {
+    const bool changed = error.isEmpty() && (previous.isEmpty() || previous.value("sections") != observation.value("sections"));
+    if (changed) search_->observeCatalog(query, observation);
+    if (query == "WorkingPlans" && activity_ && changed) {
         QJsonObject plans;
         if (error.isEmpty())
-            for (const auto &item : response.value("sections").toArray())
+            for (const auto &item : observation.value("sections").toArray())
                 if (item.toObject().value("id") == "Working plans") { plans = item.toObject(); break; }
         activity_->setPlanObservation(plans);
         search_->observePlans(plans);
@@ -1372,6 +1397,11 @@ void Dashboard::nextBackgroundRead()
         return;
     }
     if (backgroundReads_.isEmpty() || backgroundReadPending_) return;
+    if ((activeQuery_ == "WorkingPlans" && !responses_.contains(activeQuery_))
+        || (activity_ && activity_->loadingObservation() && showsIndependentRuns("Overview"))) {
+        backgroundTimer_.start();
+        return;
+    }
     // Reads share a single background lane, separate from explicit verification operations.
     const auto next = backgroundReads_.takeFirst();
     if (next == "History") {
@@ -1426,7 +1456,8 @@ void Dashboard::nextBackgroundRead()
         }
     } else if (next == "Reports") {
         workspaceFor("Evidence");
-        if (!activity_ || !reports_->reuseObservation(*activity_)) reports_->refreshIfStale(60);
+        if (!activity_ || (!reports_->reuseObservation(*activity_)
+            && !(activity_->loadingObservation() && reports_->sharesObservation(*activity_)))) reports_->refreshIfStale(60);
     } else if (next == "Progress") {
         if (auto *page = workspaces_.value("Progress")) refreshProgressView(page, DashboardLoad::Background);
         else workspaceFor("Progress");
@@ -1459,7 +1490,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
             if (repositories_) repositories_->setProfile(repository, profile);
-            if (target_.path == repository) selectRepository({repository, target_.revision, profile});
+            if (target_.path == repository) {
+                discoveryKey_.clear();
+                selectRepository({repository, target_.revision, profile});
+                startBackgroundRefresh();
+            }
         });
         page = tools_;
     } else if (hasConnection() && !connection_.fixture) {
@@ -1487,7 +1522,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                     reports_->setReturnToDashboard(true);
                 }
             };
-            activity_->runObservation = [this](const QJsonObject &result) { observeRuns(result); };
+            activity_->runObservation = [this](const QJsonObject &result) {
+                observeRuns(result);
+                if (reports_) reports_->reuseObservation(*activity_);
+            };
             activity_->setRepository(target_.path, target_.revision);
             activity_->setRepositoryChoices(repositories_ ? repositories_->registeredPaths() : QStringList{target_.path});
             auto *snapshot = scrollingPage();
@@ -1500,7 +1538,18 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             auto *container = new QWidget(surface_);
             auto *layout = new QVBoxLayout(container);
             layout->setContentsMargins(0, 0, 0, 0);
-            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container);
+            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, [this] {
+                for (const auto *query : {"WorkingPlans", "Overview", "Evidence"}) observations_.remove(query);
+                if (activeQuery_ == "WorkingPlans" || activeQuery_ == "Overview" || activeQuery_ == "Evidence") {
+                    foregroundRequests_.remove(activeQuery_);
+                    activeQuery_.clear();
+                    client_.cancel();
+                }
+                enqueueQuery("WorkingPlans");
+                requestNext();
+                if (auto *progress = workspaces_.value("Progress"))
+                    refreshProgressView(progress, DashboardLoad::Background, true);
+            });
             auto *archive = new QPushButton(label("Historical tasks", "Nhiệm vụ lịch sử"));
             archive->setObjectName("legacyTaskRecords");
             connect(archive, &QPushButton::clicked, this, [this] { navigate("Tasks"); });
@@ -1518,7 +1567,13 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 const auto kind = status == "PASS" ? NoticeKind::Success : status == "FAIL" ? NoticeKind::Error
                     : status == "BLOCKED" ? NoticeKind::Warning : NoticeKind::Information;
                 showNotice(workload + "  ·  " + status, kind, "Evidence", id);
-                if (refreshTimer_.isActive()) startBackgroundRefresh();
+                if (activity_) activity_->expireObservation();
+                if (reports_) reports_->expireObservation();
+                if (refreshTimer_.isActive()) {
+                    startBackgroundRefresh();
+                    if (!backgroundReads_.contains("History")) backgroundReads_.prepend("History");
+                    if (!backgroundReadPending_) backgroundTimer_.start();
+                }
                 QTimer::singleShot(0, settings_, &DashboardSettings::retryPendingConnection);
             };
             if (target_.path != connection_.repository || !target_.profile.isEmpty())
@@ -1529,6 +1584,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             tabs->setObjectName("reportTabs");
             reports_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, false, tabs);
             reports_->returnToDashboard = [this] { navigate("Overview"); };
+            reports_->runObservation = [this](const QJsonObject &result) {
+                observeRuns(result);
+                if (activity_) activity_->reuseObservation(*reports_);
+            };
             reports_->setRepository(target_.path, target_.revision);
             reports_->setRepositoryChoices(repositories_ ? repositories_->registeredPaths() : QStringList{target_.path});
             auto *snapshot = scrollingPage();
@@ -1632,10 +1691,18 @@ void Dashboard::renderPage()
                 if (!queryErrors_.contains(query) && responses_.contains(query))
                     current.insert(query, responses_.value(query));
         }
+        if (renderedSnapshots_.value(scroller) == current && renderedSnapshotLanguage_.value(scroller) == vietnamese_) {
+            if (scroller == dataPage_) surface_->setCurrentWidget(dataPage_);
+            return;
+        }
+        renderedSnapshots_.insert(scroller, current);
+        renderedSnapshotLanguage_.insert(scroller, vietnamese_);
         content = makeDashboardPage(key, current, vietnamese_,
             [this](const QString &target) { navigate(target); },
             [this](const QString &query, const QString &record) { requestDetail(query, record, true); });
     } else {
+        renderedSnapshots_.remove(scroller);
+        renderedSnapshotLanguage_.remove(scroller);
         content = new QWidget;
         auto *rail = new QVBoxLayout(content);
         rail->setContentsMargins(0, 0, 0, 0);

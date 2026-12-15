@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QProcess>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 #include <functional>
@@ -27,6 +28,8 @@ public:
     QString verificationStorage() const { return verificationStorage_; }
 
 private:
+    bool loadSettings(const QJsonObject &reply, const QString &repository, const SelectSource &selectSource,
+                      const ConfirmRecovery &confirmRecovery);
     QTemporaryDir temporary_;
     QProcess session_;
     std::unique_ptr<QSettings> global_, workspace_;

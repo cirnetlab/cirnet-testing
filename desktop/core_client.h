@@ -22,7 +22,7 @@ class CoreClient final : public QObject {
 public:
     explicit CoreClient(QObject *parent = nullptr, int timeoutMs = 45000);
     void request(const DashboardConnection &connection, const QString &query, const QString &record = {},
-                 DashboardLoad loading = DashboardLoad::Foreground);
+                 DashboardLoad loading = DashboardLoad::Foreground, bool reuseWorkingPlans = false);
     void setLoading(DashboardLoad loading);
     void cancel();
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -127,17 +128,24 @@ test('check identity and an actual failing exit must match the latest observatio
 test('checkpoint-backed correction keeps a reviewed budget across interrupted runs and refuses disputed history', async t => {
   const { assessCheckpointCorrection, correctionHypothesisDigest, readCorrectionHistory } = retryPolicy;
   assert.equal(typeof assessCheckpointCorrection, 'function');
-  const output = fileURLToPath(new URL('../../target/', import.meta.url));
-  mkdirSync(output, { recursive: true });
-  const fixture = mkdtempSync(join(output, 'cirnet-correction-'));
+  const fixture = mkdtempSync(join(tmpdir(), 'cirnet-correction-'));
   t.after(() => rmSync(fixture, { recursive: true, force: true }));
   const repository = join(fixture, 'primary');
   mkdirSync(repository);
+  const storage = join(fixture, 'storage');
+  mkdirSync(storage);
+  const childEnv = { ...process.env, CIRNET_STORAGE: storage };
+  for (const name of Object.keys(childEnv)) {
+    if (/^CIRNET_ARTIFACTS_/i.test(name) || (name !== 'CIRNET_STORAGE' && /^CIRNET_STORAGE$/i.test(name)))
+      delete childEnv[name];
+  }
   const manager = fileURLToPath(new URL('../../scripts/task-continuity.ps1', import.meta.url));
   const taskId = 'correction-fixture';
-  const read = { repository, taskId, clusterId, agentFamily: 'codex', confirmScope: true };
+  const checkpointRoot = join(repository, '.cirnet', 'tasks');
+  const read = { repository, checkpointRoot, taskId, clusterId, agentFamily: 'codex', confirmScope: true };
+  const scope = { Repository: repository, CheckpointRoot: checkpointRoot, TaskId: taskId, AgentFamily: 'codex', ConfirmScope: true };
   const run = (program, args, cwd = fixture) => {
-    const result = spawnSync(program, args, { cwd, encoding: 'utf8', timeout: 30_000, windowsHide: true });
+    const result = spawnSync(program, args, { cwd, env: childEnv, encoding: 'utf8', timeout: 30_000, windowsHide: true });
     assert.equal(result.error, undefined);
     assert.equal(result.signal, null);
     return result;
@@ -170,13 +178,14 @@ exit $RunExit
 `);
   const invoke = (action, options, exit = 0) => {
     put('args.json', JSON.stringify({ Manager: manager, Action: action, Options: {
-      Repository: repository, TaskId: taskId, AgentFamily: 'codex', ConfirmScope: true, ...options,
+      ...scope, ...options,
     } }));
     const result = run('pwsh', ['-NoProfile', '-NonInteractive', '-File', join(fixture, 'invoke.ps1'), join(fixture, 'args.json')]);
     assert.equal(result.status, exit, result.stderr || result.stdout);
     return JSON.parse(result.stdout);
   };
   git('init', '--quiet', '--template=', '-b', 'main');
+  git('remote', 'add', 'origin', 'https://github.com/cirnetlab/cirnet-correction-fixture.git');
   put('primary/.gitignore', '/.cirnet/tasks/\n/.local/\n');
   for (const path of ['plan.md', 'spec.md', 'architecture.md', 'AGENTS.md']) put(`primary/${path}`, `# ${path}\n`);
   mkdirSync(join(repository, '.local'));
@@ -221,7 +230,7 @@ Consult the pinned fixture references.
   const first = readCorrectionHistory(read);
   assert.equal(first.attempts[0].exitCode, 7);
   assert.equal(outcome(first, first.anchor).allowed, true);
-  const store = join(repository, '.cirnet', 'tasks', taskId);
+  const store = join(checkpointRoot, taskId);
   const pointer = join(store, 'current.json');
   const previousPointer = join(store, 'previous.json');
   const firstPointer = readFileSync(pointer);
@@ -238,13 +247,13 @@ Consult the pinned fixture references.
   const contender = name => {
     const file = join(fixture, name);
     writeFileSync(file, JSON.stringify({ Manager: manager, Action: 'run', Options: {
-      Repository: repository, TaskId: taskId, AgentFamily: 'codex', ConfirmScope: true,
+      ...scope,
       ExpectedCheckpointId: first.checkpointId, Kind: 'test', EvidenceId: checkId(2),
       Executable: process.execPath, Arguments: ['check.mjs'], InputPath: ['check.mjs', 'source.txt'],
     } }));
     return new Promise(resolve => {
       execFile('pwsh', ['-NoProfile', '-NonInteractive', '-File', join(fixture, 'invoke.ps1'), file],
-        { cwd: fixture, timeout: 30_000, windowsHide: true }, error => resolve(error?.code ?? 0));
+        { cwd: fixture, env: childEnv, timeout: 30_000, windowsHide: true }, error => resolve(error?.code ?? 0));
     });
   };
   const competing = await Promise.all([contender('session-one.json'), contender('session-two.json')]);

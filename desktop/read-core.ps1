@@ -8,7 +8,8 @@ param(
     [Parameter(Mandatory)][string]$Engine,
     [string]$Profile,
     [string]$Record = '',
-    [switch]$FixtureMode
+    [switch]$FixtureMode,
+    [switch]$SkipWorkingPlans
 )
 
 Set-StrictMode -Version Latest
@@ -31,7 +32,7 @@ function Read-LocalPath([string]$Path) {
     [IO.Path]::GetFullPath($Path)
 }
 
-function Read-Engine([string[]]$Arguments) {
+function Read-Engine([string[]]$Arguments, [switch]$AllowUnsupported) {
     $executable = Read-LocalPath $Engine
     if ([IO.Path]::GetFileName($executable) -cnotin @('cirnet-task','cirnet-task.exe') -or
         ![IO.File]::Exists($executable)) { throw 'Trusted cirnet-task executable unavailable.' }
@@ -47,7 +48,14 @@ function Read-Engine([string[]]$Arguments) {
     if ($process.State -cne 'Finished' -or $process.StdoutOverflow -or $process.StderrOverflow) {
         throw "Task Engine capture unavailable ($($process.State))."
     }
-    if ($process.ExitCode -ne 0) { throw "Task Engine rejected the selected query (exit $($process.ExitCode))." }
+    if ($process.ExitCode -ne 0) {
+        if ($AllowUnsupported -and $process.ExitCode -eq 2) {
+            $failure = try { ConvertFrom-ContinuityJson $process.Stderr -UniqueProperties } catch { $null }
+            if ($failure -and $failure['schemaVersion'] -eq 1 -and
+                $failure['error'] -ceq 'unknown command or arguments (see --help)') { return }
+        }
+        throw "Task Engine rejected the selected query (exit $($process.ExitCode))."
+    }
     $value = ConvertFrom-ContinuityJson $process.Stdout -UniqueProperties
     $authority = if ($FixtureMode) { 'synthetic-fixture-only' } else { 'staged-read-only' }
     if ($value.schemaVersion -ne 1 -or $value.authority -cne $authority -or
@@ -78,6 +86,29 @@ function Get-Section([string]$Id, [scriptblock]$Read) {
 
 function Get-EngineSection([string]$Id,[string[]]$Arguments) {
     Get-Section $Id { Read-Engine $Arguments }
+}
+
+function Get-EngineSections([string]$Batch, [Collections.IDictionary]$Sections) {
+    try {
+        $response = Read-Engine @($Batch) -AllowUnsupported
+        if ($response -and ($response.result -isnot [Collections.IDictionary] -or
+            @($Sections.Values | Where-Object { !$response.result.Contains($_) }).Count)) {
+            throw 'Task Engine omitted a Dashboard query result.'
+        }
+    } catch {
+        foreach ($name in $Sections.Keys) { @{ id=$name; status='BLOCKED'; reason=$_.Exception.Message } }
+        return
+    }
+    foreach ($name in $Sections.Keys) {
+        $queryName = $Sections[$name]
+        if ($response) {
+            $section = @{} + $response
+            $section.result = $response.result[$queryName]
+            @{ id=$name; status='PASS'; data=$section }
+        } else {
+            Get-EngineSection $name @($queryName)
+        }
+    }
 }
 
 function Get-RecordSource([string]$Identifier) {
@@ -394,6 +425,43 @@ function Get-ArchiveDocuments($Import) {
     }
 }
 
+function Read-SearchBlobBatch($Entries) {
+    $names = @($Entries | ForEach-Object { "${Revision}:$($_.path)" })
+    $header = (Invoke-ContinuityGit $Repository @('cat-file','--batch-check') -StandardInput (($names -join "`n") + "`n")).Text
+    $records = $header.TrimEnd("`n").Split("`n")
+    if ($records.Count -ne $names.Count) { throw 'Invalid Git blob inventory.' }
+    $objects = [Collections.Generic.List[string]]::new()
+    $selected = [Collections.Generic.List[object]]::new()
+    for ($index = 0; $index -lt $records.Count; $index++) {
+        if ($records[$index] -cmatch '^([a-f0-9]{40,64}) blob (\d{1,6})\z' -and [int]$Matches[2] -le 256KB) {
+            $objects.Add($Matches[1])
+            $selected.Add(@{ entry=$Entries[$index]; header=$records[$index]; length=[int]$Matches[2] })
+        }
+    }
+    if (!$objects.Count) { return @{ partial=$true; documents=@() } }
+    $bytes = (Invoke-ContinuityGit $Repository @('cat-file','--batch') -StandardInput (($objects -join "`n") + "`n") -RawOutput).Bytes
+    $documents = [Collections.Generic.List[object]]::new()
+    $offset = 0
+    foreach ($blob in $selected) {
+        $lineEnd = [Array]::IndexOf($bytes, [byte]10, $offset)
+        $end = $lineEnd + 1 + $blob.length
+        if ($lineEnd -lt $offset -or $end -ge $bytes.Length -or $bytes[$end] -ne 10 -or
+            $encoding.GetString($bytes, $offset, $lineEnd - $offset) -cne $blob.header) {
+            throw 'Invalid Git blob data.'
+        }
+        $entry = $blob.entry
+        $data = [byte[]]::new($blob.length)
+        [Array]::Copy($bytes, $lineEnd + 1, $data, 0, $data.Length)
+        $offset = $end + 1
+        $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant()
+        if ($entry['digest'] -and $digest -cne $entry.digest) { continue }
+        try { $decoded = $encoding.GetString($data) } catch [Text.DecoderFallbackException] { continue }
+        $documents.Add(@{ route=$entry.route; id=$entry.id; title=$entry.title; text=$decoded })
+    }
+    if ($offset -ne $bytes.Length) { throw 'Unexpected Git blob data.' }
+    @{ partial=$documents.Count -ne $Entries.Count; documents=$documents.ToArray() }
+}
+
 function Read-SearchDocuments {
     $catalog = @(foreach ($key in @($references.Keys | Sort-Object)) {
         @{ route='Rules'; id=$key; path=$references[$key]; title=$references[$key] }
@@ -415,15 +483,17 @@ function Read-SearchDocuments {
     } catch { $incomplete = $true }
     $remaining = 1MB
     $documents = [Collections.Generic.List[object]]::new()
-    foreach ($entry in $catalog) {
+    for ($start = 0; $start -lt $catalog.Count; $start += 16) {
         if ($documents.Count -eq 160) { $incomplete = $true; break }
         try {
-            $source = Read-Blob $entry.path $entry['digest']
-            $projected = @{ route=$entry.route; id=$entry.id; title=$entry.title; text=$source.text }
-            $size = $encoding.GetByteCount((ConvertTo-Json -InputObject $projected -Depth 4 -Compress))
-            if ($size -gt $remaining) { $incomplete = $true; continue }
-            $remaining -= $size
-            $documents.Add($projected)
+            $batch = Read-SearchBlobBatch $catalog[$start..([Math]::Min($start + 15, $catalog.Count - 1))]
+            $incomplete = $incomplete -or $batch.partial
+            foreach ($projected in $batch.documents) {
+                $size = $encoding.GetByteCount((ConvertTo-Json -InputObject $projected -Depth 4 -Compress))
+                if ($size -gt $remaining -or $documents.Count -eq 160) { $incomplete = $true; continue }
+                $remaining -= $size
+                $documents.Add($projected)
+            }
         } catch { $incomplete = $true }
     }
     @{ documents=$documents.ToArray(); incomplete=$incomplete }
@@ -441,6 +511,9 @@ function Read-Document {
 }
 
 try {
+    if ($SkipWorkingPlans -and ($FixtureMode -or $Query -cnotin @('Overview','Evidence'))) {
+        throw 'Only actual Overview or Evidence queries can reuse a working plan observation.'
+    }
     $worktree = Get-ContinuityRepository (Read-LocalPath $Repository)
     $commit = (Invoke-ContinuityGit -Root $Repository -GitArgs @('rev-parse','--verify',"$Revision^{commit}")).Text.Trim()
     if ($commit -cne $Revision) { throw 'Select the exact commit object for the Rules snapshot.' }
@@ -458,11 +531,13 @@ try {
             Get-Section 'Working plans' { Read-WorkingPlans $worktree }
         }
         'Overview' {
-            Get-EngineSection 'Validation' @('validate')
-            Get-EngineSection 'Project' @('project')
+            $overview = @(Get-EngineSections 'dashboard-overview' ([ordered]@{
+                Validation='validate'; Project='project'; Execution='execution'
+            }))
+            $overview[0..1]
             if (!$FixtureMode) { Get-Section 'Quality verdict' { (Read-Quality Report).result | Select-Object -Property technical,acceptance,candidate } }
-            Get-EngineSection 'Execution' @('execution')
-            if (!$FixtureMode) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
+            $overview[2]
+            if (!$FixtureMode -and !$SkipWorkingPlans) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
         }
         'Repositories' {
             if ($FixtureMode) { Get-EngineSection 'Bindings' @('bindings') }
@@ -476,10 +551,9 @@ try {
             }
         }
         'Roadmap' {
-            Get-EngineSection 'Roadmap' @('roadmap')
-            Get-EngineSection 'Milestones' @('milestones')
-            Get-EngineSection 'Specifications' @('specs')
-            Get-EngineSection 'Plans' @('plans')
+            Get-EngineSections 'dashboard-roadmap' ([ordered]@{
+                Roadmap='roadmap'; Milestones='milestones'; Specifications='specs'; Plans='plans'
+            })
         }
         'Tasks' { Get-EngineSection 'Tasks' @('tasks') }
         'Task' {
@@ -531,7 +605,7 @@ try {
             }
         }
         'Evidence' {
-            Get-Section 'Working plans' { Read-WorkingPlans $worktree }
+            if (!$SkipWorkingPlans) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
             Get-Section 'Evidence report' { Read-Quality Report }
         }
         'Rules' {

@@ -1905,6 +1905,8 @@ private:
         request.outputLimit = 512 * 1024;
         request.parseJson = true;
         request.loading = DashboardLoad::Background;
+        request.interactive = true;
+        if (mutation) request.mutationKey = "storage";
         mutating_ = mutation;
         status->setStatus(Status::Loading, loading, placeholder);
         if (also) also->setStatus(Status::Loading, trText("Checking storage…", "Đang kiểm tra lưu trữ…"),

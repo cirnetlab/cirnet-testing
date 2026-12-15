@@ -214,6 +214,8 @@ void observeCommand(QObject *context, const QString &executable, const QStringLi
         QString error;
         switch (result.failure) {
         case Failure::None: break;
+        case Failure::Preflight: error = result.detail; break;
+        case Failure::Busy: error = QStringLiteral("The workspace request queue is full."); break;
         case Failure::FailedToStart: error = result.detail; break;
         case Failure::TimedOut: error = QStringLiteral("The inspection timed out."); break;
         case Failure::OutputLimit: error = QStringLiteral("The inspection exceeded its output limit."); break;
@@ -1110,12 +1112,11 @@ QString profileStorage(const DashboardConnection &connection)
 
 } // namespace
 
-QString dashboardRegistryExecutable(const QSettings &settings, const QString &toolId)
+QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath)
 {
     for (const auto &tool : definitions) {
         if (toolId != tool.id) continue;
-        const auto path = settings.value("workspace/tools/" + toolId).toString();
-        return path.isEmpty() ? detectRegistryTool(tool) : localExecutable(path);
+        return configuredPath.isEmpty() ? detectRegistryTool(tool) : localExecutable(configuredPath);
     }
     return {};
 }
@@ -1248,8 +1249,8 @@ struct ToolsWorkspace::State : QObject {
 
         connect(toolSearch, &QLineEdit::textChanged, toolProxy, &QSortFilterProxyModel::setFilterFixedString);
         connect(toolTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { showTool(); });
-        connect(scan, &QPushButton::clicked, this, [this] { refreshTools(); });
-        connect(refresh, &QPushButton::clicked, this, [this] { refreshTools(); inspectHistory(); });
+        connect(scan, &QPushButton::clicked, this, [this] { refreshTools(true); });
+        connect(refresh, &QPushButton::clicked, this, [this] { refreshTools(true); inspectHistory(); });
         connect(toolBrowse, &QPushButton::clicked, this, [this] { configureTool(false); });
         connect(repair, &QPushButton::clicked, this, [this] { configureTool(true); });
         connect(version, &QPushButton::clicked, this, [this] { validateTool(); });
@@ -1354,7 +1355,7 @@ struct ToolsWorkspace::State : QObject {
 
     QString effective(const ToolDefinition &tool) const
     {
-        return dashboardRegistryExecutable(settings, QString::fromLatin1(tool.id));
+        return toolObservation.paths.value(QString::fromLatin1(tool.id));
     }
 
     int toolRow() const
@@ -1375,7 +1376,8 @@ struct ToolsWorkspace::State : QObject {
         return false;
     }
 
-    QString executionEvidence(const ToolDefinition &tool) const
+    static QString executionEvidence(const ToolDefinition &tool, const QJsonArray &history, const QJsonArray &checks,
+                                     const QString &revision, const QString &storage, QHash<QString, QJsonObject> &reports)
     {
         for (const auto &value : history) {
             const auto run = value.toObject();
@@ -1383,12 +1385,13 @@ struct ToolsWorkspace::State : QObject {
                 const auto check = candidate.toObject();
                 if (check.value("adapter").toString() == tool.adapter &&
                     check.value("id") == run.value("checkId") &&
-                    selected.revision == run.value("revision").toString() &&
+                    revision == run.value("revision").toString() &&
                     (run.value("status").toString() == "PASS" || run.value("status").toString() == "FAIL")) {
                     const QString reportPath = run.value("reportPath").toString();
-                    if (!within(verificationStorage(connection), reportPath))
+                    if (!within(storage, reportPath))
                         continue;
-                    const auto provenance = readObject(reportPath, 256 * 1024).value("provenance").toObject();
+                    if (!reports.contains(reportPath)) reports.insert(reportPath, readObject(reportPath, 256 * 1024));
+                    const auto provenance = reports.value(reportPath).value("provenance").toObject();
                     const auto command = provenance.value("commands").toArray();
                     if (!command.isEmpty() && samePath(command.first().toObject().value("executable").toString(),
                                                         check.value("executable").toString()))
@@ -1403,12 +1406,107 @@ struct ToolsWorkspace::State : QObject {
     {
         const QString package = packageTool(QString::fromLatin1(tool.id));
         if (!package.isEmpty() && !selected.path.isEmpty())
-            return readObject(QDir(selected.path).filePath("node_modules/" + package + "/package.json")).value("version").toString();
+            return toolObservation.versions.value(package);
         const auto versionRecord = versions.value(QString::fromLatin1(tool.id));
         return samePath(versionRecord.first, effective(tool)) ? versionRecord.second : QString{};
     }
 
-    void refreshTools()
+    struct ToolObservation {
+        QHash<QString, QString> paths, automatic, versions, evidence;
+        QHash<QString, QStringList> selectors;
+        QSet<QString> packages, references;
+        QString guide, cargoDependencies, nodeDependencies;
+    };
+
+    void refreshTools(bool force = false)
+    {
+        QHash<QString, QString> bindings;
+        for (const auto &tool : definitions) bindings.insert(tool.id, configuredPath(tool));
+        if (!force && toolRepository.path == selected.path && toolRepository.revision == selected.revision
+            && toolBindings == bindings && toolHistory == history && toolChecks == checks && (toolRead || toolObserved)) {
+            paintTools();
+            return;
+        }
+        if (toolRead) {
+            toolRead->cancel();
+            toolRead->deleteLater();
+        }
+        if (toolRepository.path != selected.path || toolRepository.revision != selected.revision) {
+            toolObservation = {};
+            toolObserved = false;
+            refreshWorkloads();
+        }
+        toolRepository = selected;
+        toolBindings = bindings;
+        toolHistory = history;
+        toolChecks = checks;
+        auto observed = std::make_shared<ToolObservation>();
+        DashboardCommand request;
+        request.loading = DashboardLoad::Background;
+        request.timeoutMs = 12000;
+        request.preflight = [observed, bindings, history = history, checks = checks, repository = selected, connection = connection] {
+            const QDir repo(repository.path);
+            const auto storage = verificationStorage(connection);
+            QHash<QString, QJsonObject> reports;
+            QHash<QString, QString> detected;
+            const auto referenceRoot = QDir(QFileInfo(QFileInfo(connection.repository).absolutePath()).absolutePath()).filePath("TOOLS");
+            for (const auto &tool : definitions) {
+                const QString name = QString::fromLatin1(tool.id);
+                const QString program = QString::fromLatin1(tool.program);
+                if (!detected.contains(program)) detected.insert(program, detectRegistryTool(tool));
+                observed->automatic.insert(name, detected.value(program));
+                const auto bound = bindings.value(name);
+                observed->paths.insert(name, bound.isEmpty() ? detected.value(program) : localExecutable(bound));
+                const auto package = packageTool(name);
+                if (!package.isEmpty() && !repository.path.isEmpty()) {
+                    const auto manifest = repo.filePath("node_modules/" + package + "/package.json");
+                    if (QFileInfo(manifest).isFile()) {
+                        observed->packages.insert(package);
+                        observed->versions.insert(package, readObject(manifest).value("version").toString());
+                    }
+                }
+                observed->selectors.insert(tool.adapter, selectorSuggestions(repository.path, tool.adapter));
+                observed->evidence.insert(name, executionEvidence(tool, history, checks, repository.revision, storage, reports));
+                if (*tool.reference && QFileInfo(QDir(referenceRoot).filePath(tool.reference)).isDir())
+                    observed->references.insert(name);
+            }
+            if (!repository.path.isEmpty()) {
+                for (const auto *name : {"docs/en/verification.md", "docs/en/contributing/verification.md",
+                                         "docs/en/development/verification.md", "AGENTS.md"}) {
+                    if (!QFileInfo(repo.filePath(name)).isFile()) continue;
+                    observed->guide = QString::fromLatin1(name);
+                    break;
+                }
+                observed->nodeDependencies = localDirectory(repo.filePath("node_modules"));
+            }
+            auto cargoHome = qEnvironmentVariable("CARGO_HOME");
+            if (cargoHome.isEmpty()) cargoHome = QDir::home().filePath(".cargo");
+            observed->cargoDependencies = localDirectory(cargoHome);
+            return QString{};
+        };
+        toolRead = new DashboardProcess(std::move(request), this);
+        connect(toolRead, &DashboardProcess::completed, this, [this, observed, request = toolRead](const auto &result) {
+            request->deleteLater();
+            if (request != toolRead) return;
+            toolRead.clear();
+            if (result.failure != DashboardCommandResult::Failure::None) {
+                toolInfo->setPlainText(txt("Tool discovery could not finish. Scan again to refresh the results.",
+                                           "Không thể dò xong công cụ. Quét lại để làm mới kết quả."));
+                return;
+            }
+            toolObservation = std::move(*observed);
+            toolObserved = true;
+            refreshWorkloads();
+            const auto choice = selector->currentText();
+            const QSignalBlocker selectorSignals(selector);
+            fillSuggestions(false);
+            selector->setEditText(choice);
+            paintTools();
+        });
+        if (!toolObserved) paintTools();
+    }
+
+    void paintTools()
     {
         const int previous = toolRow();
         QList<QStringList> rows;
@@ -1416,14 +1514,13 @@ struct ToolsWorkspace::State : QObject {
             const QString id = QString::fromLatin1(tool.id);
             const QString path = effective(tool);
             const bool hasBinding = !configuredPath(tool).isEmpty();
-            const bool available = !path.isEmpty() || (hasBinding && !detectRegistryTool(tool).isEmpty());
+            const bool available = !path.isEmpty() || (hasBinding && !toolObservation.automatic.value(id).isEmpty());
             const QString package = packageTool(id);
-            const bool packageInstalled = package.isEmpty() || (!selected.path.isEmpty() &&
-                QFileInfo(QDir(selected.path).filePath("node_modules/" + package + "/package.json")).isFile());
-            const QString evidence = executionEvidence(tool);
+            const bool packageInstalled = package.isEmpty() || toolObservation.packages.contains(package);
+            const QString evidence = toolObservation.evidence.value(id);
             const QString configuration = !hasBinding ? txt("Automatic", "Tự phát hiện")
                 : (path.isEmpty() ? txt("Invalid path", "Đường dẫn không hợp lệ") : txt("Configured", "Đã cấu hình"));
-            rows.append({QString::fromLatin1(tool.name), available && packageInstalled
+            rows.append({QString::fromLatin1(tool.name), !toolObserved ? txt("Detecting…", "Đang dò…") : available && packageInstalled
                             ? txt("Detected", "Đã phát hiện") : txt("Unavailable", "Không khả dụng"),
                         configuration,
                         !*tool.adapter ? txt("Separate workflow", "Luồng riêng") :
@@ -1466,7 +1563,7 @@ struct ToolsWorkspace::State : QObject {
         }
         const QString repositoryParent = QFileInfo(connection.repository).absolutePath();
         const QString referenceRoot = QDir(QFileInfo(repositoryParent).absolutePath()).filePath("TOOLS");
-        if (*tool.reference && QFileInfo(QDir(referenceRoot).filePath(tool.reference)).isDir())
+        if (toolObservation.references.contains(tool.id))
             lines << txt("Local source reference", "Nguồn tham khảo cục bộ") + "  •  "
                 + QDir::toNativeSeparators(QDir(referenceRoot).filePath(tool.reference));
         const QString error = toolErrors.value(QString::fromLatin1(tool.id));
@@ -1483,7 +1580,7 @@ struct ToolsWorkspace::State : QObject {
         const auto &tool = definitions[row];
         QString path;
         if (restore) {
-            path = detectRegistryTool(tool);
+            path = toolObservation.automatic.value(tool.id);
         } else {
             path = localExecutable(QFileDialog::getOpenFileName(page, txt("Select the installed tool", "Chọn công cụ đã cài"), effective(tool)));
             if (path.isEmpty())
@@ -1542,23 +1639,12 @@ struct ToolsWorkspace::State : QObject {
             });
     }
 
-    QString defaultGuide() const
-    {
-        const QDir root(selected.path);
-        for (const auto *name : {"docs/en/verification.md", "docs/en/contributing/verification.md",
-                                 "docs/en/development/verification.md", "AGENTS.md"}) {
-            if (QFileInfo(root.filePath(name)).isFile())
-                return QString::fromLatin1(name);
-        }
-        return {};
-    }
-
     void fillSuggestions(bool populate)
     {
         const QString key = adapter->currentData().toString();
         const QSignalBlocker block(selector);
         selector->clear();
-        selector->addItems(selectorSuggestions(selected.path, key));
+        selector->addItems(toolObservation.selectors.value(key));
         if (populate) {
             for (const auto &tool : definitions) {
                 if (key == tool.adapter) {
@@ -1566,16 +1652,10 @@ struct ToolsWorkspace::State : QObject {
                     break;
                 }
             }
-            guide->setText(defaultGuide());
-            QString dependency;
-            if (key == "cargo-test" || key == "clippy") {
-                dependency = qEnvironmentVariable("CARGO_HOME");
-                if (dependency.isEmpty())
-                    dependency = QDir::home().filePath(".cargo");
-            } else if (!selected.path.isEmpty()) {
-                dependency = QDir(selected.path).filePath("node_modules");
-            }
-            dependencies->setText(QDir::toNativeSeparators(localDirectory(dependency)));
+            guide->setText(toolObservation.guide);
+            const auto dependency = key == "cargo-test" || key == "clippy"
+                ? toolObservation.cargoDependencies : toolObservation.nodeDependencies;
+            dependencies->setText(QDir::toNativeSeparators(dependency));
         }
         browserLabel->setVisible(key == "playwright");
         browsers->parentWidget()->setVisible(key == "playwright");
@@ -1607,7 +1687,7 @@ struct ToolsWorkspace::State : QObject {
         if (exactRevision(selected.revision)) {
             for (const auto &tool : definitions) {
                 const auto key = QString::fromLatin1(tool.adapter);
-                for (const auto &workload : selectorSuggestions(selected.path, key))
+                for (const auto &workload : toolObservation.selectors.value(key))
                     suggestions->addItem(QString::fromLatin1(tool.name) + " · " + workload, QStringList{key, workload});
             }
         }
@@ -1951,6 +2031,12 @@ struct ToolsWorkspace::State : QObject {
     QHash<QString, QString> toolErrors;
     QJsonArray checks;
     QJsonArray history;
+    ToolObservation toolObservation;
+    WorkspaceRepository toolRepository;
+    QHash<QString, QString> toolBindings;
+    QJsonArray toolHistory, toolChecks;
+    QPointer<DashboardProcess> toolRead;
+    bool toolObserved = false;
     QSet<QString> readyChecks;
     QByteArray verifiedDraft;
     qsizetype profileGeneration = 0;

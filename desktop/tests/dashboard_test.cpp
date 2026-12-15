@@ -55,6 +55,8 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <atomic>
+#include <memory>
 
 class StorageUrlProbe final : public QObject {
     Q_OBJECT
@@ -99,6 +101,8 @@ private slots:
     void shellAndMonitoring();
     void responsiveWhileBackendBusy();
     void loadingIndicatorTracksOperations();
+    void boundedProcessQueue();
+    void concurrentVerificationWorkspaces();
     void nativeOperationalProduct();
     void taskOperationPreviews();
 
@@ -2056,8 +2060,8 @@ void DashboardTest::operationalControls()
     tools->setRepository({connection_.repository, QString(40, 'b'), {}});
     tools->showProfiles();
     auto *suggestions = tools->findChild<QComboBox *>("repositoryWorkloadSuggestions");
+    QTRY_VERIFY_WITH_TIMEOUT(suggestions->findText("Node.js · test:review") >= 0, 8000);
     const int suggested = suggestions->findText("Node.js · test:review");
-    QVERIFY(suggested >= 0);
     suggestions->setCurrentIndex(suggested);
     tools->findChild<QPushButton *>("useRepositoryWorkload")->click();
     QCOMPARE(tools->findChild<QComboBox *>("productProfileSelector")->currentText(), "test:review");
@@ -2179,6 +2183,119 @@ void DashboardTest::loadingIndicatorTracksOperations()
     QSignalSpy failed(&invalid, &DashboardProcess::completed);
     QTRY_COMPARE(failed.count(), 1);
     QTRY_VERIFY(indicator->isHidden());
+}
+
+void DashboardTest::boundedProcessQueue()
+{
+    QObject owner;
+    DashboardCommand slow;
+    slow.program = connection_.shell;
+    slow.arguments = {"-Query", "Slow", "-Repository", connection_.repository};
+    slow.timeoutMs = 6000;
+    slow.mutationKey = "test-mutation";
+    DashboardProcess first(slow, &owner);
+    auto queued = slow;
+    queued.arguments[1] = "Overview";
+    queued.timeoutMs = 300;
+    DashboardProcess conflict(queued, &owner);
+    QSignalSpy blocked(&conflict, &DashboardProcess::completed);
+    QSignalSpy firstResult(&first, &DashboardProcess::completed);
+    queued.loading = DashboardLoad::Background;
+    DashboardProcess cancelled(queued, &owner);
+    QSignalSpy cancelledResult(&cancelled, &DashboardProcess::completed);
+    QSignalSpy cancelledSettled(&cancelled, &DashboardProcess::settled);
+    cancelled.cancel();
+
+    slow.mutationKey.clear();
+    DashboardProcess independent(slow, &owner);
+    DashboardProcess other(slow, &owner);
+    DashboardCommand control = queued;
+    control.mutationKey.clear();
+    control.control = true;
+    control.timeoutMs = 3000;
+    DashboardProcess status(control, &owner);
+    QSignalSpy statusResult(&status, &DashboardProcess::completed);
+    QTRY_COMPARE_WITH_TIMEOUT(statusResult.size(), 1, 2000);
+    QCOMPARE(statusResult.first().first().value<DashboardCommandResult>().exitCode, 0);
+    QTRY_COMPARE_WITH_TIMEOUT(blocked.size(), 1, 2000);
+    QCOMPARE(blocked.first().first().value<DashboardCommandResult>().failure, DashboardCommandResult::Failure::TimedOut);
+    QCOMPARE(firstResult.size(), 0);
+    QCOMPARE(cancelledResult.size(), 0);
+    QCOMPARE(cancelledSettled.size(), 1);
+    first.cancel();
+    independent.cancel();
+    other.cancel();
+
+    control.program.clear();
+    control.readKey = "shared-test-read";
+    const auto calls = std::make_shared<std::atomic_int>(0);
+    control.preflight = [calls] {
+        ++*calls;
+        QThread::msleep(100);
+        return QString{};
+    };
+    DashboardProcess primary(control, &owner);
+    DashboardProcess peer(control, &owner);
+    QSignalSpy primaryResult(&primary, &DashboardProcess::completed);
+    QSignalSpy peerResult(&peer, &DashboardProcess::completed);
+    primary.cancel();
+    QTRY_COMPARE(peerResult.size(), 1);
+    QCOMPARE(primaryResult.size(), 0);
+    QCOMPARE(calls->load(), 1);
+}
+
+void DashboardTest::concurrentVerificationWorkspaces()
+{
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    const QStringList files{"scripts/run-verification.ps1", "trace-background", "slow-workflow"};
+    for (const auto &name : files) {
+        QFile file(checkout.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    const auto trace = checkout.filePath("background-requests.log");
+    QFile::remove(trace);
+    const auto cleanup = qScopeGuard([&] {
+        QFile::remove(checkout.filePath("trace-background"));
+        QFile::remove(checkout.filePath("slow-workflow"));
+    });
+    QSettings preferences(root_.filePath("concurrent-runs.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection_, preferences);
+    window.show();
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    QList<QWidget *> pages;
+    for (int row : {6, 7}) {
+        nav->setCurrentRow(row);
+        auto *page = window.findChild<QWidget *>(row == 6 ? "testingWorkspace" : "benchmarkWorkspace");
+        QVERIFY(page);
+        pages.append(page);
+        page->findChild<QPushButton *>("verificationDiscover")->click();
+        auto *preview = page->findChild<QPushButton *>("verificationPreview");
+        QTRY_VERIFY(preview->isEnabled());
+        preview->click();
+        QTRY_VERIFY(page->findChild<QPushButton *>("verificationRun")->isEnabled());
+    }
+    for (int index = 0; index < pages.size(); ++index) {
+        nav->setCurrentRow(6 + index);
+        QTimer::singleShot(0, &window, [] {
+            if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                dialog->button(QMessageBox::Yes)->click();
+        });
+        pages[index]->findChild<QPushButton *>("verificationRun")->click();
+    }
+    const auto calls = [&] {
+        QFile log(trace);
+        return log.open(QIODevice::ReadOnly) ? log.readAll().count("action:Run\n") : 0;
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(calls(), 2, 1800);
+    for (const auto *page : pages)
+        QVERIFY(!page->findChild<QLineEdit *>("verificationRepository")->isEnabled());
+    nav->setCurrentRow(11);
+    QVERIFY(window.findChild<QWidget *>("dashboardSettings")->isVisible());
+    for (const auto *page : pages)
+        QTRY_VERIFY_WITH_TIMEOUT(page->findChild<QLineEdit *>("verificationRepository")->isEnabled(), 6000);
+    QCOMPARE(calls(), 2);
 }
 
 void DashboardTest::responsiveWhileBackendBusy()

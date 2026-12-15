@@ -160,9 +160,7 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
                                        : source.repository;
     const auto script = QDir(root).absoluteFilePath(planning ? "scripts/development-plan.ps1"
                                                            : "scripts/run-verification.ps1");
-    if (source.fixture || !localAbsolute(source.repository) || !localAbsolute(selection.repository) || !localAbsolute(source.shell)
-        || !QFileInfo(source.shell).isExecutable() || !QFileInfo(script).isFile()
-        || (source.installed && !QFileInfo(QDir(root).filePath("operational.json")).isFile())) {
+    if (source.fixture || !localAbsolute(source.repository) || !localAbsolute(selection.repository) || !localAbsolute(source.shell)) {
         reply({}, copy("This workflow requires a trusted workspace and the corresponding local script.",
                        "Luồng này cần không gian làm việc đáng tin cậy và tập lệnh cục bộ tương ứng."));
         return nullptr;
@@ -173,6 +171,15 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
     };
     DashboardCommand command;
     command.program = source.shell;
+    command.preflight = [source, script, root, missing = copy(
+        "This workflow requires a trusted workspace and the corresponding local script.",
+        "Luồng này cần không gian làm việc đáng tin cậy và tập lệnh cục bộ tương ứng.")] {
+        return QFileInfo(source.shell).isExecutable() && QFileInfo(script).isFile()
+            && (!source.installed || QFileInfo(QDir(root).filePath("operational.json")).isFile()) ? QString{} : missing;
+    };
+    command.control = !planning && (action == "Cancel" || action == "Status");
+    if (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore" || action == "Publish"))
+        command.mutationKey = "planning:" + QDir::cleanPath(source.repository);
     if (action != "Run" && action != "Publish") {
         const bool readsProductInputs = !profile.isEmpty() && (action == "Discover" || action == "Preview");
         command.timeoutMs = readsProductInputs ? ProductInspectionTimeoutMs : 45000;
@@ -194,6 +201,9 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
     command.arguments = args;
     command.directory = root;
     command.input = QJsonDocument(input).toJson(QJsonDocument::Compact);
+    if ((planning && action == "List") || (!planning && (action == "Activity" || action == "History" || action == "Discover")))
+        command.readKey = QJsonDocument(QJsonArray::fromStringList(QStringList{command.program} + args))
+            .toJson(QJsonDocument::Compact) + '\0' + command.input;
     command.diagnosticLimit = command.outputLimit;
     command.parseJson = true;
     command.terminateOnOverflow = false;
@@ -207,6 +217,14 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
                      [process, copy = Copy{copy.vietnamese}, deliver](const DashboardCommandResult &result) {
         process->deleteLater();
         using Failure = DashboardCommandResult::Failure;
+        if (result.failure == Failure::Preflight) {
+            deliver({}, result.detail);
+            return;
+        }
+        if (result.failure == Failure::Busy) {
+            deliver({}, copy("The workspace request queue is full.", "Hàng đợi yêu cầu đã đầy."));
+            return;
+        }
         if (result.failure == Failure::FailedToStart) {
             deliver({}, copy("Could not start the selected PowerShell.", "Không thể chạy PowerShell đã chọn."));
             return;
@@ -641,8 +659,9 @@ private:
 
 class PlanningWorkspace final : public QWidget {
 public:
-    PlanningWorkspace(const DashboardConnection &source, Copy copy, QSettings &preferences, QWidget *parent)
-        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences)
+    PlanningWorkspace(const DashboardConnection &source, Copy copy, QSettings &preferences, QWidget *parent,
+                      std::function<void()> changed)
+        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed))
     {
         copy_.translations = &translations_;
         setObjectName("planningWorkspace");
@@ -1804,6 +1823,7 @@ QString kindName(const QString &kind) const {
             syncDetails_->setPlainText(result.isEmpty() ? heading : synchronizationDetails(result));
             syncDetails_->setFixedHeight(qBound(88, (syncDetails_->blockCount() + 1) * syncDetails_->fontMetrics().lineSpacing(), 230));
             if (action == "Publish" && observed) {
+                if (changed_) changed_();
                 basis_.clear();
                 catalogBasis_.clear();
                 needsReview_ = views_->currentWidget() == editorPage_;
@@ -1875,6 +1895,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
             const auto result = response.value("result").toObject();
             status_->setText(responseMessage(response, error));
             if (response.value("status") == "PASS") {
+                if (action != "List" && action != "Read" && changed_) changed_();
                 catalogBasis_ = result.value("basis").toString();
                 if (action != "List" || views_->currentWidget() == listPage_) basis_ = catalogBasis_;
                 status_->setToolTip(catalogBasis_);
@@ -1930,6 +1951,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
     DashboardConnection source_;
     Copy copy_;
     QSettings &preferences_;
+    std::function<void()> changed_;
     QByteArray displayZone_;
     QHash<QString, QString> translations_;
     QString requestedRecord_, basis_, catalogBasis_;
@@ -2004,9 +2026,8 @@ public:
         revision_ = new QLineEdit(source_.revision);
         revision_->setObjectName("verificationRevision");
         const auto savedCompiler = preferences_.value("verificationRustc").toString();
-        const bool hasRegistryBinding = !preferences_.value("workspace/tools/rustc").toString().isEmpty();
-        engine_ = new QLineEdit(hasRegistryBinding || savedCompiler.isEmpty()
-            ? dashboardRegistryExecutable(preferences_, "rustc") : savedCompiler);
+        const auto registryBinding = preferences_.value("workspace/tools/rustc").toString();
+        engine_ = new QLineEdit(registryBinding.isEmpty() ? savedCompiler : registryBinding);
         engine_->setObjectName("verificationEngine");
         engine_->setPlaceholderText(copy_("Absolute path to rustc", "Đường dẫn tuyệt đối đến rustc"));
         addPicker(form, copy_("Checkout", "Kho mã"), repository_, "verificationBrowseRepository", true);
@@ -2015,15 +2036,7 @@ public:
         auto *registry = new QPushButton(copy_("Use compiler from Tool Registry", "Dùng trình biên dịch từ danh mục công cụ"));
         registry->setObjectName("verificationUseRegistry");
         form->addRow(registry);
-        connect(registry, &QPushButton::clicked, this, [this] {
-            const auto tool = dashboardRegistryExecutable(preferences_, "rustc");
-            if (!tool.isEmpty()) engine_->setText(tool);
-            else {
-                status_->setText(copy_("Tool Registry has no valid Rust compiler binding.",
-                                       "Danh mục công cụ chưa có liên kết trình biên dịch Rust hợp lệ."));
-                showRecovery("Registry");
-            }
-        });
+        connect(registry, &QPushButton::clicked, this, [this] { discoverCompiler(true); });
         productProfile_ = new QLineEdit(preferences_.value("verificationProductProfile").toString());
         productProfile_->setObjectName("verificationProductProfile");
         productProfile_->setPlaceholderText(copy_("Optional reviewed product JSON", "Hồ sơ JSON sản phẩm đã duyệt, tùy chọn"));
@@ -2159,6 +2172,7 @@ public:
             replaceHistory({});
         });
         invalidate();
+        if (engine_->text().isEmpty()) discoverCompiler(false);
     }
 
     bool isRunning() const override { return running_; }
@@ -2238,6 +2252,35 @@ protected:
     }
 
 private:
+    void discoverCompiler(bool foreground)
+    {
+        if (compilerLookup_) {
+            if (foreground) compilerLookup_->setLoading(DashboardLoad::Foreground);
+            return;
+        }
+        const auto current = engine_->text();
+        const auto compiler = std::make_shared<QString>();
+        DashboardCommand command;
+        command.loading = foreground ? DashboardLoad::Foreground : DashboardLoad::Background;
+        command.timeoutMs = 8000;
+        command.preflight = [compiler, configured = preferences_.value("workspace/tools/rustc").toString()] {
+            *compiler = dashboardRegistryExecutable("rustc", configured);
+            return QString{};
+        };
+        compilerLookup_ = new DashboardProcess(std::move(command), this);
+        connect(compilerLookup_, &DashboardProcess::completed, this, [this, compiler, current, foreground](const auto &result) {
+            compilerLookup_->deleteLater();
+            compilerLookup_.clear();
+            if (engine_->text() != current || busy_ || running_) return;
+            if (result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
+            else if (foreground) {
+                status_->setText(copy_("Tool Registry has no valid Rust compiler binding.",
+                                       "Danh mục công cụ chưa có liên kết trình biên dịch Rust hợp lệ."));
+                showRecovery("Registry");
+            }
+        });
+    }
+
     void showRecovery(const QString &route)
     {
         recoveryRoute_ = route;
@@ -2898,6 +2941,7 @@ private:
     bool foregroundDiscovery_ = false;
     unsigned backgroundDiscoveryGeneration_ = 0;
     QPointer<DashboardProcess> backgroundDiscovery_;
+    QPointer<DashboardProcess> compilerLookup_;
     unsigned discoveryGeneration_ = 0;
     unsigned historyGeneration_ = 0;
     bool busy_ = false;
@@ -2962,9 +3006,10 @@ DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection 
     return invoke(owner, source, Copy{vietnamese}, Workflow::verification, action, request, {}, std::move(reply), target, {}, loading);
 }
 
-QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
+QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
+                               QWidget *parent, std::function<void()> changed)
 {
-    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent);
+    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed));
 }
 
 void focusPlanningRecord(QWidget *workspace, const QString &id)

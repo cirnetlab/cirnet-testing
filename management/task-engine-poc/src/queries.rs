@@ -339,6 +339,26 @@ pub fn query(
     bindings: &BTreeMap<&str, String>,
     args: &[&str],
 ) -> Result<Value, String> {
+    // Each Dashboard section is evaluated against the same validated catalog.
+    let section = |name: &'static str| query(catalog, bindings, &[name]).map(|value| (name, value));
+    match args {
+        ["dashboard-overview"] => {
+            return Ok(Value::object([
+                section("validate")?,
+                section("project")?,
+                section("execution")?,
+            ]));
+        }
+        ["dashboard-roadmap"] => {
+            return Ok(Value::object([
+                section("roadmap")?,
+                section("milestones")?,
+                section("specs")?,
+                section("plans")?,
+            ]));
+        }
+        _ => {}
+    }
     let record = |id: &str| {
         catalog
             .records

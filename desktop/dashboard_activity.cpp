@@ -66,6 +66,10 @@ public:
 
     void setData(const QJsonObject &buckets)
     {
+        const auto changed = observed_ != buckets;
+        if (!changed && painted_) return;
+        observed_ = buckets;
+        painted_ = true;
         days_.clear();
         for (auto day = buckets.constBegin(); day != buckets.constEnd(); ++day) {
             const auto counts = day.value().toObject();
@@ -125,6 +129,8 @@ protected:
     }
 
 private:
+    QJsonObject observed_;
+    bool painted_ = false;
     QMap<QString,QMap<QString,int>> days_;
 };
 
@@ -731,8 +737,9 @@ void DashboardActivity::updateActions()
     next_->setEnabled(actionable && nextOffset_ >= 0);
     copy_->setEnabled(actionable && !id.isEmpty());
     const bool hasRuns = model_->rowCount() > 0;
-    table_->parentWidget()->setVisible(hasRuns || readingActivity_);
-    emptyTitle_->parentWidget()->setVisible(!hasRuns && !readingActivity_);
+    const bool initialLoad = readingActivity_ && !observedAt_ && !hasRuns;
+    table_->parentWidget()->setVisible(hasRuns || initialLoad);
+    emptyTitle_->parentWidget()->setVisible(!hasRuns && !initialLoad);
     const bool filtered = !exactRun_.isEmpty() || !search_->text().trimmed().isEmpty()
         || !kind_->currentData().toString().isEmpty() || !verdict_->currentData().toString().isEmpty()
         || !period_->currentData().toString().isEmpty() || !repositoryFilter_->currentData().toString().isEmpty();
@@ -753,13 +760,18 @@ void DashboardActivity::updateActions()
     compare_->setEnabled(actionable && completed && baseline_->count());
 }
 
+bool DashboardActivity::sharesObservation(const DashboardActivity &other) const
+{
+    return offset_ == other.offset_ && exactRun_.isEmpty() && other.exactRun_.isEmpty()
+        && target_.repository == other.target_.repository && target_.revision == other.target_.revision
+        && currentFilters() == other.currentFilters() && repositories_ == other.repositories_;
+}
+
 bool DashboardActivity::reuseObservation(const DashboardActivity &other)
 {
-    if (busy_ || other.busy_ || other.stale_ || other.observedAt_ == 0 || observedAt_ >= other.observedAt_
-        || QDateTime::currentMSecsSinceEpoch() - other.observedAt_ >= 30000
-        || offset_ != other.offset_ || !exactRun_.isEmpty() || !other.exactRun_.isEmpty()
-        || target_.repository != other.target_.repository || target_.revision != other.target_.revision
-        || currentFilters() != other.currentFilters()) return false;
+    if (busy_ || other.busy_ || other.stale_ || other.observedAt_ == 0 || observedAt_ > other.observedAt_
+        || QDateTime::currentMSecsSinceEpoch() - other.observedAt_ >= 30000 || !sharesObservation(other)) return false;
+    if (!stale_ && observedAt_ == other.observedAt_) return true;
     const bool changed = stale_ || runs_ != other.runs_;
     runs_ = other.runs_;
     aggregate_ = other.aggregate_;
@@ -773,9 +785,17 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
     return true;
 }
 
+void DashboardActivity::expireObservation()
+{
+    observedAt_ = 0;
+    ++observationGeneration_;
+    if (readingActivity_) cancelActivityRead();
+    if (isVisible()) refresh(DashboardLoad::Background);
+}
+
 bool DashboardActivity::interactiveBusy() const
 {
-    return busy_ && (!readingActivity_ || foregroundRead_ || !observedAt_);
+    return busy_ && (!readingActivity_ || !observedAt_);
 }
 
 void DashboardActivity::cancelActivityRead()
@@ -786,7 +806,8 @@ void DashboardActivity::cancelActivityRead()
     activityRead_.clear();
     readingActivity_ = false;
     busy_ = false;
-    state_->setStatus(DashboardStatus::State::Idle, {});
+    state_->setStatus(DashboardStatus::State::Cancelled,
+        text("Refresh cancelled.", "Đã hủy làm mới."));
 }
 
 void DashboardActivity::refreshIfStale(int seconds, DashboardLoad loading)
@@ -806,7 +827,6 @@ void DashboardActivity::refresh(DashboardLoad loading)
             return;
         }
         if (requestedGeneration_ == observationGeneration_) {
-            foregroundRead_ = true;
             if (activityRead_) activityRead_->setLoading(loading);
             updateActions();
             return;
@@ -815,12 +835,12 @@ void DashboardActivity::refresh(DashboardLoad loading)
     }
     if (target_.repository.isEmpty()) return;
     readingActivity_ = true;
-    foregroundRead_ = foreground;
     requestedGeneration_ = observationGeneration_;
     busy_ = true;
     updateActions();
-    state_->setStatus(DashboardStatus::State::Loading,
-        text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"), runs_.isEmpty());
+    const bool showSkeleton = runs_.isEmpty() && !observedAt_;
+    state_->setStatus(showSkeleton ? DashboardStatus::State::Loading : DashboardStatus::State::Refreshing,
+        text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"), showSkeleton);
     QJsonObject request{{"limit", PageSize}, {"offset", offset_}};
     const auto kind = kind_->currentData().toString();
     const auto status = verdict_->currentData().toString();
@@ -883,7 +903,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
             } else {
                 stale_ = true;
                 const auto reason = error.isEmpty() ? response.value("reason").toString(response.value("status").toString()) : error;
-                state_->setStatus(DashboardStatus::State::Error,
+                state_->setStatus(runs_.isEmpty() ? DashboardStatus::State::Error : DashboardStatus::State::Stale,
                     (runs_.isEmpty() ? text("Unavailable · ", "Không khả dụng · ")
                                     : text("Previous observation · ", "Quan sát trước · ")) + reason);
             }

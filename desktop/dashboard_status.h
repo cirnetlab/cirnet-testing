@@ -7,7 +7,7 @@
 
 class DashboardStatus final : public QLabel {
 public:
-    enum class State { Idle, Loading, Success, Empty, Error };
+    enum class State { Idle, Loading, Success, Empty, Error, Refreshing, Cancelled, Stale };
 
     explicit DashboardStatus(const char *name);
     ~DashboardStatus() override;
