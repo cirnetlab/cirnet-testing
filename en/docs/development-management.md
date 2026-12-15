@@ -145,15 +145,19 @@ report prerequisites. Test results come from executing the reviewed workload.
 In **Testing**, check the repository, exact commit and Product profile in the
 context panel. Open **Configuration** to edit those inputs or choose a reviewed
 compiler. Use **Find checks** in **Test Explorer**, then search or filter by
-category and execution availability. Overview shows adapter requirements and
-blockers. Preview the command in Diagnostics, then authorize **Run approved
-command**. **Cancel run** becomes available when the engine observes an active
-run. Results shows the recorded outcome and any counts or timing supplied by
-the engine. Diagnostics shows the recorded failures, steps, and log excerpts.
+category and execution availability. Explorer and Details show availability
+and the current session's result separately. Overview shows the adapter
+requirements, any reported blocker, and how to proceed. Review successful
+command previews in Diagnostics, then authorize **Run approved command**.
+**Cancel run** becomes available when the engine observes an active run.
+An in-progress preview or run stays visible while filters change. Results
+shows the recorded outcome and any counts or timing supplied by the engine.
+Diagnostics shows the recorded failures, steps, and log excerpts.
 
 Use **Test reports** to search by check, commit or run ID, filter by result,
-and sort or resize table columns. Select a row to inspect its evidence or
-export its JSON report. Testing retains active runs when you navigate away.
+and sort or resize table columns. Select a visible row to inspect its evidence
+or export its JSON report. If a filter hides that row, select another row before
+inspecting or exporting. Testing retains active runs when you navigate away.
 In **Benchmark**, choose a workload and preview it before authorizing the run.
 Benchmark history shows saved samples or summary measurements with millisecond
 tooltips. Open **Reports & Evidence** to filter and inspect stored results or compare

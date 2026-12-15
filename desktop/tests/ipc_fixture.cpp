@@ -70,7 +70,8 @@ int main(int argc, char **argv)
                 return QJsonObject{{"runId", id}, {"checkId", id == failed ? "other-check" : "cargo-test"},
                     {"revision", get("-Revision")}, {"status", id == failed ? "FAIL" : "PASS"}, {"state", "Finished"},
                     {"reportPath", root.filePath("source-report.json")}, {"completedAt", "2026-12-16T01:00:00Z"},
-                    {"durationMs", id == failed ? 2050 : 980}, {"counts", QJsonObject{{"total", 3}, {"passed", 3}, {"failed", 0}}},
+                    {"durationMs", id == failed ? 2050 : 980},
+                    {"counts", QJsonObject{{"total", 3}, {"passed", id == failed ? 2 : 3}, {"failed", id == failed ? 1 : 0}}},
                     {"steps", QJsonArray{QJsonObject{{"id", "check"}, {"state", "Finished"},
                         {"stdout", QJsonObject{{"path", "fixture/stdout.log"}, {"excerpt", "Fixture stdout"}}}}}}};
             };
@@ -92,7 +93,12 @@ int main(int argc, char **argv)
                 }
             } else if (action == "Preview") {
                 if (request.value("checkId") != "cargo-test") return 64;
-                result = {{"fingerprint", fingerprint}, {"commands", QJsonArray{"reviewed fixture command"}}};
+                if (QFileInfo::exists(root.filePath("block-testing-preview"))) {
+                    status = "BLOCKED";
+                    reason = "Reviewed dependency is unavailable.";
+                } else {
+                    result = {{"fingerprint", fingerprint}, {"commands", QJsonArray{"reviewed fixture command"}}};
+                }
             } else if (action == "Run") {
                 if (request.value("checkId") != "cargo-test" || request.value("fingerprint") != fingerprint
                     || request.value("authorized") != true || runId.isEmpty()) return 64;
@@ -112,7 +118,13 @@ int main(int argc, char **argv)
                 result = runId == successful || runId == failed ? report(runId) : QJsonObject{{"state", "Running"}};
             } else if (action == "History") {
                 QThread::msleep(220);
-                result = {{"runs", QJsonArray{report(successful), report(failed)}}};
+                if (QFileInfo::exists(root.filePath("fail-testing-history"))) {
+                    status = "BLOCKED";
+                    reason = "Fixture report inventory unavailable.";
+                } else {
+                    result = {{"runs", QFileInfo::exists(root.filePath("empty-testing-history"))
+                        ? QJsonArray{} : QJsonArray{report(successful), report(failed)}}};
+                }
             } else if (action == "Export") {
                 if (runId != successful && runId != failed) return 64;
                 result = {{"report", report(runId)}};

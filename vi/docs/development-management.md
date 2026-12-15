@@ -141,16 +141,20 @@ kiểm thử đến từ việc chạy workload đã được xem trước.
 Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩm ở khung
 thông tin. Mở **Cấu hình** để sửa các đầu vào đó hoặc chọn trình biên dịch đã
 đối chiếu. Chọn **Tìm phép kiểm** trong **Danh sách phép kiểm**, sau đó tìm kiếm
-hoặc lọc theo loại và khả năng thực thi. **Tổng quan** hiển thị các điều kiện
-và lý do adapter bị chặn. Xem trước lệnh trong **Chẩn đoán**, rồi cấp quyền qua
-**Chạy lệnh đã duyệt**. Nút **Hủy lượt chạy** khả dụng khi engine ghi nhận lượt
-đang chạy. **Kết quả** hiển thị kết luận cùng số liệu và thời lượng do engine
-cung cấp. **Chẩn đoán** hiển thị lỗi, các bước và trích đoạn log đã ghi.
+hoặc lọc theo loại và khả năng thực thi. Danh sách và khung chi tiết hiển thị
+riêng khả năng thực thi và kết quả trong phiên hiện tại. **Tổng quan** hiển thị
+các điều kiện, lý do bị chặn và hướng xử lý. Kiểm tra bản xem trước thành công
+trong **Chẩn đoán**, rồi cấp quyền qua **Chạy lệnh đã duyệt**. Nút **Hủy lượt
+chạy** khả dụng khi engine ghi nhận lượt đang chạy. Phép kiểm đang xem trước
+hoặc đang chạy vẫn hiện khi đổi bộ lọc. **Kết quả** hiển thị kết luận cùng số
+liệu và thời lượng do engine cung cấp. **Chẩn đoán** hiển thị lỗi, các bước
+và trích đoạn log đã ghi.
 
 Dùng **Báo cáo kiểm thử** để tìm phép kiểm, commit hoặc mã lượt chạy, lọc theo
-kết quả, sắp xếp và điều chỉnh độ rộng cột. Chọn một hàng để xem bằng chứng
-hoặc xuất báo cáo JSON. Lượt kiểm thử đang chạy vẫn tiếp tục khi chuyển
-trang. Trong **Benchmark**, chọn tác vụ đo và xem trước lệnh trước khi cấp
+kết quả, sắp xếp và điều chỉnh độ rộng cột. Chọn một hàng đang hiện để xem bằng
+chứng hoặc xuất báo cáo JSON. Nếu bộ lọc ẩn hàng đó, hãy chọn hàng khác trước
+khi xem hoặc xuất. Lượt kiểm thử đang chạy vẫn tiếp tục khi chuyển trang.
+Trong **Benchmark**, chọn tác vụ đo và xem trước lệnh trước khi cấp
 quyền. Lịch sử benchmark hiển thị mẫu đã lưu hoặc số đo tổng hợp, với chú
 giải theo mili giây. Mở **Báo cáo &
 Bằng chứng** để lọc và xem kết quả đã lưu hoặc so sánh số đo tương thích. Chọn
@@ -598,4 +602,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 5396876fef318a1762e792b1c94116fc4e2f07b2d891b6129173fe0ac5854bc6 -->
+<!-- source-sha256: 7932a35f22f6a3803240267682598bbf7fe4062fb25da8b4aa3d68b6592c6ca1 -->
