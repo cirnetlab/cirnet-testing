@@ -1,11 +1,13 @@
 #include "dashboard_process.h"
 
 #include <QCoreApplication>
+#include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QThread>
 #include <QTimer>
 #include <QWidget>
+#include <QtConcurrentRun>
 
 #include <utility>
 
@@ -36,6 +38,41 @@ public:
 
     void start()
     {
+        if (command_.timeoutMs > 0)
+            QTimer::singleShot(command_.timeoutMs, this, [this] {
+                if (finished_ || cancelled_) return;
+                if (process_) {
+                    if (process_->state() != QProcess::NotRunning) stop(DashboardCommandResult::Failure::TimedOut);
+                } else {
+                    result_.failure = DashboardCommandResult::Failure::TimedOut;
+                    finish(-1, QProcess::NormalExit);
+                }
+            });
+        if (!command_.preflight) {
+            launch();
+            return;
+        }
+        auto *watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
+            const auto detail = watcher->result();
+            watcher->deleteLater();
+            if (finished_ || cancelled_) return;
+            if (!detail.isEmpty()) {
+                result_.failure = DashboardCommandResult::Failure::Preflight;
+                result_.detail = detail;
+                finish(-1, QProcess::NormalExit);
+            } else if (command_.program.isEmpty()) {
+                finish(0, QProcess::NormalExit);
+            } else {
+                launch();
+            }
+        });
+        // A filesystem probe must not block the process thread or its deadlines.
+        watcher->setFuture(QtConcurrent::run(std::move(command_.preflight)));
+    }
+
+    void launch()
+    {
         process_ = new QProcess(this);
         process_->setProgram(command_.program);
         process_->setArguments(command_.arguments);
@@ -61,11 +98,6 @@ public:
             finish(-1, QProcess::CrashExit);
         });
         connect(process_, &QProcess::finished, this, &ProcessJob::finish);
-        if (command_.timeoutMs > 0)
-            QTimer::singleShot(command_.timeoutMs, this, [this] {
-                if (process_->state() == QProcess::NotRunning || cancelled_) return;
-                stop(DashboardCommandResult::Failure::TimedOut);
-            });
         process_->start();
     }
 
@@ -106,7 +138,7 @@ private:
     {
         if (std::exchange(finished_, true)) return;
         if (!cancelled_) {
-            collect();
+            if (process_) collect();
             result_.exitCode = exitCode;
             if (exitStatus != QProcess::NormalExit && result_.failure == DashboardCommandResult::Failure::None)
                 result_.failure = DashboardCommandResult::Failure::Crashed;

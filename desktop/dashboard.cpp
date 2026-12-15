@@ -2438,6 +2438,7 @@ void Dashboard::applyAppearance()
             border-bottom: 2px solid transparent; padding: 7px 13px; }
         QTabBar::tab:hover { color: @ink@; background: @soft@; }
         QTabBar::tab:selected { color: @ink@; border-bottom-color: @accent@; font-weight: 650; }
+        QTabWidget#storageTabs QTabBar::tab { font-weight: 600; }
         QTabBar::tab:focus { background: @selection@; }
         QScrollBar:horizontal { height: 10px; background: transparent; margin: 0; }
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }

@@ -6,6 +6,9 @@
 
 ### Changed
 
+- Show task-specific loading states in Storage Management and keep unrelated
+  controls responsive while storage commands run.
+
 - Use a consistent Dashboard color picker for accent, background and text
   colors, with a color plane, hue slider, suggested colors and a HEX field.
   The shared dialog opens with focus on the color plane. Apply updates the

@@ -433,7 +433,8 @@ checkout's build separate. Build once and run the launcher again to open the app
 
 The Dashboard reads historical records from an exact Testing commit and refreshes working plans from the local Development Management ledger.
 Use a trusted CIRNET Testing checkout, an existing build of cirnet-task, and
-PowerShell 7.2 or later. Build with Qt 6.5+ Widgets, C++20 and CMake 3.22+.
+PowerShell 7.2 or later. Build with Qt 6.5+ Widgets and Concurrent, C++20
+and CMake 3.22+.
 Enable testing when the Qt Test component is available.
 
 ```powershell

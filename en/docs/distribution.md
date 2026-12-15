@@ -141,6 +141,12 @@ before saving. One confirmed profile configures all eligible repositories.
 folders. **Lifecycle** lists eligible data for Migrate, Archive, Restore or
 Cleanup and requires a reviewed preview before confirmation.
 
+Each tab reports the storage operation it is waiting for. The list and preview
+areas show a loading indicator when no results are available yet. You can
+switch tabs while storage runs. Close cancels outstanding reads and previews.
+Once you confirm a write, the dialog stays open until it reports the outcome
+or times out. Refresh the affected data before retrying a timed-out write.
+
 The same preview is available through `scripts/continuity/storage.ps1`.
 Use `-Action List -Operation Migrate|Archive|Restore|Cleanup` to browse candidates
 without writing storage. Pass `-Repository` and `-Area checkpoints|shared|artifacts`

@@ -20,6 +20,30 @@ int main(int argc, char **argv)
 
     const auto action = get("-Action");
     const auto fixtureRoot = QDir(get("-Repository"));
+    if (QFileInfo(get("-File")).fileName() == "storage.ps1") {
+        QFile calls(fixtureRoot.filePath("storage-calls.log"));
+        if (calls.open(QIODevice::Append)) calls.write(action.toUtf8() + '\n');
+        calls.close();
+        const auto hold = fixtureRoot.filePath("hold-storage-" + action);
+        for (int attempts = 0; attempts < 400 && QFileInfo::exists(hold); ++attempts)
+            QThread::msleep(20);
+        const bool blocked = QFileInfo::exists(hold) || QFileInfo::exists(fixtureRoot.filePath("fail-storage-" + action));
+        const auto root = fixtureRoot.absolutePath();
+        QJsonObject result;
+        if (action == "Inspect")
+            result = {{"root", root}, {"discovery", root}, {"source", "profile"}, {"artifactsRoot", root},
+                      {"repositories", QJsonArray{QJsonObject{{"id", "fixture"}, {"checkout", root},
+                       {"worktrees", QJsonArray{root}}, {"health", "PASS"}, {"bytes", 123}}}}};
+        else if (action == "Configure")
+            result = {{"fingerprint", QString(64, 'a')}, {"plan", QJsonObject{{"affected", QJsonArray{root}}}}};
+        else if (action == "List")
+            result = {{"root", root}, {"items", QJsonArray{}}};
+        const QJsonObject reply = blocked ? QJsonObject{{"status", "BLOCKED"}, {"reason", "Fixture storage error."}}
+                                          : QJsonObject{{"status", "PASS"}, {"result", result}};
+        const auto output = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+        std::fwrite(output.constData(), 1, output.size(), stdout);
+        return blocked ? 1 : 0;
+    }
     const bool trace = QFileInfo::exists(fixtureRoot.filePath("trace-background"));
     if (trace) {
         QFile log(fixtureRoot.filePath("background-requests.log"));

@@ -131,6 +131,13 @@ mã** liệt kê worktree, tình trạng và dung lượng, đồng thời mở 
 bộ đã phân giải. Tab **Vòng đời** liệt kê dữ liệu hợp lệ để di chuyển, lưu trữ,
 khôi phục hoặc dọn dẹp và yêu cầu xem trước khi xác nhận.
 
+Mỗi tab hiển thị thao tác lưu trữ đang chờ. Danh sách và vùng xem trước
+hiện chỉ báo tải khi chưa có kết quả. Bạn có thể chuyển tab trong lúc xử
+lý. Nút Đóng hủy các lượt đọc và xem trước đang chạy. Sau khi xác nhận
+ghi dữ liệu, hộp thoại tiếp tục mở cho đến khi có kết quả hoặc hết thời
+gian chờ. Hãy làm mới dữ liệu liên quan trước khi thử lại lượt ghi đã hết
+thời gian chờ.
+
 Bản xem trước cũng có trong `scripts/continuity/storage.ps1`. Dùng
 `-Action List -Operation Migrate|Archive|Restore|Cleanup` để duyệt danh sách chỉ đọc.
 Dùng `-Repository` và `-Area checkpoints|shared|artifacts` để giới hạn phạm
@@ -775,4 +782,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: e0eff97cfe458e2d9604740b1aee3bb45c402c8b3afe07d600ec63e20841b6a2 -->
+<!-- source-sha256: 67a38995c82fd0e35df66d721d23426e2e290a0514794cd6c0ab49f3dde26861 -->

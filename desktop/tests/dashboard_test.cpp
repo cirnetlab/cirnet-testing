@@ -44,6 +44,7 @@
 #include <QTableView>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QtTest>
@@ -78,6 +79,9 @@ private slots:
     void loadingPolicyMeasurement();
     void nativeSession();
     void nativeStorageWorkspace();
+    void storageLoadingStates_data();
+    void storageLoadingStates();
+    void storagePreflightDeadline();
     void nativeAppearance();
     void nativeColorPicker();
     void independentWorkflow();
@@ -736,6 +740,152 @@ void DashboardTest::loadingPolicyMeasurement()
     }
 }
 
+void DashboardTest::storageLoadingStates_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::newRow("light") << false;
+    QTest::newRow("dark") << true;
+}
+
+void DashboardTest::storageLoadingStates()
+{
+    QFETCH(bool, dark);
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    auto connection = connection_;
+    connection.repository = fixture.path();
+    QVERIFY(QDir(fixture.path()).mkpath(".git"));
+    QVERIFY(QDir(fixture.path()).mkpath("scripts/continuity"));
+    QVERIFY(QDir(fixture.path()).mkpath("desktop"));
+    const auto put = [&](const QString &name) {
+        QFile file(fixture.filePath(name));
+        return file.open(QIODevice::WriteOnly);
+    };
+    const auto state = [](const QLabel *label) { return label->property("statusState").toString(); };
+    QVERIFY(put("scripts/continuity/storage.ps1"));
+    QVERIFY(put("desktop/read-core.ps1"));
+    QVERIFY(put("hold-storage-Inspect"));
+    QVERIFY(put("hold-storage-Configure"));
+    QVERIFY(put("hold-storage-List"));
+    QSettings preferences(fixture.filePath("dashboard.ini"), QSettings::IniFormat);
+    preferences.setValue("appearance/mode", dark ? "dark" : "light");
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection, preferences);
+    window.resize(1024, 740);
+    window.show();
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(11);
+    auto *manage = window.findChild<QPushButton *>("manageStorage");
+    QVERIFY(manage);
+    manage->click();
+    QPointer<QDialog> dialog = window.findChild<QDialog *>("storageManager");
+    QVERIFY(dialog);
+    auto *tabs = dialog->findChild<QTabWidget *>("storageTabs");
+    auto *general = dialog->findChild<QLabel *>("storageGeneralStatus");
+    auto *repositories = dialog->findChild<QLabel *>("storageRepositoryStatus");
+    auto *catalog = dialog->findChild<QLabel *>("storageCatalogStatus");
+    auto *search = dialog->findChild<QLineEdit *>("storageSearch");
+    auto *root = dialog->findChild<QLineEdit *>("storageRoot");
+    auto *refresh = dialog->findChild<QPushButton *>("storageInspect");
+    auto *validate = dialog->findChild<QPushButton *>("storageValidate");
+    auto *save = dialog->findChild<QPushButton *>("storageSave");
+    auto *reload = dialog->findChild<QPushButton *>("storageReloadItems");
+    auto *table = dialog->findChild<QTableWidget *>("storageRepositories");
+    QVERIFY(tabs && general && repositories && catalog && search && root && refresh && validate && save && reload && table);
+    const auto calls = [&] {
+        QFile log(fixture.filePath("storage-calls.log"));
+        return log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray{};
+    };
+    QTRY_COMPARE(state(general), QString("loading"));
+    QVERIFY(!root->isEnabled());
+    const auto captures = qEnvironmentVariable("CIRNET_DASHBOARD_STORAGE_LOADING_CAPTURES");
+    const auto capture = [&](const QString &page) {
+        if (captures.isEmpty()) return true;
+        return dialog->grab().save(QDir(captures).filePath(page + (dark ? "-dark.png" : "-light.png")));
+    };
+    if (!captures.isEmpty()) {
+        auto *structure = dialog->findChild<QPlainTextEdit *>("storageStructure");
+        QVERIFY(structure);
+        QTRY_VERIFY(structure->viewport()->findChild<QWidget *>("dashboardLoadingPlaceholder")->isVisible());
+        QVERIFY(capture("general-loading"));
+    }
+    tabs->setCurrentIndex(1);
+    QTRY_VERIFY(table->viewport()->findChild<QWidget *>("dashboardLoadingPlaceholder")->isVisible());
+    const auto tabArrows = tabs->tabBar()->findChildren<QToolButton *>();
+    QVERIFY(std::none_of(tabArrows.begin(), tabArrows.end(), [](QToolButton *arrow) { return arrow->isVisible(); }));
+    QVERIFY(capture("repositories-loading"));
+    QVERIFY(search->isEnabled() && !refresh->isEnabled());
+    const auto tableGeometry = table->geometry();
+    const auto statusGeometry = repositories->geometry();
+    tabs->setCurrentIndex(2);
+    QCOMPARE(state(catalog), QString("loading"));
+    tabs->setCurrentIndex(1);
+    QVERIFY(QFile::remove(fixture.filePath("hold-storage-Inspect")));
+    QTRY_COMPARE(state(repositories), QString("success"));
+    QCOMPARE(table->rowCount(), 1);
+    QCOMPARE(table->geometry(), tableGeometry);
+    QCOMPARE(repositories->geometry(), statusGeometry);
+    QVERIFY(!table->viewport()->findChild<QWidget *>("dashboardLoadingPlaceholder")->isVisible());
+
+    tabs->setCurrentIndex(0);
+    QVERIFY(validate->isEnabled());
+    validate->click();
+    QTRY_VERIFY(calls().contains("Configure\n"));
+    QCOMPARE(state(general), QString("loading"));
+    tabs->setCurrentIndex(2);
+    QTRY_VERIFY(calls().contains("List\n"));
+    QVERIFY(!reload->isEnabled());
+    if (!captures.isEmpty()) {
+        const auto placeholders = dialog->findChild<QPlainTextEdit *>("storageDetails")->viewport()
+            ->findChildren<QWidget *>("dashboardLoadingPlaceholder");
+        QTRY_VERIFY(std::any_of(placeholders.begin(), placeholders.end(), [](QWidget *widget) { return widget->isVisible(); }));
+        QVERIFY(capture("lifecycle-loading"));
+    }
+    reload->click();
+    QCOMPARE(calls().count("List\n"), 1);
+    QVERIFY(QFile::remove(fixture.filePath("hold-storage-Configure")));
+    QTRY_COMPARE(state(general), QString("success"));
+    QCOMPARE(state(catalog), QString("loading"));
+    QVERIFY(!save->isEnabled());
+    QVERIFY(put("fail-storage-List"));
+    QVERIFY(QFile::remove(fixture.filePath("hold-storage-List")));
+    QTRY_COMPARE(state(catalog), QString("error"));
+    QVERIFY(catalog->text().contains("Fixture storage error."));
+    QVERIFY(reload->isEnabled() && save->isEnabled());
+    QCOMPARE(calls().count("List\n"), 1);
+    QVERIFY(QFile::remove(fixture.filePath("fail-storage-List")));
+    reload->click();
+    QTRY_COMPARE(state(catalog), QString("empty"));
+    QCOMPARE(calls().count("List\n"), 2);
+
+    tabs->setCurrentIndex(1);
+    QVERIFY(put("hold-storage-Inspect"));
+    refresh->click();
+    QTRY_COMPARE(calls().count("Inspect\n"), 2);
+    QVERIFY(search->isEnabled());
+    search->setText("missing");
+    QCOMPARE(table->rowCount(), 0);
+    QCOMPARE(state(repositories), QString("loading"));
+    dialog->reject();
+    QTRY_VERIFY(!dialog);
+}
+
+void DashboardTest::storagePreflightDeadline()
+{
+    DashboardCommand request;
+    request.timeoutMs = 30;
+    request.preflight = [] {
+        QThread::msleep(300);
+        return QString{};
+    };
+    DashboardProcess process(std::move(request), this);
+    QSignalSpy completed(&process, &DashboardProcess::completed);
+    QTRY_COMPARE(completed.size(), 1);
+    const auto answer = qvariant_cast<DashboardCommandResult>(completed.constFirst().constFirst());
+    QCOMPARE(answer.failure, DashboardCommandResult::Failure::TimedOut);
+    QTest::qWait(320);
+    QCOMPARE(completed.size(), 1);
+}
+
 void DashboardTest::nativeStorageWorkspace()
 {
     const auto repo = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
@@ -874,9 +1024,9 @@ void DashboardTest::nativeStorageWorkspace()
             QVERIFY(pathIndex >= 0);
             pathType->setCurrentIndex(pathIndex);
             QCOMPARE(QDir::fromNativeSeparators(path->text()), artifactRoot + "/verification/v1");
-            QVERIFY(open->isEnabled());
+            QTRY_VERIFY(open->isEnabled());
             open->click();
-            QCOMPARE(QDir::fromNativeSeparators(openProbe.opened.toLocalFile()), artifactRoot + "/verification/v1");
+            QTRY_COMPARE(QDir::fromNativeSeparators(openProbe.opened.toLocalFile()), artifactRoot + "/verification/v1");
             QVERIFY(dialog->grab().save(QDir(evidence).filePath("repositories-" + key + ".png")));
 
             tabs->setCurrentIndex(2);

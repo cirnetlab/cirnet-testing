@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QPointer>
 
+#include <functional>
 #include <optional>
 
 class QWidget;
@@ -18,6 +19,8 @@ struct DashboardCommand {
     QString directory;
     QByteArray input;
     std::optional<QProcessEnvironment> environment;
+    // A nonempty result prevents launch and becomes the failure detail.
+    std::function<QString()> preflight;
     int timeoutMs = 0;
     qsizetype outputLimit = 2 * 1024 * 1024;
     qsizetype diagnosticLimit = 16 * 1024;
@@ -27,7 +30,7 @@ struct DashboardCommand {
 };
 
 struct DashboardCommandResult {
-    enum class Failure { None, FailedToStart, TimedOut, OutputLimit, Crashed };
+    enum class Failure { None, Preflight, FailedToStart, TimedOut, OutputLimit, Crashed };
 
     QByteArray output;
     QByteArray diagnostics;

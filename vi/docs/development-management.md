@@ -428,8 +428,8 @@ launcher để mở ứng dụng.
 
 Bảng điều khiển đọc một snapshot Rules chính xác cùng bản nhập Context đang
 ở trạng thái chuẩn bị. Dùng checkout CIRNET Testing đáng tin cậy, bản build
-cirnet-task hiện có và PowerShell 7.2 trở lên. Build với Qt 6.5+ Widgets,
-C++20 và CMake 3.22+. Bật kiểm thử khi có thành phần Qt Test.
+cirnet-task hiện có và PowerShell 7.2 trở lên. Build với Qt 6.5+ Widgets và
+Concurrent, C++20 và CMake 3.22+. Bật kiểm thử khi có thành phần Qt Test.
 
 ```powershell
 cmake -S desktop -B $build "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON
@@ -569,4 +569,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: a8a5146b4ab4b9a7b697a5e4b75829fd2f12a836444919b452d10b65c19566d5 -->
+<!-- source-sha256: d399e52dd1b6c99b45c56773e7d3965c6689303b1ff08f9a1844388d79cd594d -->
