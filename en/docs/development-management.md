@@ -145,19 +145,28 @@ report prerequisites. Test results come from executing the reviewed workload.
 In **Testing**, check the repository, exact commit and Product profile in the
 context panel. Open **Configuration** to edit those inputs or choose a reviewed
 compiler. Use **Find checks** in **Test Explorer**, then search or filter by
-category and execution availability. Explorer and Details show availability
+category, execution availability or integration type. **Local execution**,
+**Fixture only** and **Reference only** describe the adapter's integration.
+Explorer and Details show availability
 and the current session's result separately. Overview shows the adapter
 requirements, any reported blocker, and how to proceed. Review successful
 command previews in Diagnostics, then authorize **Run approved command**.
 **Cancel run** becomes available when the engine observes an active run.
-An in-progress preview or run stays visible while filters change. Results
-shows the recorded outcome and any counts or timing supplied by the engine.
-Diagnostics shows the recorded failures, steps, and log excerpts.
+An in-progress preview or run stays visible while filters change. **Results**
+shows the recorded commit and timing, available counts, and a link to the saved
+report. Execution rate divides executed cases by the reported total when the
+adapter accounts for that total. Pass rate divides passed by passed plus failed
+cases. PASS is the technical outcome of the selected check. Owner acceptance
+follows its own workflow. **Diagnostics** shows reported failures and steps,
+with exit codes and duration when available. Switch between Raw JSON and recorded
+stdout or stderr excerpts. Search or copy the displayed output. The report keeps
+the paths and hashes for the original logs.
 
-Use **Test reports** to search by check, commit or run ID, filter by result,
-and sort or resize table columns. Select a visible row to inspect its evidence
-or export its JSON report. If a filter hides that row, select another row before
-inspecting or exporting. Testing retains active runs when you navigate away.
+Use **Test reports** to search by check, commit or run ID, filter by result
+including ERROR, and sort or resize table columns. Select a visible row to
+inspect its evidence or export a completed JSON report. If a filter hides
+that row, select another row before inspecting or exporting. Testing retains
+active runs when you navigate away.
 In **Benchmark**, choose a workload and preview it before authorizing the run.
 Benchmark history shows saved samples or summary measurements with millisecond
 tooltips. Open **Reports & Evidence** to filter and inspect stored results or compare

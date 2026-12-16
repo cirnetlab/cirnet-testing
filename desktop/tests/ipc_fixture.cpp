@@ -69,11 +69,14 @@ int main(int argc, char **argv)
             const auto report = [&](const QString &id) {
                 return QJsonObject{{"runId", id}, {"checkId", id == failed ? "other-check" : "cargo-test"},
                     {"revision", get("-Revision")}, {"status", id == failed ? "FAIL" : "PASS"}, {"state", "Finished"},
-                    {"reportPath", root.filePath("source-report.json")}, {"completedAt", "2026-12-16T01:00:00Z"},
+                    {"reportPath", root.filePath("source-report.json")}, {"startedAt", "2026-12-16T00:59:59Z"},
+                    {"completedAt", "2026-12-16T01:00:00Z"},
                     {"durationMs", id == failed ? 2050 : 980},
-                    {"counts", QJsonObject{{"total", 3}, {"passed", id == failed ? 2 : 3}, {"failed", id == failed ? 1 : 0}}},
-                    {"steps", QJsonArray{QJsonObject{{"id", "check"}, {"state", "Finished"},
-                        {"stdout", QJsonObject{{"path", "fixture/stdout.log"}, {"excerpt", "Fixture stdout"}}}}}}};
+                    {"counts", QJsonObject{{"total", 3}, {"passed", 2}, {"failed", id == failed ? 1 : 0},
+                        {"skipped", id == failed ? 0 : 1}}},
+                    {"steps", QJsonArray{QJsonObject{{"id", "check"}, {"state", "Finished"}, {"exitCode", id == failed ? 1 : 0},
+                        {"durationMs", 760}, {"stdout", QJsonObject{{"path", "fixture/stdout.log"}, {"excerpt", "Fixture stdout"}}},
+                        {"stderr", QJsonObject{{"path", "fixture/stderr.log"}, {"excerpt", "Fixture stderr"}}}}}}};
             };
             if (action == "Discover") {
                 QThread::msleep(220);
@@ -88,7 +91,9 @@ int main(int argc, char **argv)
                         QJsonObject{{"id", "cargo-test"}, {"label", "Cargo tests"}, {"kind", "test"},
                             {"availability", "AVAILABLE"}, {"integration", "native"}, {"prerequisites", QJsonArray{"Reviewed tool"}}},
                         QJsonObject{{"id", "clippy"}, {"label", "Clippy"}, {"kind", "analysis"},
-                            {"availability", "NOT_RUN"}, {"integration", "separate"}},
+                            {"availability", "NOT_RUN"}, {"integration", "fixture-only"}},
+                        QJsonObject{{"id", "reference-check"}, {"label", "Reference check"}, {"kind", "test"},
+                            {"availability", "NOT_RUN"}, {"integration", "reference-only"}},
                         QJsonObject{{"id", "benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
                 }
             } else if (action == "Preview") {
@@ -122,8 +127,14 @@ int main(int argc, char **argv)
                     status = "BLOCKED";
                     reason = "Fixture report inventory unavailable.";
                 } else {
-                    result = {{"runs", QFileInfo::exists(root.filePath("empty-testing-history"))
-                        ? QJsonArray{} : QJsonArray{report(successful), report(failed)}}};
+                    QJsonArray reports;
+                    if (!QFileInfo::exists(root.filePath("empty-testing-history"))) {
+                        reports = {report(successful), report(failed)};
+                        if (QFileInfo::exists(root.filePath("include-error-testing-history")))
+                            reports.append(QJsonObject{{"runId", QString(32, 'e')}, {"checkId", "error-check"},
+                                {"revision", get("-Revision")}, {"status", "FAIL"}, {"state", "Error"}});
+                    }
+                    result = {{"runs", reports}};
                 }
             } else if (action == "Export") {
                 if (runId != successful && runId != failed) return 64;

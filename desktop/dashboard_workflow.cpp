@@ -58,6 +58,7 @@
 #include <QSplitter>
 #include <QSpinBox>
 #include <QTabWidget>
+#include <QTextCursor>
 #include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -2033,16 +2034,21 @@ public:
         const int line = metrics.lineSpacing();
         const auto availability = index.data(Availability).toString();
         const auto result = index.data(Result).toString();
-        const int badgeWidth = qMin(qMax(metrics.horizontalAdvance(availability), metrics.horizontalAdvance(result)) + 14,
-                                   area.width() / 2);
+        const int badgeWidth = availability.isEmpty() && result.isEmpty() ? 0
+            : qMin(qMax(metrics.horizontalAdvance(availability), metrics.horizontalAdvance(result)) + 14, area.width() / 2);
         const bool selected = option.state.testFlag(QStyle::State_Selected);
         const auto ink = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
         const auto &theme = option.widget ? option.widget->window()->palette() : option.palette;
         painter->setFont(option.font);
-        const QRect badge(area.right() - badgeWidth + 1, area.center().y() - line - 2, badgeWidth, line + 1);
+        const bool twoBadges = !availability.isEmpty() && !result.isEmpty();
+        const QRect badge(area.right() - badgeWidth + 1,
+                          area.center().y() - (twoBadges ? line + 2 : line / 2), badgeWidth, line + 1);
         if (badgeWidth > 10) {
-            paintTestingBadge(*painter, badge, availability, index.data(AvailabilityCode).toString(), theme, metrics);
-            paintTestingBadge(*painter, badge.translated(0, line + 4), result, index.data(ResultCode).toString(), theme, metrics);
+            if (!availability.isEmpty())
+                paintTestingBadge(*painter, badge, availability, index.data(AvailabilityCode).toString(), theme, metrics);
+            if (!result.isEmpty())
+                paintTestingBadge(*painter, twoBadges ? badge.translated(0, line + 4) : badge,
+                                  result, index.data(ResultCode).toString(), theme, metrics);
         }
         QRect text = area.adjusted(0, 0, -(badgeWidth ? badgeWidth + 9 : 0), 0);
         text.setTop(area.center().y() - line);
@@ -2057,6 +2063,45 @@ public:
                           metrics.elidedText(index.data(Description).toString(), Qt::ElideRight, text.width()));
         painter->restore();
     }
+};
+
+class TestingOutcomeBar final : public QWidget {
+public:
+    TestingOutcomeBar() { setMinimumHeight(10); }
+
+    void setCounts(std::array<double, 3> counts, double total, const QString &description)
+    {
+        counts_ = counts;
+        total_ = total;
+        setAccessibleName(description);
+        setToolTip(description);
+        setVisible(total_ > 0);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (total_ <= 0) return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath track;
+        track.addRoundedRect(rect(), height() / 2.0, height() / 2.0);
+        const auto &theme = window()->palette();
+        painter.fillPath(track, theme.color(QPalette::Mid));
+        painter.setClipPath(track);
+        const std::array<QString, 3> codes{"PASS", "FAIL", "BLOCKED"};
+        qreal offset = 0;
+        for (size_t index = 0; index < counts_.size(); ++index) {
+            const qreal length = width() * counts_[index] / total_;
+            painter.fillRect(QRectF(offset, 0, length, height()), testingStatusColor(codes[index], theme));
+            offset += length;
+        }
+    }
+
+private:
+    std::array<double, 3> counts_{};
+    double total_ = 0;
 };
 
 QWidget *testingEmptyState(QStackedWidget *stack, QLabel *&title, QLabel *&description, const char *name)
@@ -2086,13 +2131,24 @@ public:
         auto *configurationPanel = new QFrame;
         configurationPanel->setObjectName("panel");
         auto *configuration = new QVBoxLayout(configurationPanel);
-        configuration->addWidget(caption(benchmark ? copy_("Measurement setup", "Thiết lập đo")
-                                                  : copy_("Repository", "Kho mã"), "panelTitle"));
         auto *contextActions = new DashboardControlRow;
         context_ = caption({});
         context_->setObjectName("verificationContext");
-        if (benchmark_) configuration->addWidget(context_);
-        else contextActions->addWidget(context_, 1);
+        if (benchmark_) {
+            configuration->addWidget(caption(copy_("Measurement setup", "Thiết lập đo"), "panelTitle"));
+            configuration->addWidget(context_);
+        } else {
+            auto *identity = new QWidget;
+            auto *metadata = new QVBoxLayout(identity);
+            metadata->setContentsMargins(0, 0, 0, 0);
+            metadata->setSpacing(3);
+            testingRepositoryName_ = caption({}, "panelTitle");
+            metadata->addWidget(testingRepositoryName_);
+            metadata->addWidget(context_);
+            contextActions->addWidget(identity, 1);
+            readinessBadge_ = new TestingBadge("testingReadiness");
+            contextActions->addWidget(readinessBadge_);
+        }
         auto *configure = new QToolButton(configurationPanel);
         configure->setObjectName("verificationConfiguration");
         configure->setCheckable(benchmark_);
@@ -2325,6 +2381,7 @@ public:
             updateExplorer();
             showTestingOverview();
             showTestingResult(false);
+            refreshLogModes();
             output_->setPlaceholderText(copy_("Command preview, diagnostics and recorded logs appear here.",
                                              "Bản xem trước lệnh, chẩn đoán và log đã ghi sẽ hiển thị ở đây."));
             for (auto *tree : findChildren<QTreeWidget *>("verificationResultTree")) {
@@ -2465,9 +2522,14 @@ private:
         return isTest(check) ? copy_("Test", "Kiểm thử") : copy_("Analysis", "Phân tích");
     }
 
-    QString integration(const QJsonObject &check) const
+    QString integrationKey(const QJsonObject &check) const
     {
         const auto value = check.value("integration").toString();
+        return value == "fixture" ? QStringLiteral("fixture-only") : value;
+    }
+
+    QString integrationLabel(const QString &value) const
+    {
         if (value == "native") return copy_("Local execution", "Thực thi cục bộ");
         if (value == "fixture" || value == "fixture-only") return copy_("Fixture only", "Chỉ dùng cho fixture");
         if (value == "reference-only") return copy_("Reference only", "Chỉ để tham khảo");
@@ -2501,8 +2563,12 @@ private:
         testCategory_ = new DashboardComboBox;
         testCategory_->setObjectName("testingCategoryFilter");
         testCategory_->setAccessibleName(copy_("Check category", "Loại phép kiểm"));
+        testIntegration_ = new DashboardComboBox;
+        testIntegration_->setObjectName("testingIntegrationFilter");
+        testIntegration_->setAccessibleName(copy_("Integration type", "Kiểu tích hợp"));
         filters->addWidget(testCategory_, 1);
         filters->addWidget(testAvailability_, 1);
+        filters->addWidget(testIntegration_, 1);
         left->addLayout(filters);
         explorerStack_ = new QStackedWidget;
         explorer_ = new QListWidget;
@@ -2564,7 +2630,8 @@ private:
         resultState_ = caption({}, "panelTitle");
         resultLayout->addWidget(resultState_);
         auto *metrics = new DashboardControlRow;
-        const QStringList labels{copy_("Total", "Tổng cộng"), copy_("Passed", "Đạt"), copy_("Failed", "Lỗi")};
+        const QStringList labels{copy_("Total", "Tổng cộng"), copy_("Passed", "Đạt"),
+                                 copy_("Failed", "Lỗi"), copy_("Skipped", "Bỏ qua")};
         for (int index = 0; index < labels.size(); ++index) {
             auto *panel = new QFrame;
             panel->setObjectName("panel");
@@ -2576,15 +2643,21 @@ private:
             metrics->addWidget(panel, 1);
         }
         resultLayout->addLayout(metrics);
+        resultBar_ = new TestingOutcomeBar;
+        resultBar_->setObjectName("testingOutcomeBar");
+        resultLayout->addWidget(resultBar_);
+        resultLegend_ = caption({});
+        resultLayout->addWidget(resultLegend_);
         resultLayout->addWidget(summary_);
-        resultReport_ = button(resultLayout, copy_("Find saved report", "Tìm báo cáo đã lưu"), "testingFindReport");
+        resultReport_ = button(resultLayout, copy_("Go to saved report", "Đến báo cáo đã lưu"), "testingFindReport");
+        resultReport_->setProperty("textAction", true);
         resultLayout->setAlignment(resultReport_, Qt::AlignLeft);
         resultLayout->addStretch();
         testDetailTabs_->addTab(result, copy_("Results", "Kết quả"));
         auto *diagnostics = new QWidget;
         auto *diagnosticsLayout = new QVBoxLayout(diagnostics);
         diagnosticsLayout->addLayout(samples_);
-        diagnosticsLayout->addWidget(output_, 1);
+        buildTestingLogs(diagnosticsLayout);
         output_->setPlaceholderText(copy_("Command preview, diagnostics and recorded logs appear here.",
                                          "Bản xem trước lệnh, chẩn đoán và log đã ghi sẽ hiển thị ở đây."));
         testDetailTabs_->addTab(diagnostics, copy_("Diagnostics", "Chẩn đoán"));
@@ -2600,7 +2673,7 @@ private:
         updateTestingFilters();
         updateExplorer();
         connect(testSearch_, &QLineEdit::textChanged, this, [this] { updateExplorer(); });
-        for (auto *filter : {testAvailability_, testCategory_})
+        for (auto *filter : {testAvailability_, testCategory_, testIntegration_})
             connect(filter, &QComboBox::currentIndexChanged, this, [this] { updateExplorer(); });
         connect(explorer_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
             if (!item || busy_ || running_) return;
@@ -2633,10 +2706,14 @@ private:
         fill(testAvailability_, {{"", copy_("All availability", "Mọi khả năng")},
                                  {"AVAILABLE", availabilityLabel("AVAILABLE")}, {"BLOCKED", availabilityLabel("BLOCKED")},
                                  {"NOT_RUN", availabilityLabel("NOT_RUN")}});
+        fill(testIntegration_, {{"", copy_("All integrations", "Mọi kiểu tích hợp")},
+                               {"native", integrationLabel("native")}, {"fixture-only", integrationLabel("fixture-only")},
+                               {"reference-only", integrationLabel("reference-only")}, {"separate", integrationLabel("separate")}});
         if (reportStatusFilter_) {
             fill(reportStatusFilter_, {{"", copy_("All results", "Mọi kết quả")}, {"PASS", "PASS"}, {"FAIL", "FAIL"},
                                        {"BLOCKED", testStatus("BLOCKED")}, {"NOT_RUN", testStatus("NOT_RUN")},
-                                       {"CANCELLED", testStatus("CANCELLED")}, {"RUNNING", testStatus("RUNNING")}});
+                                       {"CANCELLED", testStatus("CANCELLED")}, {"RUNNING", testStatus("RUNNING")},
+                                       {"ERROR", testStatus("ERROR")}});
         }
     }
 
@@ -2662,6 +2739,7 @@ private:
         const auto filter = testSearch_->text().trimmed();
         const auto availability = testAvailability_->currentData().toString();
         const auto category = testCategory_->currentData().toString();
+        const auto integrationFilter = testIntegration_->currentData().toString();
         const int scroll = explorer_->verticalScrollBar()->value();
         const bool keepActive = running_ || (busy_ && !discoveryBusy_);
         bool pinned = false;
@@ -2673,21 +2751,27 @@ private:
             const auto title = check.value("label").toString(id);
             const auto state = testAvailability(check);
             const auto kind = testKind(check);
+            const auto integration = integrationKey(check);
+            const auto mode = integrationLabel(integration);
             const bool matches = (availability.isEmpty() || state == availability)
                 && (category.isEmpty() || (category == "test") == isTest(check))
-                && (title + ' ' + id + ' ' + kind).contains(filter, Qt::CaseInsensitive);
+                && (integrationFilter.isEmpty() || integrationFilter == integration)
+                && (title + ' ' + id + ' ' + kind + ' ' + mode).contains(filter, Qt::CaseInsensitive);
             if (!matches && !(keepActive && id == selectedCheck_)) continue;
             pinned |= !matches;
             const auto outcome = running_ && id == selectedCheck_ ? activeTestState_ : testResults_.value(id).verdict;
-            QStringList details{kind, integration(check)};
+            QStringList details{mode, kind};
             details.removeAll(QString{});
             const auto description = details.join("  ·  ");
             auto *item = new QListWidgetItem(title, explorer_);
             item->setData(Qt::UserRole, id);
-            item->setData(TestingCheckRow::Description, description);
-            item->setData(TestingCheckRow::Availability, availabilityLabel(state));
+            const QString marker = integration == "native" ? "● " : integration == "fixture-only" ? "◆ "
+                : integration == "reference-only" ? "◇ " : QString{};
+            item->setData(TestingCheckRow::Description, marker + description);
+            item->setData(TestingCheckRow::Availability, state == "NOT_RUN" && !mode.isEmpty() && integration != "native"
+                ? QString{} : availabilityLabel(state));
             item->setData(TestingCheckRow::AvailabilityCode, state);
-            item->setData(TestingCheckRow::Result, resultLabel(outcome));
+            item->setData(TestingCheckRow::Result, outcome.isEmpty() ? QString{} : resultLabel(outcome));
             item->setData(TestingCheckRow::ResultCode, outcome);
             const auto status = copy_("Execution %1 · Result %2", "Thực thi %1 · Kết quả %2")
                 .arg(availabilityLabel(state), resultLabel(outcome));
@@ -2702,7 +2786,7 @@ private:
         explorer_->setCurrentItem(selected);
         explorer_->verticalScrollBar()->setValue(scroll);
         explorerStack_->setCurrentWidget(explorer_->count() || discoveryBusy_ ? static_cast<QWidget *>(explorer_) : explorerEmpty_);
-        const bool hasFilters = !filter.isEmpty() || !availability.isEmpty() || !category.isEmpty();
+        const bool hasFilters = !filter.isEmpty() || !availability.isEmpty() || !category.isEmpty() || !integrationFilter.isEmpty();
         if (explorer_->count() == 0) {
             explorerEmptyTitle_->setText(!discoveryError_.isEmpty() && testingCapabilities_.isEmpty()
                 ? copy_("Unable to discover checks", "Không thể dò phép kiểm")
@@ -2743,15 +2827,20 @@ private:
         const auto commit = repo.revision;
         const auto profile = productProfile_->text().trimmed();
         const auto name = QFileInfo(repo.repository).fileName();
-        const auto readiness = !discoveryError_.isEmpty() || (!testingCapabilities_.isEmpty() && !capabilities_->count())
-            ? copy_("Review prerequisites", "Kiểm tra điều kiện")
-            : capabilities_->count() ? copy_("Checks available", "Có phép kiểm khả dụng")
-            : copy_("Readiness pending discovery", "Chưa dò khả năng thực thi");
-        context_->setText(QStringList{name.isEmpty() ? copy_("Select a repository", "Chọn kho mã") : name,
-            copy_("Commit %1", "Commit %1").arg(commit.isEmpty() ? "—" : commit.left(12)),
-            copy_("Product profile %1", "Hồ sơ sản phẩm %1").arg(profile.isEmpty()
-                ? copy_("not configured", "chưa cấu hình") : QFileInfo(profile).fileName()), readiness}.join("  ·  "));
+        testingRepositoryName_->setText(name.isEmpty() ? copy_("Select a repository", "Chọn kho mã") : name);
+        testingRepositoryName_->setToolTip(repo.repository);
+        context_->setText(copy_("Commit %1 · Product profile %2", "Commit %1 · Hồ sơ sản phẩm %2")
+            .arg(commit.isEmpty() ? QStringLiteral("—") : commit.left(12), profile.isEmpty()
+                ? copy_("not configured", "chưa cấu hình") : QFileInfo(profile).fileName()));
         context_->setToolTip(QStringList{repo.repository, commit, profile}.join(QChar(10)));
+        if (discoveryBusy_) readinessBadge_->setBadge(copy_("Discovering checks…", "Đang dò phép kiểm…"), "RUNNING");
+        else if (!discoveryError_.isEmpty())
+            readinessBadge_->setBadge(copy_("Discovery unavailable", "Không thể dò phép kiểm"), "ERROR");
+        else if (capabilities_->count())
+            readinessBadge_->setBadge(copy_("%1 available", "%1 khả dụng").arg(capabilities_->count()), "AVAILABLE");
+        else if (discoveryObserved_)
+            readinessBadge_->setBadge(copy_("No runnable checks", "Không có phép kiểm chạy được"), "BLOCKED");
+        else readinessBadge_->setBadge(copy_("Readiness unchecked", "Chưa xác minh khả năng chạy"), {});
     }
 
     void showTestingOverview()
@@ -2897,8 +2986,10 @@ private:
 
     QString reportStatus(const QJsonObject &run) const
     {
-        return run.value("state").toString().compare("Running", Qt::CaseInsensitive) == 0
-            ? QString("RUNNING") : run.value("status").toString();
+        const auto state = run.value("state").toString();
+        if (state.compare("Running", Qt::CaseInsensitive) == 0) return "RUNNING";
+        if (state.compare("Error", Qt::CaseInsensitive) == 0) return "ERROR";
+        return run.value("status").toString();
     }
 
     void selectReportRow()
@@ -3004,6 +3095,117 @@ private:
         }
     }
 
+    void buildTestingLogs(QVBoxLayout *layout)
+    {
+        auto *toolbar = new DashboardControlRow;
+        logMode_ = new DashboardComboBox;
+        logMode_->setObjectName("testingLogMode");
+        logMode_->setAccessibleName(copy_("Diagnostic output", "Đầu ra chẩn đoán"));
+        toolbar->addWidget(logMode_);
+        logSearch_ = new QLineEdit;
+        logSearch_->setObjectName("testingLogSearch");
+        logSearch_->setPlaceholderText(copy_("Find in output…", "Tìm trong đầu ra…"));
+        logSearch_->setAccessibleName(logSearch_->placeholderText());
+        logSearch_->setClearButtonEnabled(true);
+        toolbar->addWidget(logSearch_, 1);
+        logFind_ = button(toolbar, copy_("Find next", "Tìm tiếp"), "testingFindLog");
+        logCopy_ = button(toolbar, copy_("Copy output", "Sao chép đầu ra"), "testingCopyLog");
+        layout->addLayout(toolbar);
+        logNotice_ = caption({});
+        logNotice_->setObjectName("testingLogNotice");
+        layout->addWidget(logNotice_);
+        logStack_ = new QStackedWidget;
+        logStack_->addWidget(output_);
+        logExcerpt_ = textArea(true, "testingLogExcerpt");
+        logStack_->addWidget(logExcerpt_);
+        layout->addWidget(logStack_, 1);
+        refreshLogModes();
+        connect(logMode_, &QComboBox::currentIndexChanged, this, [this] { showLogMode(); });
+        const auto findNext = [this] {
+            auto *view = displayedLog();
+            const auto query = logSearch_->text();
+            if (query.isEmpty() || view->document()->isEmpty()) return;
+            const auto previous = view->textCursor();
+            bool matched = view->find(query);
+            if (!matched) {
+                view->moveCursor(QTextCursor::Start);
+                matched = view->find(query);
+            }
+            if (!matched) view->setTextCursor(previous);
+            showLogNotice(matched ? QString{} : copy_("No matches in this output.", "Không có kết quả khớp trong đầu ra này."));
+        };
+        connect(logFind_, &QPushButton::clicked, this, findNext);
+        connect(logSearch_, &QLineEdit::returnPressed, this, findNext);
+        connect(logSearch_, &QLineEdit::textChanged, this, [this] {
+            logFind_->setEnabled(logSearch_->isEnabled() && !logSearch_->text().isEmpty());
+            showLogNotice();
+        });
+        connect(logCopy_, &QPushButton::clicked, this, [this] {
+            auto *view = displayedLog();
+            if (view->document()->isEmpty()) return;
+            if (view->textCursor().hasSelection()) view->copy();
+            else QApplication::clipboard()->setText(view->toPlainText());
+            showLogNotice(copy_("Output copied.", "Đã sao chép đầu ra."));
+        });
+    }
+
+    QPlainTextEdit *displayedLog() const
+    {
+        return logStack_->currentWidget() == output_ ? output_ : logExcerpt_;
+    }
+
+    void showLogNotice(const QString &message = {})
+    {
+        const auto notice = message.isEmpty() && displayedLog() == logExcerpt_
+            ? copy_("Recorded excerpts. Raw JSON preserves paths and hashes for the original logs.",
+                    "Trích đoạn đã ghi. JSON gốc chứa đường dẫn và mã băm của log gốc.")
+            : message;
+        logNotice_->setText(notice);
+        logNotice_->setVisible(!notice.isEmpty());
+    }
+
+    void showLogMode()
+    {
+        const auto stream = logMode_->currentData().toString();
+        logStack_->setCurrentWidget(stream.isEmpty() ? output_ : logExcerpt_);
+        if (!stream.isEmpty()) logExcerpt_->setPlainText(logExcerpts_.value(stream));
+        const bool hasOutput = !displayedLog()->document()->isEmpty();
+        logCopy_->setEnabled(hasOutput);
+        logSearch_->setEnabled(hasOutput);
+        logFind_->setEnabled(hasOutput && !logSearch_->text().isEmpty());
+        showLogNotice();
+    }
+
+    void refreshLogModes(bool reset = false)
+    {
+        const auto current = logMode_->currentData();
+        const QSignalBlocker block(logMode_);
+        logMode_->clear();
+        logMode_->addItem(copy_("Raw JSON", "JSON gốc"), QString{});
+        for (const auto &stream : QStringList{"stdout", "stderr"})
+            if (logExcerpts_.contains(stream)) logMode_->addItem(stream, stream);
+        logMode_->setCurrentIndex(reset ? 0 : qMax(0, logMode_->findData(current)));
+        showLogMode();
+    }
+
+    void setTestingDiagnostics(const QJsonObject &result, const QString &fallback)
+    {
+        logExcerpts_.clear();
+        const auto steps = result.value("steps").toArray();
+        for (const auto *stream : {"stdout", "stderr"}) {
+            QStringList sections;
+            for (const auto &entry : steps) {
+                const auto step = entry.toObject();
+                const auto log = step.value(stream).toObject();
+                const auto excerpt = log.value("excerpt").toString();
+                if (!excerpt.isEmpty()) sections << "── " + step.value("id").toString() + " ──\n" + excerpt;
+            }
+            if (!sections.isEmpty()) logExcerpts_.insert(stream, sections.join("\n\n"));
+        }
+        output_->setPlainText(result.isEmpty() ? fallback : pretty(result));
+        refreshLogModes(true);
+    }
+
     void showTestingResult(bool refreshDiagnostics = true)
     {
         const auto run = testResults_.value(selectedCheck_);
@@ -3014,23 +3216,52 @@ private:
         } else if (run.verdict.isEmpty()) {
             resultState_->setText(copy_("No execution result for this check.", "Chưa có kết quả thực thi cho phép kiểm này."));
         } else {
-            resultState_->setText(run.message);
+            resultState_->setText(copy_("Technical outcome · %1", "Kết quả kỹ thuật · %1").arg(run.message));
         }
         const auto counts = run.result.value("counts").toObject();
-        const QStringList countKeys{"total", "passed", "failed"};
+        const QStringList countKeys{"total", "passed", "failed", "skipped"};
+        const bool showCounts = !running_ && std::any_of(countKeys.cbegin(), countKeys.cend(), [&counts](const auto &key) {
+            return counts.value(key).isDouble();
+        });
         for (int index = 0; index < countKeys.size(); ++index) {
             const auto value = counts.value(countKeys.at(index));
             auto *label = resultCounts_[index];
-            label->setText(value.isDouble() ? QLocale().toString(value.toInt()) : QString{});
-            label->parentWidget()->setVisible(!running_ && value.isDouble());
+            label->setText(value.isDouble() ? QLocale().toString(value.toInteger()) : QStringLiteral("—"));
+            label->parentWidget()->setVisible(showCounts);
         }
         QStringList lines;
-        const auto total = counts.value("total").toDouble();
-        if (total > 0 && counts.value("passed").isDouble())
-            lines << copy_("Pass rate %1%", "Tỷ lệ đạt %1%").arg(QLocale().toString(100 * counts.value("passed").toDouble() / total, 'f', 1));
-        const auto skipped = counts.value("skipped");
-        if (skipped.isDouble() && skipped.toInt() > 0)
-            lines << copy_("Skipped %1", "Bỏ qua %1").arg(QLocale().toString(skipped.toInt()));
+        const double total = counts.value("total").toDouble(-1);
+        const double passed = counts.value("passed").toDouble(-1);
+        const double failed = counts.value("failed").toDouble(-1);
+        const double skipped = counts.value("skipped").toDouble(-1);
+        const double measured = counts.value("measured").toDouble();
+        const double decided = passed + failed;
+        const bool distribution = !running_ && total > 0 && passed >= 0 && failed >= 0 && skipped >= 0
+            && decided + skipped <= total;
+        const auto legend = copy_("Passed · Failed · Skipped", "Đạt · Lỗi · Bỏ qua");
+        const bool other = distribution && decided + skipped < total;
+        const auto barLabel = other ? legend + " · " + copy_("Other", "Khác") : legend;
+        resultBar_->setCounts({passed, failed, skipped}, distribution ? total : 0, barLabel);
+        resultLegend_->setText(barLabel);
+        resultLegend_->setVisible(distribution);
+        const auto percent = [](double fraction) { return QLocale().toString(100 * fraction, 'f', 1); };
+        // Only use a denominator when the adapter accounts for every case in it.
+        if (distribution && measured >= 0 && decided + measured + skipped == total)
+            lines << copy_("Execution rate %1% · executed / total", "Tỷ lệ thực thi %1% · đã thực thi / tổng số")
+                .arg(percent((decided + measured) / total));
+        if (passed >= 0 && failed >= 0 && decided > 0 && (total < 0 || decided <= total))
+            lines << copy_("Pass rate %1% · passed / (passed + failed)", "Tỷ lệ đạt %1% · đạt / (đạt + lỗi)")
+                .arg(percent(passed / decided));
+        auto revision = run.result.value("revision").toString();
+        if (!revision.isEmpty()) lines << copy_("Commit %1", "Commit %1").arg(revision);
+        for (const auto &[key, label] : Fields{{"startedAt", copy_("Started", "Bắt đầu")},
+                                              {"completedAt", copy_("Finished", "Kết thúc")}}) {
+            const auto timestamp = run.result.value(key).toString();
+            if (timestamp.isEmpty()) continue;
+            const auto instant = QDateTime::fromString(timestamp, Qt::ISODateWithMs);
+            lines << label + "  " + (instant.isValid()
+                ? QLocale().toString(instant.toUTC(), QLocale::ShortFormat) + " UTC" : timestamp);
+        }
         const auto duration = run.result.value("durationMs");
         if (duration.isDouble())
             lines << copy_("Duration %1 s", "Thời lượng %1 giây").arg(QLocale().toString(duration.toDouble() / 1000, 'f', 2));
@@ -3042,7 +3273,7 @@ private:
         resultReport_->setVisible(!running_ && !report.isEmpty() && !run.runId.isEmpty());
         if (refreshDiagnostics) {
             showResult(samples_, run.result);
-            output_->setPlainText(run.result.isEmpty() ? run.message : pretty(run.result));
+            setTestingDiagnostics(run.result, run.message);
         }
     }
 
@@ -3142,6 +3373,24 @@ private:
         historyWrite_->setEnabled(historyRun_->isEnabled());
         if (explorer_) {
             explorer_->setEnabled(idle);
+            const auto selectedRun = historyRun_->currentData().toString();
+            if (historyWrite_->isEnabled()) {
+                const auto report = std::find_if(history_.cbegin(), history_.cend(), [&selectedRun](const auto &row) {
+                    return row.value("runId") == selectedRun;
+                });
+                if (report != history_.cend() && (reportStatus(*report) == "RUNNING"
+                    || report->value("completed") == QJsonValue(false))) historyWrite_->setEnabled(false);
+            }
+            const auto *primary = cancel_->isEnabled() ? cancel_ : run_->isEnabled() ? run_
+                : preview_->isEnabled() ? preview_ : nullptr;
+            for (auto *action : {preview_, run_, cancel_}) {
+                const bool emphasized = action == primary;
+                if (action->property("primary").toBool() == emphasized) continue;
+                action->setProperty("primary", emphasized);
+                action->style()->unpolish(action);
+                action->style()->polish(action);
+                action->update();
+            }
             reportsTable_->setEnabled(!historyBusy_ || readingHistoryList_);
             reportStatusFilter_->setEnabled(!historyBusy_ || readingHistoryList_);
             clearReportFilters_->setEnabled(reportStatusFilter_->isEnabled()
@@ -3286,7 +3535,12 @@ private:
             const auto data = step.toObject();
             const auto id = data.value("id").toString();
             if (id.isEmpty()) continue;
-            auto *item = new QTreeWidgetItem(details, QStringList{id, data.value("state").toString()});
+            QStringList stepDetails{data.value("state").toString()};
+            if (data.value("exitCode").isDouble())
+                stepDetails << copy_("Exit %1", "Mã thoát %1").arg(data.value("exitCode").toInt());
+            if (data.value("durationMs").isDouble())
+                stepDetails << copy_("%1 ms", "%1 ms").arg(QLocale().toString(data.value("durationMs").toDouble(), 'f', 1));
+            auto *item = new QTreeWidgetItem(details, QStringList{id, stepDetails.join("  ·  ")});
             for (const auto *stream : {"stdout", "stderr"}) {
                 const auto log = data.value(stream).toObject();
                 const auto path = log.value("path").toString();
@@ -3456,6 +3710,7 @@ private:
             discoveryBusy_ = true;
             discoveryError_.clear();
             previewBlocker_.clear();
+            updateTestingContext();
             updateExplorer();
         }
         if (backgroundDiscovery_ && discoveryGeneration_ == backgroundDiscoveryGeneration_) {
@@ -3564,13 +3819,13 @@ private:
             setOperationStatus(!fingerprint_.isEmpty() ? State::Success : State::Error,
                 !fingerprint_.isEmpty() ? copy_("Command preview ready", "Đã có bản xem trước lệnh")
                                         : responseMessage(response, error));
-            output_->setPlainText(result.isEmpty() ? status_->text() : pretty(result));
             if (testDetailTabs_) {
+                setTestingDiagnostics(result, status_->text());
                 if (response.value("status") == "BLOCKED") previewBlocker_ = responseMessage(response, error);
                 showTestingOverview();
                 testDetailTabs_->setCurrentIndex(previewBlocker_.isEmpty() ? 2 : 0);
                 updateExplorer();
-            }
+            } else output_->setPlainText(result.isEmpty() ? status_->text() : pretty(result));
             controls();
         });
     }
@@ -3729,12 +3984,13 @@ private:
         const QSignalBlocker block(historyRun_);
         const auto previous = historyRun_->currentData().toString();
         const auto filter = historySearch_->text().trimmed();
+        const auto verdict = reportStatusFilter_ ? reportStatusFilter_->currentData().toString() : QString{};
         historyRun_->clear();
         for (const auto &run : history_) {
-            const auto searchable = QStringList{run.value("status").toString(), run.value("checkId").toString(),
-                run.value("revision").toString(), run.value("runId").toString()}.join(' ');
-            const auto verdict = reportStatusFilter_ ? reportStatusFilter_->currentData().toString() : QString{};
-            if (searchable.contains(filter, Qt::CaseInsensitive) && (verdict.isEmpty() || reportStatus(run) == verdict))
+            const auto status = reportsTable_ ? reportStatus(run) : run.value("status").toString();
+            QStringList searchable{status, run.value("checkId").toString(), run.value("revision").toString(), run.value("runId").toString()};
+            if (reportsTable_) searchable.append(testStatus(status));
+            if (searchable.join(' ').contains(filter, Qt::CaseInsensitive) && (verdict.isEmpty() || status == verdict))
                 addHistoryRun(historyRun_, run);
         }
         const auto index = historyRun_->findData(selectedHistoryRun_);
@@ -3893,6 +4149,8 @@ private:
     QPlainTextEdit *historyOutput_ = nullptr;
     DashboardStatus *historyStatus_ = nullptr;
     QLabel *context_ = nullptr;
+    QLabel *testingRepositoryName_ = nullptr;
+    TestingBadge *readinessBadge_ = nullptr;
     QSplitter *benchmarkSplit_ = nullptr;
     QSplitter *testingSplit_ = nullptr;
     QSplitter *reportSplit_ = nullptr;
@@ -3900,13 +4158,22 @@ private:
     QTabWidget *testDetailTabs_ = nullptr;
     QListWidget *explorer_ = nullptr;
     QLineEdit *testSearch_ = nullptr;
-    QComboBox *testAvailability_ = nullptr, *testCategory_ = nullptr, *reportStatusFilter_ = nullptr;
+    QComboBox *testAvailability_ = nullptr, *testCategory_ = nullptr, *testIntegration_ = nullptr, *reportStatusFilter_ = nullptr;
     QLabel *testTitle_ = nullptr, *testPrerequisites_ = nullptr, *testReason_ = nullptr;
     TestingBadge *testAvailabilityBadge_ = nullptr, *testResultBadge_ = nullptr;
     TestingWarning *testWarning_ = nullptr;
     QLabel *testBlocker_ = nullptr, *testBlockerHelp_ = nullptr;
     QLabel *testNextStep_ = nullptr, *resultState_ = nullptr;
-    std::array<QLabel *, 3> resultCounts_{};
+    std::array<QLabel *, 4> resultCounts_{};
+    TestingOutcomeBar *resultBar_ = nullptr;
+    QLabel *resultLegend_ = nullptr;
+    QComboBox *logMode_ = nullptr;
+    QLineEdit *logSearch_ = nullptr;
+    QStackedWidget *logStack_ = nullptr;
+    QPlainTextEdit *logExcerpt_ = nullptr;
+    QLabel *logNotice_ = nullptr;
+    QPushButton *logFind_ = nullptr, *logCopy_ = nullptr;
+    QHash<QString, QString> logExcerpts_;
     DashboardStatus *explorerStatus_ = nullptr;
     QPushButton *resultReport_ = nullptr;
     QTableWidget *reportsTable_ = nullptr;

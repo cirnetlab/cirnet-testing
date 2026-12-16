@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -682,6 +683,8 @@ void DashboardTest::backgroundPreloadAndRefresh()
     QCOMPARE(testHistory->item(0, 1)->text(), "Running");
     testHistory->selectRow(0);
     QVERIFY(testHistory->currentItem());
+    auto *exportReport = testing->findChild<QPushButton *>("verificationExport");
+    QVERIFY(exportReport && !exportReport->isEnabled());
     const auto savedId = testHistory->currentItem()->data(Qt::UserRole).toString();
     QCOMPARE(savedId, QString(32, 'd'));
     nav->setCurrentRow(7);
@@ -699,6 +702,7 @@ void DashboardTest::backgroundPreloadAndRefresh()
     QVERIFY(timer && timer->isActive());
     QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
     QTRY_VERIFY_WITH_TIMEOUT(testHistory->item(0, 1) && testHistory->item(0, 1)->text() == "PASS", 10000);
+    QVERIFY(exportReport->isEnabled());
     QVERIFY(testHistory->currentItem());
     QCOMPARE(testHistory->currentItem()->data(Qt::UserRole).toString(), savedId);
     QCOMPARE(requests().count("action:History\n"), 2);
@@ -2645,8 +2649,17 @@ void DashboardTest::testingListAndDetail()
     QVERIFY(emptyExplorer->isVisible());
     QVERIFY(QFile::remove(checkout.filePath("fail-testing-discovery")));
     discover->click();
-    QTRY_COMPARE(explorer->count(), 3);
+    QTRY_COMPARE(explorer->count(), 4);
     QVERIFY(explorer->visualItemRect(explorer->item(0)).width() > 80);
+    auto *integration = testing->findChild<QComboBox *>("testingIntegrationFilter");
+    QVERIFY(integration);
+    for (const auto &[key, count] : QList<QPair<QString, int>>{{"native", 2}, {"fixture-only", 1}, {"reference-only", 1}}) {
+        integration->setCurrentIndex(integration->findData(key));
+        QCOMPARE(explorer->count(), count);
+        QVERIFY(explorer->currentItem()->toolTip().contains(integration->currentText()));
+    }
+    QVERIFY(!preview->isEnabled());
+    integration->setCurrentIndex(0);
     auto *availability = testing->findChild<QComboBox *>("testingAvailabilityFilter");
     availability->setCurrentIndex(availability->findData("BLOCKED"));
     QCOMPARE(explorer->count(), 1);
@@ -2674,6 +2687,7 @@ void DashboardTest::testingListAndDetail()
     search->setText("Cargo");
     QCOMPARE(explorer->count(), 1);
     QVERIFY(preview->isEnabled());
+    QVERIFY(preview->property("primary").toBool());
     QVERIFY(put("block-testing-preview"));
     preview->click();
     QTRY_VERIFY(blocker->isVisible() && blockerReason->text().contains("Reviewed dependency"));
@@ -2684,6 +2698,7 @@ void DashboardTest::testingListAndDetail()
     preview->click();
     QTRY_VERIFY(run->isEnabled());
     QCOMPARE(details->currentIndex(), 2);
+    QVERIFY(run->property("primary").toBool() && !preview->property("primary").toBool());
     auto *output = testing->findChild<QPlainTextEdit *>("verificationOutput");
     QVERIFY(output->toPlainText().contains("reviewed fixture command"));
     search->setText("Clippy");
@@ -2699,6 +2714,7 @@ void DashboardTest::testingListAndDetail()
     QCOMPARE(details->currentIndex(), 1);
     QCOMPARE(status->property("statusState").toString(), "loading");
     QTRY_VERIFY_WITH_TIMEOUT(cancel->isEnabled(), 2200);
+    QVERIFY(cancel->property("primary").toBool());
     search->setText("Clippy");
     QCOMPARE(explorer->currentItem()->text(), "Cargo tests");
     QCOMPARE(executionBadge->property("statusCode").toString(), "AVAILABLE");
@@ -2719,9 +2735,36 @@ void DashboardTest::testingListAndDetail()
     QVERIFY(explorer->currentItem()->data(Qt::AccessibleTextRole).toString().contains("Execution Available · Result PASS"));
     auto *summary = testing->findChild<QLabel *>("verificationSummary");
     QVERIFY(summary->isVisible() && summary->text().contains("Pass rate") && summary->text().contains("Report saved"));
+    QVERIFY(summary->text().contains("Execution rate " + QLocale().toString(200.0 / 3, 'f', 1)));
+    QVERIFY(summary->text().contains("Pass rate " + QLocale().toString(100.0, 'f', 1)));
+    QVERIFY(summary->text().contains("Started") && summary->text().contains(QString(40, 'a')));
+    const auto countCards = details->widget(1)->findChildren<QLabel *>("metric");
+    QCOMPARE(countCards.size(), 4);
+    QCOMPARE(countCards.at(3)->text(), "1");
+    QVERIFY(testing->findChild<QWidget *>("testingOutcomeBar")->isVisible());
     QVERIFY(capture("03-testing-results"));
     details->setCurrentIndex(2);
     QVERIFY(output->toPlainText().contains("Fixture stdout"));
+    const auto rawJson = output->toPlainText();
+    auto *mode = testing->findChild<QComboBox *>("testingLogMode");
+    auto *excerpt = testing->findChild<QPlainTextEdit *>("testingLogExcerpt");
+    auto *find = testing->findChild<QLineEdit *>("testingLogSearch");
+    auto *copy = testing->findChild<QPushButton *>("testingCopyLog");
+    QVERIFY(mode && excerpt && find && copy);
+    QVERIFY(mode->findData("stdout") >= 0 && mode->findData("stderr") >= 0);
+    mode->setCurrentIndex(mode->findData("stderr"));
+    QVERIFY(excerpt->isVisible() && excerpt->toPlainText().contains("Fixture stderr"));
+    find->setText("stderr");
+    QTest::keyClick(find, Qt::Key_Return);
+    QCOMPARE(excerpt->textCursor().selectedText(), "stderr");
+    copy->click();
+    QCOMPARE(QApplication::clipboard()->text(), "stderr");
+    find->setText("not-present");
+    QTest::keyClick(find, Qt::Key_Return);
+    QVERIFY(testing->findChild<QLabel *>("testingLogNotice")->text().contains("No matches"));
+    mode->setCurrentIndex(0);
+    QVERIFY(output->isVisible());
+    QCOMPARE(output->toPlainText(), rawJson);
 
     auto *table = testing->findChild<QTableWidget *>("testingReportsTable");
     auto *historyState = testing->findChild<QLabel *>("verificationHistoryStatus");
@@ -2794,6 +2837,15 @@ void DashboardTest::testingListAndDetail()
     QVERIFY(exported.open(QIODevice::ReadOnly));
     QCOMPARE(QJsonDocument::fromJson(exported.readAll()).object().value("runId").toString(), QString(32, 'b'));
     QCOMPARE(QFileInfo(checkout.filePath("source-report.json")).size(), 0);
+    QVERIFY(put("include-error-testing-history"));
+    refreshReports->click();
+    QTRY_VERIFY(refreshReports->isEnabled());
+    QVERIFY(reportStatus->findData("ERROR") >= 0);
+    reportStatus->setCurrentIndex(reportStatus->findData("ERROR"));
+    QCOMPARE(table->rowCount(), 1);
+    QCOMPARE(table->item(0, 0)->text(), "error-check");
+    QCOMPARE(table->item(0, 1)->text(), "Error");
+    QVERIFY(!write->isEnabled());
 
     tabs->setCurrentIndex(0);
     QVERIFY(put("fail-testing-discovery"));
@@ -2877,7 +2929,23 @@ void DashboardTest::nativeTestingListAndDetail()
     QVERIFY(!runId.isEmpty());
     qInfo() << "Native verification" << runId << evidence.value("counts").toObject()
             << "duration (ms)" << evidence.value("durationMs").toDouble();
+    const auto counts = evidence.value("counts").toObject();
+    auto *details = page->findChild<QTabWidget *>("testingDetailTabs");
+    const auto countCards = details->widget(1)->findChildren<QLabel *>("metric");
+    QCOMPARE(countCards.size(), 4);
+    QCOMPARE(countCards.at(3)->text(), QLocale().toString(counts.value("skipped").toInteger()));
+    QVERIFY(page->findChild<QWidget *>("testingOutcomeBar")->isVisible());
     QVERIFY(window.grab().save(QDir(captures).filePath("07-native-results-vi-dark.png")));
+    details->setCurrentIndex(2);
+    auto *logMode = page->findChild<QComboBox *>("testingLogMode");
+    QVERIFY(logMode->findData("stdout") >= 0);
+    logMode->setCurrentIndex(logMode->findData("stdout"));
+    auto *logExcerpt = page->findChild<QPlainTextEdit *>("testingLogExcerpt");
+    QVERIFY(logExcerpt->isVisible() && logExcerpt->toPlainText().contains("rustc"));
+    QVERIFY(window.grab().save(QDir(captures).filePath("10-native-diagnostics-vi-dark.png")));
+    logMode->setCurrentIndex(0);
+    QCOMPARE(page->findChild<QPlainTextEdit *>("verificationOutput")->toPlainText(), runOutput);
+    details->setCurrentIndex(1);
     page->findChild<QPushButton *>("testingFindReport")->click();
     auto *table = page->findChild<QTableWidget *>("testingReportsTable");
     auto *inspect = page->findChild<QPushButton *>("verificationInspect");
