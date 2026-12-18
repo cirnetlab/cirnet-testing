@@ -2455,7 +2455,11 @@ void Dashboard::applyAppearance()
         QFrame#planSummaryCard {
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
         }
-        QWidget#planningScrollSurface { background: @panel@; }
+        QWidget#planningScrollSurface, QScrollArea#benchmarkMeasurementsScroll,
+        QWidget#benchmarkMeasurementsViewport, QWidget#benchmarkMeasurementsSurface { background: @panel@; }
+        QFrame#benchmarkMetric {
+            background: @soft@; border: 1px solid @line@; border-radius: 8px;
+        }
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
         QFrame#planListHeading { background: @soft@; border: 0; border-radius: 5px; }
@@ -2548,7 +2552,7 @@ void Dashboard::applyAppearance()
         QSplitter::handle { background: transparent; }
         QSplitter::handle:hover { background: @line@; border-radius: 4px; }
         QLineEdit, QComboBox, QPushButton, QToolButton#settingsAdvanced, QToolButton#planningGitDetails,
-        QToolButton#verificationConfiguration, QMenu {
+        QToolButton#verificationConfiguration, QToolButton#benchmarkTechnicalDetails, QMenu {
             background: @panel@; border: 1px solid @line@; border-radius: 7px; padding: @controlPadding@;
         }
         QComboBox { padding-right: 30px; min-height: 18px; }
@@ -2579,6 +2583,16 @@ void Dashboard::applyAppearance()
         QPushButton#settingsColorDefault:focus { border-color: @focus@; }
         QLineEdit { min-height: 19px; }
         QPushButton { min-height: 17px; }
+        QWidget#benchmarkWorkspace QToolButton#verificationConfiguration,
+        QToolButton#benchmarkTechnicalDetails { min-height: 17px; }
+        QWidget#benchmarkWorkspace QToolButton#verificationConfiguration:hover,
+        QToolButton#benchmarkTechnicalDetails:hover { background: @selection@; }
+        QWidget#benchmarkWorkspace QToolButton#verificationConfiguration:checked,
+        QToolButton#benchmarkTechnicalDetails:checked { background: @soft@; }
+        QWidget#benchmarkWorkspace QToolButton#verificationConfiguration:focus,
+        QToolButton#benchmarkTechnicalDetails:focus { border-color: @focus@; }
+        QWidget#benchmarkWorkspace QPushButton[primary="true"]:enabled:hover { background: @primaryHover@; }
+        QWidget#benchmarkWorkspace QPushButton[primary="true"]:enabled:pressed { background: @primaryPressed@; }
         QPushButton:hover, QToolButton#settingsAdvanced:hover, QToolButton#planningGitDetails:hover, QMenu::item:selected { background: @selection@; }
         QPushButton[primary="true"] { background: @primary@; color: #ffffff; border-color: @primary@; font-weight: 650; }
         QPushButton[primary="true"]:hover { background: #286fc2; }
@@ -2594,7 +2608,8 @@ void Dashboard::applyAppearance()
             selection-background-color: @selection@; selection-color: @ink@;
         }
         QListWidget#documents { show-decoration-selected: 1; }
-        QListWidget#testingCheckList, QTableWidget#testingReportsTable, QTreeWidget#verificationResultTree {
+        QListWidget#testingCheckList, QTableWidget#testingReportsTable, QTreeWidget#verificationResultTree,
+        QTreeWidget#benchmarkCommandPreview {
             background: @panel@; alternate-background-color: @soft@; color: @ink@;
             border: 1px solid @line@; border-radius: 7px;
             selection-background-color: @selection@; selection-color: @ink@;
@@ -2606,6 +2621,8 @@ void Dashboard::applyAppearance()
             border: 1px solid @focus@;
         }
         QListWidget#planningPendingRecords::item { min-height: 28px; padding: 2px 7px; }
+        QTreeWidget#benchmarkCommandPreview::item { padding: 4px 8px; }
+        QTreeWidget#benchmarkCommandPreview::item:selected { background: @selection@; color: @ink@; }
         QTableView::item { padding-left: 7px; }
         QTableView::item:selected, QTreeWidget#roadmapTree::item:selected, QListWidget#documents::item:selected {
             background: @selection@; color: @ink@;

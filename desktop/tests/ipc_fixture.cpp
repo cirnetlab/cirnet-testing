@@ -183,6 +183,13 @@ int main(int argc, char **argv)
                 QJsonObject{{"id", "background-benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
         if (action == "Preview")
             result = {{"fingerprint", QString(64, 'd')}};
+        if (action == "Preview" && trace) {
+            const QJsonObject command{{"id", "measure"}, {"executable", "fixture-benchmark"},
+                                      {"arguments", QJsonArray{"--sample"}}, {"repetitions", 6},
+                                      {"timeoutSeconds", 30}};
+            result.insert("commands", QJsonArray{command});
+            result.insert("benchmark", QJsonObject{{"warmupCount", 1}, {"sampleCount", 5}});
+        }
         if (action == "Run")
             result = {{"counts", QJsonObject{{"total", 1}, {"passed", 1}, {"failed", 0}}},
                       {"steps", QJsonArray{QJsonObject{{"id", "test"}, {"state", "Finished"},

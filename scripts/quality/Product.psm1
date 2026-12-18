@@ -14,6 +14,7 @@ $script:adapters = [ordered]@{
     'vitest' = @{ label = 'Vitest'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/vitest/vitest.mjs' }
     'playwright' = @{ label = 'Playwright'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/@playwright/test/cli.js' }
     'eslint' = @{ label = 'ESLint'; kind = 'analysis'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/eslint/bin/eslint.js' }
+    'interface-unit' = @{ label = 'Interface unit tests'; kind = 'test'; executable = 'node'; manifest = 'package.json' }
     'interface-palette' = @{ label = 'Interface component-palette benchmark'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
 }
 $script:identifier = '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\z'
@@ -205,19 +206,32 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
         }
         if ($parser -ceq 'node-test') { $arguments = @('--test', '--test-reporter=tap') + $arguments[1..($arguments.Count - 1)] }
     }
-    elseif ($Check.adapter -ceq 'interface-palette') {
-        $entry = 'scripts/benchmarks/benchmark-component-palette.mjs'
-        if ($manifest['name'] -cne '@cirnet/web' -or $Check.selector -cne 'component-palette' -or
-            !$Profile.inventory.ContainsKey($entry)) { throw 'The existing Interface component-palette owner harness is unavailable.' }
-        $arguments = @($entry)
+    elseif ($Check.adapter -cin @('interface-unit', 'interface-palette')) {
+        if ($manifest['name'] -cne '@cirnet/web') { throw 'Select the CIRNET Interface product.' }
         $Environment.CIRNET_ARTIFACTS_DIR = '<run-directory>/artifacts'
-        # The owner allocator protects the original Git root while benchmark inputs stay in isolated scratch.
+        # Owner harnesses keep outputs outside the isolated source and the original checkout.
         $Environment.CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -Compress -InputObject ([ordered]@{
             version = 1; owner = "git:$($Profile.repository)"; roots = @($Profile.repository)
         })
-        $benchmark = [ordered]@{ workload = 'Interface component palette / current Logic menu search query batch'
-            methodology = 'Owner harness CPU performance.now query batch, excluding index construction and warmup.'
-            unit = 'ms'
+        if ($Check.adapter -ceq 'interface-unit') {
+            $entry = 'scripts/test.mjs'
+            $selector = $Check.selector
+            if (!$Profile.inventory.ContainsKey($entry) -or $selector -cnotmatch $script:relativePath -or
+                $selector -cnotmatch '^tests/.+\.test\.ts\z' -or !$Profile.inventory.ContainsKey($selector)) {
+                throw 'Select an existing committed Interface unit test under tests/.'
+            }
+            $arguments = @($entry, $selector)
+            $parser = 'native-exit'
+        }
+        else {
+            $entry = 'scripts/benchmarks/benchmark-component-palette.mjs'
+            if ($manifest['name'] -cne '@cirnet/web' -or $Check.selector -cne 'component-palette' -or
+                !$Profile.inventory.ContainsKey($entry)) { throw 'The existing Interface component-palette owner harness is unavailable.' }
+            $arguments = @($entry)
+            $benchmark = [ordered]@{ workload = 'Interface component palette / current Logic menu search query batch'
+                methodology = 'Owner harness CPU performance.now query batch, excluding index construction and warmup.'
+                unit = 'ms'
+            }
         }
     }
     else {

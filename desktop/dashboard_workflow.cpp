@@ -18,6 +18,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -52,6 +53,8 @@
 #include <QSettings>
 #include <QSet>
 #include <QStackedWidget>
+#include <QIcon>
+#include <QStyle>
 #include <QStylePainter>
 #include <QTabBar>
 #include <QSignalBlocker>
@@ -2120,6 +2123,19 @@ QWidget *testingEmptyState(QStackedWidget *stack, QLabel *&title, QLabel *&descr
     return panel;
 }
 
+QWidget *verificationHeading(QLabel *title, QStyle::StandardPixmap symbol)
+{
+    auto *heading = new QWidget;
+    auto *row = new QHBoxLayout(heading);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(7);
+    auto *icon = new QLabel;
+    icon->setPixmap(heading->style()->standardIcon(symbol).pixmap(QSize(16, 16), heading->devicePixelRatioF()));
+    row->addWidget(icon, 0, Qt::AlignVCenter);
+    row->addWidget(title, 1);
+    return heading;
+}
+
 class VerificationPage final : public VerificationWorkspace {
 public:
     VerificationPage(DashboardConnection source, Copy copy, bool benchmark, QSettings &preferences, QWidget *parent)
@@ -2134,18 +2150,21 @@ public:
         auto *contextActions = new DashboardControlRow;
         context_ = caption({});
         context_->setObjectName("verificationContext");
+        auto *identity = new QWidget;
+        auto *metadata = new QVBoxLayout(identity);
+        metadata->setContentsMargins(0, 0, 0, 0);
+        metadata->setSpacing(3);
         if (benchmark_) {
-            configuration->addWidget(caption(copy_("Measurement setup", "Thiết lập đo"), "panelTitle"));
-            configuration->addWidget(context_);
+            configuration->setContentsMargins(14, 12, 14, 12);
+            configuration->setSpacing(8);
+            metadata->addWidget(verificationHeading(caption(copy_("Measurement setup", "Thiết lập đo"), "panelTitle"), QStyle::SP_ComputerIcon));
         } else {
-            auto *identity = new QWidget;
-            auto *metadata = new QVBoxLayout(identity);
-            metadata->setContentsMargins(0, 0, 0, 0);
-            metadata->setSpacing(3);
             testingRepositoryName_ = caption({}, "panelTitle");
-            metadata->addWidget(testingRepositoryName_);
-            metadata->addWidget(context_);
-            contextActions->addWidget(identity, 1);
+            metadata->addWidget(verificationHeading(testingRepositoryName_, QStyle::SP_DirIcon));
+        }
+        metadata->addWidget(context_);
+        contextActions->addWidget(identity, 1);
+        if (!benchmark_) {
             readinessBadge_ = new TestingBadge("testingReadiness");
             contextActions->addWidget(readinessBadge_);
         }
@@ -2155,11 +2174,11 @@ public:
         configure->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         configure->setText(benchmark_ ? copy_("Configuration details", "Chi tiết cấu hình")
                                      : copy_("Configuration", "Cấu hình"));
+        contextActions->addWidget(configure);
+        configuration->addLayout(contextActions);
         auto *detailsPanel = new QWidget;
         if (benchmark_) {
-            delete contextActions;
             setDashboardDisclosureIcon(configure, false);
-            configuration->addWidget(configure, 0, Qt::AlignLeft);
             configuration->addWidget(detailsPanel);
             detailsPanel->hide();
             connect(configure, &QToolButton::toggled, this, [configure, detailsPanel](bool expanded) {
@@ -2167,8 +2186,6 @@ public:
                 setDashboardDisclosureIcon(configure, expanded);
             });
         } else {
-            contextActions->addWidget(configure);
-            configuration->addLayout(contextActions);
             configurationDialog_ = new QDialog(this);
             configurationDialog_->setObjectName("testingConfigurationDialog");
             auto *layout = new QVBoxLayout(configurationDialog_);
@@ -2220,9 +2237,10 @@ public:
         discover_ = button(commands, benchmark ? copy_("Find benchmarks", "Tìm benchmark")
                                               : copy_("Find checks", "Tìm phép kiểm"), "verificationDiscover");
         preview_ = button(commands, copy_("Preview", "Xem trước"), "verificationPreview");
+        if (benchmark_) commands->addStretch();
         run_ = button(commands, copy_("Run approved command", "Chạy lệnh đã duyệt"), "verificationRun", true);
         cancel_ = button(commands, copy_("Cancel run", "Hủy lượt chạy"), "verificationCancel");
-        commands->addStretch();
+        if (!benchmark_) commands->addStretch();
         status_ = benchmark_ ? caption({}) : new DashboardStatus("verificationStatus");
         status_->setObjectName("verificationStatus");
         recovery_ = new QPushButton;
@@ -2248,13 +2266,44 @@ public:
             configuration->addWidget(status_);
             configuration->addWidget(recovery_, 0, Qt::AlignLeft);
             configuration->addWidget(summary_);
-            resultsLayout->addLayout(samples_);
-            resultsLayout->addWidget(output_, 1);
-            tabs->addTab(results, copy_("Measurements", "Kết quả đo"));
+            auto *scroll = new QScrollArea(results);
+            scroll->setObjectName("benchmarkMeasurementsScroll");
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setWidgetResizable(true);
+            scroll->viewport()->setObjectName("benchmarkMeasurementsViewport");
+            auto *content = new QWidget;
+            content->setObjectName("benchmarkMeasurementsSurface");
+            auto *body = new QVBoxLayout(content);
+            body->setContentsMargins(0, 0, 0, 0);
+            body->setSpacing(10);
+            benchmarkMessage_ = caption({}, "notice");
+            body->addWidget(benchmarkMessage_);
+            samples_->setSpacing(8);
+            body->addLayout(samples_);
+            benchmarkDetails_ = new QToolButton(content);
+            benchmarkDetails_->setObjectName("benchmarkTechnicalDetails");
+            benchmarkDetails_->setText(copy_("Technical details (JSON)", "Chi tiết kỹ thuật (JSON)"));
+            benchmarkDetails_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            benchmarkDetails_->setCheckable(true);
+            setDashboardDisclosureIcon(benchmarkDetails_, false);
+            benchmarkDetails_->hide();
+            body->addWidget(benchmarkDetails_, 0, Qt::AlignLeft);
+            output_->setMinimumHeight(120);
+            body->addWidget(output_);
+            body->addStretch(1);
+            connect(benchmarkDetails_, &QToolButton::toggled, this, [this](bool open) {
+                output_->setVisible(open);
+                setDashboardDisclosureIcon(benchmarkDetails_, open);
+            });
+            scroll->setWidget(content);
+            resultsLayout->addWidget(scroll, 1);
+            tabs->addTab(results, style()->standardIcon(QStyle::SP_ComputerIcon),
+                          copy_("Measurements", "Kết quả đo"));
         } else {
             buildTestingChecks(resultsLayout, commands);
             tabs->setObjectName("testingWorkspaceTabs");
-            tabs->addTab(results, copy_("Checks", "Phép kiểm"));
+            tabs->addTab(results, style()->standardIcon(QStyle::SP_DialogApplyButton),
+                          copy_("Checks", "Phép kiểm"));
         }
         auto *history = new QWidget;
         auto *historyLayout = new QVBoxLayout(history);
@@ -2303,21 +2352,17 @@ public:
         } else {
             buildTestingReports(historyLayout, historyActions);
         }
-        tabs->addTab(history, benchmark ? copy_("Compare saved runs", "So sánh các lượt đo")
+        tabs->addTab(history, style()->standardIcon(QStyle::SP_FileDialogDetailedView),
+                          benchmark ? copy_("Compare saved runs", "So sánh các lượt đo")
                                        : copy_("Test reports", "Báo cáo kiểm thử"));
+        if (!benchmark_) buildTestingSession(tabs);
         if (benchmark_) {
-            benchmarkSplit_ = new QSplitter(Qt::Horizontal);
-            benchmarkSplit_->setObjectName("benchmarkWorkspaceSplit");
-            benchmarkSplit_->setChildrenCollapsible(false);
-            benchmarkSplit_->addWidget(configurationPanel);
-            benchmarkSplit_->addWidget(tabs);
-            benchmarkSplit_->setSizes({400, 700});
-            benchmarkSplit_->setStretchFactor(1, 1);
-            root->addWidget(benchmarkSplit_, 1);
-        } else {
-            root->addWidget(configurationPanel);
-            root->addWidget(tabs, 1);
+            tabs->setObjectName("benchmarkWorkspaceTabs");
+            resultsLayout->setContentsMargins(14, 12, 14, 12);
+            historyLayout->setContentsMargins(8, 8, 8, 8);
         }
+        root->addWidget(configurationPanel);
+        root->addWidget(tabs, 1);
         connect(discover_, &QPushButton::clicked, this, [this] { discover(); });
         connect(preview_, &QPushButton::clicked, this, [this] { preview(); });
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
@@ -2430,7 +2475,8 @@ public:
     void applyCachedCapabilities(const QString &key, const QJsonObject &response, const QString &error) override {
         if (busy_ || running_ || !fingerprint_.isEmpty() || key != discoveryKey()) return;
         if (capabilities_->count() && (!error.isEmpty() || response.value("status") != "PASS")) return;
-        const bool showDetails = output_->document()->isEmpty() || output_->toPlainText() == lastCapabilityOutput_;
+        const bool showDetails = output_->document()->isEmpty() || output_->toPlainText() == lastCapabilityOutput_
+            || (benchmarkDetails_ && benchmarkDetails_->isHidden() && samples_->count() == 0);
         showCapabilities(response, error, showDetails);
     }
 
@@ -2465,10 +2511,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override
     {
         VerificationWorkspace::resizeEvent(event);
-        if (benchmarkSplit_) {
-            const auto orientation = width() >= 880 ? Qt::Horizontal : Qt::Vertical;
-            if (benchmarkSplit_->orientation() != orientation) benchmarkSplit_->setOrientation(orientation);
-        } else if (testingSplit_) {
+        if (testingSplit_) {
             const auto orientation = width() >= qMax(740, fontMetrics().averageCharWidth() * 98)
                 ? Qt::Horizontal : Qt::Vertical;
             if (testingSplit_->orientation() != orientation) {
@@ -2546,7 +2589,7 @@ private:
         explorerPanel->setObjectName("panel");
         auto *left = new QVBoxLayout(explorerPanel);
         auto *heading = new DashboardControlRow;
-        heading->addWidget(caption(copy_("Test Explorer", "Danh sách phép kiểm"), "panelTitle"), 1);
+        heading->addWidget(verificationHeading(caption(copy_("Test Explorer", "Danh sách phép kiểm"), "panelTitle"), QStyle::SP_FileDialogListView), 1);
         commands->removeWidget(discover_);
         heading->addWidget(discover_);
         left->addLayout(heading);
@@ -2592,7 +2635,7 @@ private:
         auto *right = new QVBoxLayout(rightPanel);
         testTitle_ = caption({}, "panelTitle");
         testTitle_->setObjectName("panelTitle");
-        right->addWidget(testTitle_);
+        right->addWidget(verificationHeading(testTitle_, QStyle::SP_FileIcon));
         auto *badges = new DashboardControlRow;
         testAvailabilityBadge_ = new TestingBadge("testingExecutionBadge");
         testResultBadge_ = new TestingBadge("testingResultBadge");
@@ -2609,7 +2652,7 @@ private:
         testWarning_ = new TestingWarning;
         testWarning_->setObjectName("testingBlocker");
         auto *warning = new QVBoxLayout(testWarning_);
-        warning->addWidget(caption(copy_("Execution blocked", "Không thể thực thi"), "panelTitle"));
+        warning->addWidget(verificationHeading(caption(copy_("Execution blocked", "Không thể thực thi"), "panelTitle"), QStyle::SP_MessageBoxWarning));
         testBlocker_ = caption({});
         testBlocker_->setObjectName("testingBlockerReason");
         warning->addWidget(testBlocker_);
@@ -2624,11 +2667,12 @@ private:
         testNextStep_->setObjectName("testingNextStep");
         overviewLayout->addWidget(testNextStep_);
         overviewLayout->addStretch();
-        testDetailTabs_->addTab(overview, copy_("Overview", "Tổng quan"));
+        testDetailTabs_->addTab(overview, style()->standardIcon(QStyle::SP_MessageBoxInformation),
+                          copy_("Overview", "Tổng quan"));
         auto *result = planningScroll(testDetailTabs_, "testingResults");
         auto *resultLayout = static_cast<QVBoxLayout *>(result->widget()->layout());
         resultState_ = caption({}, "panelTitle");
-        resultLayout->addWidget(resultState_);
+        resultLayout->addWidget(verificationHeading(resultState_, QStyle::SP_DialogApplyButton));
         auto *metrics = new DashboardControlRow;
         const QStringList labels{copy_("Total", "Tổng cộng"), copy_("Passed", "Đạt"),
                                  copy_("Failed", "Lỗi"), copy_("Skipped", "Bỏ qua")};
@@ -2653,14 +2697,16 @@ private:
         resultReport_->setProperty("textAction", true);
         resultLayout->setAlignment(resultReport_, Qt::AlignLeft);
         resultLayout->addStretch();
-        testDetailTabs_->addTab(result, copy_("Results", "Kết quả"));
+        testDetailTabs_->addTab(result, style()->standardIcon(QStyle::SP_DialogApplyButton),
+                          copy_("Results", "Kết quả"));
         auto *diagnostics = new QWidget;
         auto *diagnosticsLayout = new QVBoxLayout(diagnostics);
         diagnosticsLayout->addLayout(samples_);
         buildTestingLogs(diagnosticsLayout);
         output_->setPlaceholderText(copy_("Command preview, diagnostics and recorded logs appear here.",
                                          "Bản xem trước lệnh, chẩn đoán và log đã ghi sẽ hiển thị ở đây."));
-        testDetailTabs_->addTab(diagnostics, copy_("Diagnostics", "Chẩn đoán"));
+        testDetailTabs_->addTab(diagnostics, style()->standardIcon(QStyle::SP_FileDialogDetailedView),
+                          copy_("Diagnostics", "Chẩn đoán"));
         right->addWidget(testDetailTabs_, 1);
         right->addWidget(status_);
         right->addWidget(recovery_, 0, Qt::AlignLeft);
@@ -2898,6 +2944,184 @@ private:
         else static_cast<DashboardStatus *>(status_)->setStatus(state, message);
     }
 
+    void buildTestingSession(QTabWidget *tabs)
+    {
+        auto *page = new QWidget;
+        auto *layout = new QVBoxLayout(page);
+        auto *actions = new DashboardControlRow;
+        auto *task = new QLineEdit;
+        task->setPlaceholderText(copy_("Task ID for this session", "Task ID của phiên này"));
+        task->setAccessibleName(task->placeholderText());
+        task->setMaxLength(120);
+        actions->addWidget(task, 1);
+        auto *open = button(actions, copy_("Open event log", "Mở log sự kiện"), "testingOpenEvents", true);
+        auto *copyEvents = button(actions, copy_("Copy recent events", "Sao chép sự kiện gần đây"), "testingCopyEvents");
+        copyEvents->setEnabled(false);
+        layout->addLayout(actions);
+        auto *status = caption(copy_("Open a runner's events.jsonl file.", "Mở file events.jsonl do runner xuất ra."), "notice");
+        layout->addWidget(status);
+        auto *table = new QTableWidget(0, 4);
+        table->setHorizontalHeaderLabels({copy_("Event", "Sự kiện"), copy_("Details", "Chi tiết"),
+                                          copy_("Status", "Trạng thái"), copy_("Time (local)", "Giờ máy")});
+        table->setAccessibleName(copy_("AI session events", "Sự kiện phiên AI"));
+        table->setAlternatingRowColors(true);
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+        table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+        layout->addWidget(table, 3);
+        auto *eventResult = textArea(true, "testingEventResult");
+        eventResult->setAccessibleName(copy_("MCP result", "Kết quả MCP"));
+        eventResult->setPlaceholderText(copy_("Select an MCP call to see its result.",
+                                             "Chọn một lượt gọi MCP để xem kết quả."));
+        layout->addWidget(eventResult, 2);
+        tabs->addTab(page, style()->standardIcon(QStyle::SP_MessageBoxInformation),
+                          copy_("AI session", "Phiên AI"));
+
+        connect(table, &QTableWidget::currentCellChanged, eventResult, [this, table, eventResult](int row) {
+            const auto *cell = row >= 0 ? table->item(row, 0) : nullptr;
+            const auto result = cell ? cell->data(Qt::UserRole).toString() : QString{};
+            eventResult->setPlainText(result);
+            eventResult->setPlaceholderText(row < 0
+                ? copy_("Select an MCP call to see its result.", "Chọn một lượt gọi MCP để xem kết quả.")
+                : copy_("This event has no MCP result.", "Sự kiện này không có kết quả MCP."));
+        });
+
+        const auto readLog = [this, status, table, copyEvents](const QString &fileName, bool keepSelection) {
+            const int selectedRow = keepSelection ? table->currentRow() : 0;
+            const int scrollPosition = keepSelection ? table->verticalScrollBar()->value() : 0;
+            constexpr qint64 maxBytes = 4 * 1024 * 1024;
+            QFile file(fileName);
+            QByteArray data;
+            if (QFileInfo(fileName).isFile() && file.size() <= maxBytes && file.open(QIODevice::ReadOnly))
+                data = file.read(maxBytes + 1);
+            if (!file.isOpen() || file.error() != QFileDevice::NoError || data.size() > maxBytes) {
+                table->setRowCount(0);
+                copyEvents->setEnabled(false);
+                status->setText(copy_("Could not open the selected log. Maximum size: 4 MiB.",
+                                      "Không mở được log đã chọn. Giới hạn 4 MiB."));
+                return;
+            }
+
+            QList<QStringList> rows;
+            int invalid = 0;
+            const auto lines = data.split('\n');
+            for (qsizetype i = 0; i < lines.size(); ++i) {
+                const auto &line = lines.at(i);
+                if (line.trimmed().isEmpty()) continue;
+                const auto document = QJsonDocument::fromJson(line);
+                if (!document.isObject()) {
+                    if (i + 1 < lines.size()) ++invalid;
+                    continue;
+                }
+                const auto event = document.object();
+                if (event.value("type") != "item.completed") continue;
+                const auto item = event.value("item").toObject();
+                const auto kind = item.value("type").toString();
+                const auto state = item.value("status").toString().simplified().left(32);
+                const auto timestamp = event.value("timestamp").toString(item.value("timestamp").toString());
+                const auto instant = QDateTime::fromString(timestamp, Qt::ISODateWithMs);
+                const auto clock = instant.isValid()
+                    ? instant.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz") : QString{};
+                if (kind == "mcp_tool_call") {
+                    const auto server = item.value("server").toString().simplified().left(100);
+                    const auto tool = item.value("tool").toString().simplified().left(100);
+                    const auto payload = item.value("result");
+                    QString result;
+                    if (payload.isObject()) result = pretty(payload.toObject()).trimmed();
+                    else if (payload.isArray())
+                        result = QString::fromUtf8(QJsonDocument(payload.toArray()).toJson(QJsonDocument::Indented)).trimmed();
+                    else if (!payload.isNull() && !payload.isUndefined()) result = payload.toVariant().toString();
+                    rows.append({copy_("MCP tool", "Công cụ MCP"), server.isEmpty() ? tool : server + "/" + tool,
+                                 state, clock, result});
+                } else if (kind == "command_execution") {
+                    const auto code = item.value("exit_code");
+                    const auto detail = code.isDouble()
+                        ? copy_("Exit code %1", "Mã thoát %1").arg(code.toInt()) : QString{};
+                    rows.append({copy_("Command", "Lệnh"), detail, state, clock});
+                } else if (kind == "file_change") {
+                    const auto count = item.value("changes").toArray().size();
+                    rows.append({copy_("File change", "Thay đổi file"),
+                                 copy_("%1 file changes", "%1 thay đổi file").arg(count), state, clock});
+                }
+            }
+
+            const auto shown = qMin<qsizetype>(rows.size(), 1000);
+            table->setRowCount(0);
+            table->setRowCount(static_cast<int>(shown));
+            for (int row = 0; row < table->rowCount(); ++row) {
+                const auto &values = rows.at(rows.size() - shown + row);
+                for (int column = 0; column < table->columnCount(); ++column)
+                    table->setItem(row, column, new QTableWidgetItem(values.at(column)));
+                table->item(row, 0)->setData(Qt::UserRole, values.value(4));
+            }
+            if (shown > 0) {
+                table->setCurrentCell(qBound(0, selectedRow, table->rowCount() - 1), 0);
+                if (keepSelection) table->verticalScrollBar()->setValue(scrollPosition);
+            }
+            copyEvents->setEnabled(shown > 0);
+            status->setText(copy_("Live · %1 · Showing %2 of %3 events · %4 malformed lines",
+                                  "Trực tiếp · %1 · Hiện %2/%3 sự kiện · %4 dòng lỗi")
+                                .arg(QFileInfo(fileName).fileName()).arg(shown).arg(rows.size()).arg(invalid));
+        };
+
+        struct LogWatch {
+            QString path;
+            qint64 size = -1;
+            QDateTime modified;
+        };
+        const auto watched = std::make_shared<LogWatch>();
+        auto *clock = new QTimer(page);
+        clock->setObjectName("testingLiveLogClock");
+        clock->setInterval(1000);
+        connect(clock, &QTimer::timeout, page, [page, watched, readLog] {
+            if (!page->isVisible()) return;
+            const QFileInfo file(watched->path);
+            const qint64 size = file.isFile() ? file.size() : -1;
+            const auto modified = file.lastModified();
+            if (size == watched->size && modified == watched->modified) return;
+            watched->size = size;
+            watched->modified = modified;
+            readLog(watched->path, true);
+        });
+        connect(open, &QPushButton::clicked, page, [this, page, watched, clock, readLog] {
+            const auto path = QFileDialog::getOpenFileName(page, copy_("Open event log", "Mở log sự kiện"),
+                                                           {}, "JSON Lines (*.jsonl)");
+            if (path.isEmpty()) return;
+            const QFileInfo file(path);
+            *watched = {path, file.isFile() ? file.size() : -1, file.lastModified()};
+            readLog(path, false);
+            clock->start();
+        });
+
+        connect(copyEvents, &QPushButton::clicked, this, [this, task, table] {
+            QStringList lines{copy_("Recent AI session events", "Sự kiện gần đây của phiên AI")};
+            const auto id = task->text().trimmed();
+            if (!id.isEmpty()) lines << ("Task ID: " + id);
+            for (int row = qMax(0, table->rowCount() - 12); row < table->rowCount(); ++row) {
+                QStringList fields;
+                for (int column = 0; column < table->columnCount(); ++column) {
+                    const auto value = table->item(row, column)->text();
+                    if (!value.isEmpty()) fields << value;
+                }
+                lines << ("- " + fields.join(" · "));
+                const auto result = table->item(row, 0)->data(Qt::UserRole).toString();
+                if (!result.isEmpty()) {
+                    constexpr int copyLimit = 2048;
+                    auto excerpt = result.left(copyLimit);
+                    if (result.size() > copyLimit)
+                        excerpt += copy_("\n[Result truncated]", "\n[Kết quả đã rút gọn]");
+                    lines << ("  " + copy_("MCP result", "Kết quả MCP") + "\n    "
+                              + excerpt.replace('\n', "\n    "));
+                }
+            }
+            QApplication::clipboard()->setText(lines.join('\n'));
+        });
+    }
+
     void buildTestingReports(QVBoxLayout *layout, DashboardControlRow *actions)
     {
         reportStatusFilter_ = new DashboardComboBox;
@@ -2947,7 +3171,7 @@ private:
         reportDetails_->setObjectName("panel");
         auto *details = new QVBoxLayout(reportDetails_);
         auto *detailHeader = new DashboardControlRow;
-        detailHeader->addWidget(caption(copy_("Report details", "Chi tiết báo cáo"), "panelTitle"), 1);
+        detailHeader->addWidget(verificationHeading(caption(copy_("Report details", "Chi tiết báo cáo"), "panelTitle"), QStyle::SP_FileDialogDetailedView), 1);
         auto *close = button(detailHeader, copy_("Close", "Đóng"), "testingCloseReport");
         connect(close, &QPushButton::clicked, reportDetails_, &QWidget::hide);
         details->addLayout(detailHeader);
@@ -3200,7 +3424,14 @@ private:
                 const auto excerpt = log.value("excerpt").toString();
                 if (!excerpt.isEmpty()) sections << "── " + step.value("id").toString() + " ──\n" + excerpt;
             }
-            if (!sections.isEmpty()) logExcerpts_.insert(stream, sections.join("\n\n"));
+            if (!sections.isEmpty()) {
+                const auto finished = QDateTime::fromString(result.value("completedAt").toString(), Qt::ISODateWithMs);
+                if (finished.isValid()) {
+                    sections.prepend(copy_("Run finished · %1", "Lượt chạy kết thúc · %1")
+                                         .arg(finished.toLocalTime().toString("yyyy-MM-dd HH:mm:ss.zzz")));
+                }
+                logExcerpts_.insert(stream, sections.join("\n\n"));
+            }
         }
         output_->setPlainText(result.isEmpty() ? fallback : pretty(result));
         refreshLogModes(true);
@@ -3509,8 +3740,64 @@ private:
         dialog->show();
     }
 
+    void setBenchmarkOutput(const QJsonObject &result, const QString &message = {}) {
+        benchmarkDetails_->setChecked(false);
+        benchmarkDetails_->setVisible(!result.isEmpty());
+        benchmarkMessage_->setText(message);
+        benchmarkMessage_->setVisible(result.isEmpty() && !message.isEmpty());
+        output_->setPlainText(result.isEmpty() ? message : pretty(result));
+        output_->hide();
+    }
+
+    void showBenchmarkPreview(const QJsonObject &result) {
+        summary_->hide();
+        showMeasurement(samples_, {});
+        const auto commands = result.value("commands").toArray();
+        if (!commands.isEmpty()) {
+            samples_->addWidget(verificationHeading(caption(copy_("Planned measurement", "Kế hoạch đo"), "panelTitle"), QStyle::SP_FileDialogListView));
+            const auto measurement = result.value("benchmark").toObject();
+            const auto warmup = measurement.value("warmupCount");
+            const auto count = measurement.value("sampleCount");
+            if (warmup.isDouble() && count.isDouble()) {
+                samples_->addWidget(caption(copy_("%1 warm-up runs · %2 samples planned",
+                                                 "%1 lượt khởi động · dự kiến đo %2 mẫu")
+                                                .arg(warmup.toInt()).arg(count.toInt())));
+            }
+            const auto method = measurement.value("methodology").toString();
+            if (!method.isEmpty()) samples_->addWidget(caption(method));
+            auto *table = new QTreeWidget;
+            table->setObjectName("benchmarkCommandPreview");
+            table->setRootIsDecorated(false);
+            table->setAlternatingRowColors(true);
+            table->setUniformRowHeights(true);
+            table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            table->setHeaderLabels({copy_("Step", "Bước"), copy_("Program and arguments", "Chương trình và tham số"),
+                                    copy_("Runs", "Số lượt"), copy_("Timeout (s)", "Giới hạn (s)")});
+            table->header()->setStretchLastSection(false);
+            table->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+            table->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+            table->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+            table->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+            for (const auto &entry : commands) {
+                const auto cmd = entry.toObject();
+                QStringList arguments;
+                for (const auto &argument : cmd.value("arguments").toArray()) arguments << argument.toString();
+                const auto executable = cmd.value("executable").toString();
+                auto *row = new QTreeWidgetItem(table, QStringList{
+                    cmd.value("id").toString(),
+                    QStringList{QFileInfo(executable).fileName(), arguments.join(' ')}.join(' '),
+                    cmd.value("repetitions").toVariant().toString(), cmd.value("timeoutSeconds").toVariant().toString()});
+                row->setToolTip(1, QStringList{executable, arguments.join('\n')}.join('\n'));
+            }
+            table->setFixedHeight(table->header()->sizeHint().height()
+                                  + table->sizeHintForRow(0) * qMin(table->topLevelItemCount(), 6) + 6);
+            samples_->addWidget(table);
+        }
+        setBenchmarkOutput(result, status_->text());
+    }
+
     void showResult(QVBoxLayout *layout, const QJsonObject &result) {
-        showMeasurement(layout, result.value("benchmark").toObject());
+        showMeasurement(layout, result.value("benchmark").toObject(), benchmark_ && layout == samples_);
         if (benchmark_ || result.isEmpty()) return;
         auto *details = new QTreeWidget;
         details->setObjectName("verificationResultTree");
@@ -3628,7 +3915,7 @@ private:
         dialog->show();
     }
 
-    void showMeasurement(QVBoxLayout *layout, const QJsonObject &measurement) {
+    void showMeasurement(QVBoxLayout *layout, const QJsonObject &measurement, bool inlinePlot = false) {
         while (auto *item = layout->takeAt(0)) {
             delete item->widget();
             delete item;
@@ -3641,10 +3928,28 @@ private:
                                 {"p95Ms", "p95"},
                                 {"maxMs", copy_("Maximum", "Lớn nhất")}};
         QStringList values;
+        auto *metrics = inlinePlot ? new QWidget : nullptr;
+        auto *metricRow = metrics ? new DashboardControlRow(metrics) : nullptr;
+        if (metricRow) metricRow->setContentsMargins(0, 0, 0, 0);
         for (const auto &[key, title] : statistics) {
             const auto value = measurement.value(key);
-            if (value.isDouble()) values << title + " " + QString::number(value.toDouble(), 'g', 8) + " ms";
+            if (!value.isDouble()) continue;
+            const auto duration = QString::number(value.toDouble(), 'g', 8) + " ms";
+            if (metricRow) {
+                auto *tile = new QFrame;
+                tile->setObjectName("benchmarkMetric");
+                auto *tileLayout = new QVBoxLayout(tile);
+                tileLayout->setContentsMargins(10, 7, 10, 7);
+                tileLayout->setSpacing(2);
+                tileLayout->addWidget(caption(title));
+                tileLayout->addWidget(caption(duration, "panelTitle"));
+                metricRow->addWidget(tile, 1);
+            } else {
+                values << title + " " + duration;
+            }
         }
+        if (metricRow && metricRow->count()) layout->addWidget(metrics);
+        else delete metrics;
         const auto throughput = measurement.value("throughput").toDouble(-1);
         const auto throughputUnit = measurement.value("throughputUnit").toString();
         if (throughput >= 0 && !throughputUnit.isEmpty())
@@ -3664,6 +3969,61 @@ private:
             return value.isDouble() && std::isfinite(value.toDouble()) && value.toDouble() >= 0;
         });
         if (validSamples) {
+            if (inlinePlot) {
+                class SamplePlot final : public QWidget {
+                public:
+                    explicit SamplePlot(const QJsonArray &values, QWidget *parent = nullptr) : QWidget(parent) {
+                        for (const auto &value : values) durations_.append(value.toDouble());
+                        setMinimumHeight(144);
+                    }
+                protected:
+                    void paintEvent(QPaintEvent *) override {
+                        QPainter painter(this);
+                        painter.setRenderHint(QPainter::Antialiasing);
+                        const double peak = *std::max_element(durations_.cbegin(), durations_.cend());
+                        const auto ceiling = QString::number(peak, 'g', 6);
+                        const int labelHeight = fontMetrics().height();
+                        const int labelWidth = fontMetrics().horizontalAdvance(ceiling) + 8;
+                        const QRectF plot = QRectF(rect()).adjusted(labelWidth + 8, 12, -8, -labelHeight - 8);
+                        if (plot.width() <= 0 || plot.height() <= 0) return;
+                        painter.setPen(palette().color(QPalette::Mid));
+                        for (double y : {plot.top(), plot.center().y(), plot.bottom()})
+                            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                        painter.setPen(palette().color(QPalette::Text));
+                        painter.drawText(QPointF(0, plot.top() + fontMetrics().ascent() / 2.0), ceiling);
+                        if (peak > 0) {
+                            painter.drawText(QPointF(0, plot.bottom() + fontMetrics().ascent() / 2.0),
+                                             QStringLiteral("0"));
+                        }
+
+                        const double step = plot.width() / durations_.size();
+                        const double barWidth = qMin(44.0, step * 0.62);
+                        const bool showIndices = step >= fontMetrics().horizontalAdvance(
+                            QString::number(durations_.size())) + 8;
+                        for (qsizetype i = 0; i < durations_.size(); ++i) {
+                            const double height = peak > 0 ? durations_.at(i) / peak * plot.height() : 0;
+                            const double left = plot.left() + i * step;
+                            painter.setPen(Qt::NoPen);
+                            painter.setBrush(palette().brush(QPalette::Highlight));
+                            painter.drawRoundedRect(QRectF(left + (step - barWidth) / 2,
+                                                           plot.bottom() - height, barWidth, height), 3, 3);
+                            if (showIndices) {
+                                painter.setPen(palette().color(QPalette::Text));
+                                painter.drawText(QRectF(left, plot.bottom() + 3, step, labelHeight),
+                                                 Qt::AlignCenter, QString::number(i + 1));
+                            }
+                        }
+                    }
+                private:
+                    QList<double> durations_;
+                };
+                const auto title = copy_("Sample duration in run order (ms)", "Thời gian từng mẫu theo thứ tự chạy (ms)");
+                layout->addWidget(verificationHeading(caption(title, "panelTitle"), QStyle::SP_ComputerIcon));
+                auto *plot = new SamplePlot(samples);
+                plot->setObjectName("benchmarkSamplePlot");
+                plot->setAccessibleName(title);
+                layout->addWidget(plot);
+            }
             auto *details = new QPushButton(copy_("Inspect %1 recorded samples", "Xem %1 mẫu đã ghi").arg(samples.size()));
             details->setObjectName("benchmarkInspectSamples");
             connect(details, &QPushButton::clicked, this, [this, details, samples] { inspectSamples(details, samples); });
@@ -3698,6 +4058,7 @@ private:
         context_->setToolTip(QStringList{repository_->text(), revision, engine_->text(), productProfile_->text()}.join(QChar(10)));
         showRecovery({});
         showMeasurement(samples_, {});
+        setBenchmarkOutput({}, copy_("Find benchmarks, then preview a workload.", "Tìm benchmark rồi xem trước tác vụ đo."));
         fingerprint_.clear();
         summary_->hide();
         status_->setText(copy_("Discover or preview the selected software operation.",
@@ -3794,7 +4155,9 @@ private:
                 : responseMessage(response, error));
             if (!capabilities_->count() && !firstBlocker.isEmpty()) status_->setText(firstBlocker);
             lastCapabilityOutput_ = choices.join('\n');
-            if (output_->toPlainText() != lastCapabilityOutput_) output_->setPlainText(lastCapabilityOutput_);
+            showMeasurement(samples_, {});
+            summary_->hide();
+            setBenchmarkOutput({}, lastCapabilityOutput_);
             showRecovery(capabilities_->count() ? QString{} : recoveryRoute());
         }
         controls();
@@ -3825,7 +4188,10 @@ private:
                 showTestingOverview();
                 testDetailTabs_->setCurrentIndex(previewBlocker_.isEmpty() ? 2 : 0);
                 updateExplorer();
-            } else output_->setPlainText(result.isEmpty() ? status_->text() : pretty(result));
+            } else {
+                showBenchmarkPreview(result);
+                tabs_->setCurrentIndex(0);
+            }
             controls();
         });
     }
@@ -3844,7 +4210,10 @@ private:
         running_ = true;
         cancellable_ = false;
         controls();
-        if (benchmark_) status_->setText(copy_("Running…", "Đang chạy…"));
+        if (benchmark_) {
+            status_->setText(copy_("Running…", "Đang chạy…"));
+            setBenchmarkOutput({}, status_->text());
+        }
         else setOperationStatus(State::Loading, copy_("Starting verification…", "Đang khởi động kiểm chứng…"));
         tabs_->setCurrentIndex(0);
         showMeasurement(samples_, {});
@@ -3898,7 +4267,7 @@ private:
                 measures << copy_("Saved report", "Báo cáo đã lưu") + "  ·  " + report;
             summary_->setText(measures.join(QChar(10)));
             summary_->setVisible(!measures.isEmpty());
-            output_->setPlainText(result.isEmpty() ? status_->text() : pretty(result));
+            setBenchmarkOutput(result, status_->text());
             if (runFinished) runFinished(response.value("status").toString("FAIL"), capabilities_->currentText(), runId_);
             controls();
         });
@@ -4146,12 +4515,13 @@ private:
     QComboBox *compareBase_ = nullptr;
     QLabel *status_ = nullptr;
     QPlainTextEdit *output_ = nullptr;
+    QLabel *benchmarkMessage_ = nullptr;
+    QToolButton *benchmarkDetails_ = nullptr;
     QPlainTextEdit *historyOutput_ = nullptr;
     DashboardStatus *historyStatus_ = nullptr;
     QLabel *context_ = nullptr;
     QLabel *testingRepositoryName_ = nullptr;
     TestingBadge *readinessBadge_ = nullptr;
-    QSplitter *benchmarkSplit_ = nullptr;
     QSplitter *testingSplit_ = nullptr;
     QSplitter *reportSplit_ = nullptr;
     QDialog *configurationDialog_ = nullptr;

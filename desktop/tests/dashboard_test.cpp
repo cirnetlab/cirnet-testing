@@ -2254,9 +2254,21 @@ void DashboardTest::operationalControls()
     QCOMPARE(QDir::fromNativeSeparators(tools->findChild<QLineEdit *>("productProfileExecutable")->text()),
              QDir::fromNativeSeparators(connection_.shell));
     nav->setCurrentRow(7);
-    auto *split = window.findChild<QSplitter *>("benchmarkWorkspaceSplit");
-    QVERIFY(split && split->isVisible());
-    auto *benchmarkHistory = split->findChild<QTabWidget *>();
+    auto *benchmark = window.findChild<QWidget *>("benchmarkWorkspace");
+    QVERIFY(benchmark && benchmark->isVisible());
+    auto *benchmarkHistory = benchmark->findChild<QTabWidget *>("benchmarkWorkspaceTabs");
+    QVERIFY(benchmarkHistory);
+    auto *benchmarkConfiguration = benchmark->findChild<QToolButton *>("verificationConfiguration");
+    auto *benchmarkRepository = benchmark->findChild<QLineEdit *>("verificationRepository");
+    auto *benchmarkCancel = benchmark->findChild<QPushButton *>("verificationCancel");
+    QVERIFY(benchmarkConfiguration && benchmarkRepository && benchmarkCancel);
+    QTRY_VERIFY(benchmarkCancel->mapTo(benchmark, benchmarkCancel->rect().bottomLeft()).y()
+                < benchmarkHistory->geometry().top());
+    QVERIFY(!benchmarkRepository->isVisible());
+    benchmarkConfiguration->click();
+    QVERIFY(benchmarkRepository->isVisible());
+    benchmarkConfiguration->click();
+    QVERIFY(!benchmarkRepository->isVisible());
     benchmarkHistory->setCurrentIndex(1);
     benchmarkHistory->findChild<QPushButton *>("verificationHistory")->click();
     auto *candidate = benchmarkHistory->findChild<QComboBox *>("verificationHistoryRun");
@@ -2279,8 +2291,8 @@ void DashboardTest::operationalControls()
     benchmarkHistory->findChild<QPushButton *>("verificationInspect")->click();
     QTRY_VERIFY(benchmarkHistory->findChild<QPushButton *>("benchmarkInspectSamples"));
     benchmarkHistory->findChild<QPushButton *>("benchmarkInspectSamples")->click();
-    auto *samples = split->findChild<QTableWidget *>("benchmarkSamples");
-    auto *samplePage = split->findChild<QSpinBox *>("benchmarkSamplePage");
+    auto *samples = benchmark->findChild<QTableWidget *>("benchmarkSamples");
+    auto *samplePage = benchmark->findChild<QSpinBox *>("benchmarkSamplePage");
     QVERIFY(samples && samplePage);
     QCOMPARE(samples->rowCount(), 50);
     QCOMPARE(samplePage->maximum(), 3);
@@ -2288,7 +2300,7 @@ void DashboardTest::operationalControls()
     QCOMPARE(samples->rowCount(), 3);
     QCOMPARE(samples->item(2, 0)->text(), "103");
     QCOMPARE(samples->item(2, 1)->text(), "25.75");
-    split->findChild<QPushButton *>("benchmarkSamplesClose")->click();
+    benchmark->findChild<QPushButton *>("benchmarkSamplesClose")->click();
     nav->setCurrentRow(0);
     QVERIFY(!testing->isVisible());
     nav->setCurrentRow(6);
@@ -3028,6 +3040,19 @@ void DashboardTest::concurrentVerificationWorkspaces()
         QTRY_VERIFY(preview->isEnabled());
         preview->click();
         QTRY_VERIFY(page->findChild<QPushButton *>("verificationRun")->isEnabled());
+        if (row == 7) {
+            auto *commands = page->findChild<QTreeWidget *>("benchmarkCommandPreview");
+            QVERIFY(commands);
+            QCOMPARE(commands->topLevelItemCount(), 1);
+            QCOMPARE(commands->topLevelItem(0)->text(0), "measure");
+            auto *details = page->findChild<QToolButton *>("benchmarkTechnicalDetails");
+            auto *json = page->findChild<QPlainTextEdit *>("verificationOutput");
+            QVERIFY(details && json && json->isHidden());
+            details->click();
+            QVERIFY(json->isVisible());
+            details->click();
+            QVERIFY(json->isHidden());
+        }
     }
     for (int index = 0; index < pages.size(); ++index) {
         nav->setCurrentRow(6 + index);
