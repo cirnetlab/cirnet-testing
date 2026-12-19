@@ -50,6 +50,22 @@ int main(int argc, char **argv)
         if (log.open(QIODevice::Append))
             log.write((action.isEmpty() ? "query:" + get("-Query") : "action:" + action).toUtf8() + '\n');
     }
+    if (action == "ConfigurationChoices") {
+        const QDir root(get("-Repository"));
+        const auto head = root.dirName() == "Other checkout" ? QString(40, 'c') : QString(40, 'a');
+        const auto previous = QString(40, 'b');
+        const QJsonObject result{
+            {"head", head},
+            {"commits", QJsonArray{QJsonObject{{"hash", head}, {"date", "2026-12-19"}, {"subject", "Current fixture"}},
+                                  QJsonObject{{"hash", previous}, {"date", "2026-12-18"}, {"subject", "Previous fixture"}}}},
+            {"profiles", QJsonArray{
+                QJsonObject{{"path", root.filePath("current.json")}, {"revision", head}, {"checkCount", 2}},
+                QJsonObject{{"path", root.filePath("previous.json")}, {"revision", previous}, {"checkCount", 4}}}}};
+        const auto output = QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"status", "PASS"}, {"result", result}})
+            .toJson(QJsonDocument::Compact);
+        std::fwrite(output.constData(), 1, output.size(), stdout);
+        return 0;
+    }
     if (!action.isEmpty()) {
         const auto root = QDir(get("-Repository"));
         if (QFileInfo::exists(root.filePath("testing-layout-fixture"))) {
@@ -181,9 +197,13 @@ int main(int argc, char **argv)
             result = {{"capabilities", QJsonArray{
                 QJsonObject{{"id", "background-test"}, {"kind", "test"}, {"availability", "AVAILABLE"}},
                 QJsonObject{{"id", "background-benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
+        const bool benchmarkLayout = QFileInfo::exists(root.filePath("benchmark-layout-fixture"));
+        if (benchmarkLayout && action == "Discover")
+            result = {{"capabilities", QJsonArray{QJsonObject{{"id", "benchmark-layout"},
+                {"label", "Benchmark layout fixture"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
         if (action == "Preview")
             result = {{"fingerprint", QString(64, 'd')}};
-        if (action == "Preview" && trace) {
+        if (action == "Preview" && (trace || benchmarkLayout)) {
             const QJsonObject command{{"id", "measure"}, {"executable", "fixture-benchmark"},
                                       {"arguments", QJsonArray{"--sample"}}, {"repetitions", 6},
                                       {"timeoutSeconds", 30}};
@@ -196,6 +216,10 @@ int main(int argc, char **argv)
                           {"stdout", QJsonObject{{"path", "fixture/stdout.log"}, {"excerpt", "1 case passed"}}}}}},
                       {"diagnostics", QJsonArray{QJsonObject{{"message", "Fixture diagnostic"}}}},
                       {"reportPath", "fixture/report.json"}};
+        if (benchmarkLayout && action == "Run")
+            result.insert("benchmark", QJsonObject{{"measurementStatus", "MEASURED"}, {"sampleCount", 5},
+                {"warmupCount", 1}, {"minMs", 8}, {"medianMs", 12}, {"meanMs", 12.4}, {"maxMs", 16},
+                {"p95Ms", 16}, {"standardDeviationMs", 2.7}, {"samplesMs", QJsonArray{8, 12, 12, 14, 16}}});
         if (action == "Activity" || action == "Status" || action == "History") {
             QByteArray input;
             char bytes[1024];

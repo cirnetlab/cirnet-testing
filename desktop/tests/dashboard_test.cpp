@@ -6,6 +6,7 @@
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_workflow.h"
+#include "dashboard_telemetry.h"
 
 #include <QAction>
 #include <QApplication>
@@ -103,6 +104,9 @@ private slots:
     void nativeColorPicker();
     void independentWorkflow();
     void operationalControls();
+    void telemetryCharts();
+    void benchmarkWorkspaceLayout();
+    void verificationConfigurationChoices();
     void testingListAndDetail();
     void nativeTestingListAndDetail();
     void shellAndMonitoring();
@@ -2159,6 +2163,172 @@ void DashboardTest::independentWorkflow()
     QVERIFY(snapshot(&reopened, "06-reports-and-evidence.png"));
 }
 
+void DashboardTest::verificationConfigurationChoices()
+{
+    const QDir checkoutRoot(connection_.repository);
+    QVERIFY(checkoutRoot.mkpath("scripts"));
+    QFile script(checkoutRoot.filePath("scripts/run-verification.ps1"));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.close();
+    const auto other = root_.filePath("Other checkout");
+    QSettings preferences(root_.filePath("verification-options.ini"), QSettings::IniFormat);
+    const QJsonArray registered{
+        QJsonObject{{"path", connection_.repository}},
+        QJsonObject{{"path", other}}
+    };
+    preferences.setValue("workspace/repositories", QJsonDocument(registered).toJson(QJsonDocument::Compact));
+    for (bool benchmark : {false, true}) {
+        std::unique_ptr<VerificationWorkspace> page(makeVerificationWorkspace(connection_, false, benchmark, preferences, nullptr));
+        page->show();
+        page->findChild<QToolButton *>("verificationConfiguration")->click();
+        auto *checkout = page->findChild<QComboBox *>("verificationRepositoryChoices");
+        auto *commit = page->findChild<QComboBox *>("verificationRevisionChoices");
+        auto *profile = page->findChild<QComboBox *>("verificationProductProfileChoices");
+        auto *compiler = page->findChild<QComboBox *>("verificationEngineChoices");
+        QVERIFY(checkout->isEditable() && commit->isEditable() && profile->isEditable() && compiler->isEditable());
+        const auto current = QDir(connection_.repository).filePath("current.json");
+        const auto previous = QDir(connection_.repository).filePath("previous.json");
+        QTRY_COMPARE(profile->count(), 1);
+        QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(current));
+        profile->setCurrentIndex(0);
+        QCOMPARE(profile->currentText(), QDir::toNativeSeparators(current));
+        commit->setCurrentIndex(commit->findText(QString(40, 'b')));
+        QCOMPARE(commit->currentText(), QString(40, 'b'));
+        QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(previous));
+        QVERIFY(profile->currentText().isEmpty());
+        profile->setEditText(root_.filePath("manually-entered.json"));
+        QCOMPARE(profile->currentText(), root_.filePath("manually-entered.json"));
+        checkout->setCurrentIndex(checkout->findText(QDir::toNativeSeparators(other)));
+        QVERIFY(checkout->currentIndex() >= 0);
+        emit checkout->activated(checkout->currentIndex());
+        QTRY_COMPARE(commit->currentText(), QString(40, 'c'));
+        QTRY_COMPARE(profile->count(), 1);
+        QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(QDir(other).filePath("current.json")));
+        commit->setEditText(QString(40, 'd'));
+        QCOMPARE(commit->currentText(), QString(40, 'd'));
+        QCOMPARE(profile->count(), 0);
+        checkout->setEditText(connection_.repository);
+        QTRY_COMPARE(commit->currentText(), QString(40, 'a'));
+        QTRY_COMPARE(profile->count(), 1);
+        QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(current));
+    }
+}
+
+void DashboardTest::benchmarkWorkspaceLayout()
+{
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    QFile script(checkout.filePath("scripts/run-verification.ps1"));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.close();
+    QFile marker(checkout.filePath("benchmark-layout-fixture"));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    marker.close();
+    const auto cleanup = qScopeGuard([&marker] { marker.remove(); });
+    QSettings preferences(root_.filePath("benchmark-layout.ini"), QSettings::IniFormat);
+    preferences.setValue("appearance/mode", "dark");
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection_, preferences);
+    window.resize(1920, 1080);
+    window.show();
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(7);
+    auto *page = window.findChild<QWidget *>("benchmarkWorkspace");
+    QVERIFY(page);
+    auto *setup = page->findChild<QScrollArea *>("benchmarkSetupScroll");
+    auto *tabs = page->findChild<QTabWidget *>("benchmarkWorkspaceTabs");
+    auto *measurements = page->findChild<QScrollArea *>("benchmarkMeasurementsScroll");
+    auto *comparison = page->findChild<QScrollArea *>("benchmarkCompareScroll");
+    auto *dialog = page->findChild<QDialog *>("benchmarkConfigurationDialog");
+    auto *configuration = page->findChild<QToolButton *>("verificationConfiguration");
+    QVERIFY(setup && tabs && measurements && comparison && dialog && configuration);
+    QVERIFY(!dialog->isVisible() && !setup->isVisible());
+    configuration->click();
+    QTRY_VERIFY(dialog->isVisible() && setup->isVisible());
+    QCOMPARE(dialog->windowTitle(), QString("Measurement Setup"));
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_UX_OUTPUT");
+    const auto capture = [&](const QString &name) {
+        return evidence.isEmpty() || window.grab().save(QDir(evidence).filePath(name));
+    };
+    const auto bounds = [page](QWidget *widget) { return QRect(widget->mapTo(page, QPoint{}), widget->size()); };
+    auto *preview = page->findChild<QPushButton *>("verificationPreview");
+    auto *run = page->findChild<QPushButton *>("verificationRun");
+    page->findChild<QPushButton *>("verificationDiscover")->click();
+    QTRY_VERIFY(preview->isEnabled());
+    preview->click();
+    QTRY_VERIFY(run->isEnabled());
+    const auto *exactPreview = dialog->findChild<QPlainTextEdit *>("benchmarkConfigurationPreview");
+    QVERIFY(exactPreview->isVisible());
+    QVERIFY(exactPreview->toPlainText().contains("fixture-benchmark"));
+    if (!evidence.isEmpty())
+        QVERIFY(dialog->grab().save(QDir(evidence).filePath("benchmark-measurement-setup.png")));
+    QTimer::singleShot(0, &window, [] {
+        if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            prompt->button(QMessageBox::Yes)->click();
+    });
+    run->click();
+    QVERIFY(!dialog->isVisible());
+    QTRY_VERIFY(measurements->findChild<QWidget *>("benchmarkSamplePlot"));
+    auto *chart = measurements->findChild<QWidget *>("benchmarkSamplePlot");
+    for (const auto &size : {QSize(1920, 1080), QSize(1280, 720)}) {
+        window.resize(size);
+        QCoreApplication::processEvents();
+        QCOMPARE(window.size(), size);
+        const auto tabBounds = bounds(tabs);
+        const auto headerBounds = bounds(configuration->parentWidget());
+        QVERIFY(tabBounds.top() > headerBounds.top());
+        QVERIFY(qAbs(tabBounds.width() - headerBounds.width()) < 3);
+        QVERIFY(tabBounds.width() >= page->width() - 32);
+        QVERIFY(measurements->viewport()->width() >= tabBounds.width() - 50);
+        QCOMPARE(measurements->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(!setup->isVisible());
+        QVERIFY(capture(QString("benchmark-measurements-%1.png").arg(size.width())));
+    }
+    tabs->setCurrentIndex(1);
+    page->findChild<QPushButton *>("verificationHistory")->click();
+    auto *savedRun = page->findChild<QComboBox *>("verificationHistoryRun");
+    QTRY_VERIFY(savedRun->findData(QString(32, 'a')) >= 0);
+    savedRun->setCurrentIndex(savedRun->findData(QString(32, 'a')));
+    page->findChild<QPushButton *>("verificationInspect")->click();
+    QTRY_VERIFY(comparison->findChild<QWidget *>("benchmarkSamplePlot"));
+    auto *savedChart = comparison->findChild<QWidget *>("benchmarkSamplePlot");
+    QVERIFY(capture("benchmark-compare-1280.png"));
+    tabs->setCurrentIndex(0);
+    QCOMPARE(measurements->findChild<QWidget *>("benchmarkSamplePlot"), chart);
+    tabs->setCurrentIndex(1);
+    QCOMPARE(comparison->findChild<QWidget *>("benchmarkSamplePlot"), savedChart);
+    QCOMPARE(savedRun->currentData().toString(), QString(32, 'a'));
+    window.resize(900, 500);
+    QCoreApplication::processEvents();
+    QVERIFY(!setup->isVisible() && comparison->viewport()->height() > 0);
+    configuration->click();
+    QTRY_VERIFY(dialog->isVisible());
+    dialog->resize(500, 300);
+    QTRY_VERIFY(setup->verticalScrollBar()->maximum() > 0);
+    dialog->findChild<QPushButton *>("benchmarkConfigurationClose")->click();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(tabs->currentIndex(), 1);
+    QCOMPARE(comparison->findChild<QWidget *>("benchmarkSamplePlot"), savedChart);
+}
+
+void DashboardTest::telemetryCharts()
+{
+    DashboardTelemetryGrid dashboard(false);
+    dashboard.resize(800, 680);
+    QVERIFY(dashboard.addSeries({"Latency", "ms", {8, 11, 10, 15, 9}, {"a", "b", "c", "d", "e"}, {1, 2, 3, 4, 5}, "CPU"}));
+    QVERIFY(dashboard.addOutcome("Outcomes", {8, 1, 1, 0}, {"Passed", "Failed", "Skipped", "Other"}));
+    QVERIFY(dashboard.addRanges("History", {{2, 4, 7, 10}, {3, 5, 6, 8}}, {"first", "second"}));
+    QVERIFY(!dashboard.addSeries({"Unavailable", "ms", {}, {}, {}, {}}));
+    dashboard.show();
+    QTest::qWait(30);
+    const auto selectors = dashboard.findChildren<QComboBox *>();
+    QCOMPARE(selectors.size(), 1);
+    QCOMPARE(selectors.first()->count(), 8);
+    for (int index = 0; index < selectors.first()->count(); ++index) {
+        selectors.first()->setCurrentIndex(index);
+        QVERIFY(!dashboard.grab().isNull());
+    }
+}
+
 void DashboardTest::operationalControls()
 {
     const auto fixtureDir = QDir(connection_.repository);
@@ -2262,12 +2432,10 @@ void DashboardTest::operationalControls()
     auto *benchmarkRepository = benchmark->findChild<QLineEdit *>("verificationRepository");
     auto *benchmarkCancel = benchmark->findChild<QPushButton *>("verificationCancel");
     QVERIFY(benchmarkConfiguration && benchmarkRepository && benchmarkCancel);
-    QTRY_VERIFY(benchmarkCancel->mapTo(benchmark, benchmarkCancel->rect().bottomLeft()).y()
-                < benchmarkHistory->geometry().top());
     QVERIFY(!benchmarkRepository->isVisible());
     benchmarkConfiguration->click();
     QVERIFY(benchmarkRepository->isVisible());
-    benchmarkConfiguration->click();
+    benchmark->findChild<QPushButton *>("benchmarkConfigurationClose")->click();
     QVERIFY(!benchmarkRepository->isVisible());
     benchmarkHistory->setCurrentIndex(1);
     benchmarkHistory->findChild<QPushButton *>("verificationHistory")->click();
@@ -2290,6 +2458,7 @@ void DashboardTest::operationalControls()
     candidate->setCurrentIndex(candidate->findData(measured));
     benchmarkHistory->findChild<QPushButton *>("verificationInspect")->click();
     QTRY_VERIFY(benchmarkHistory->findChild<QPushButton *>("benchmarkInspectSamples"));
+    QTRY_VERIFY(benchmarkHistory->findChild<QWidget *>("benchmarkSamplePlot"));
     benchmarkHistory->findChild<QPushButton *>("benchmarkInspectSamples")->click();
     auto *samples = benchmark->findChild<QTableWidget *>("benchmarkSamples");
     auto *samplePage = benchmark->findChild<QSpinBox *>("benchmarkSamplePage");
@@ -3056,6 +3225,7 @@ void DashboardTest::concurrentVerificationWorkspaces()
     }
     for (int index = 0; index < pages.size(); ++index) {
         nav->setCurrentRow(6 + index);
+        if (index == 1) pages[index]->findChild<QToolButton *>("verificationConfiguration")->click();
         QTimer::singleShot(0, &window, [] {
             if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
                 dialog->button(QMessageBox::Yes)->click();

@@ -197,8 +197,71 @@ $run | ConvertTo-Json -Compress |
     pwsh -NoProfile -NonInteractive -File scripts/run-verification.ps1 -Action Run @target
 ```
 
+In Testing **Configuration** or Benchmark **Configuration details**, type a
+value or use the drop-down arrow for **Checkout**, **Exact commit**, **Product
+profile** and **Reviewed Rust compiler**. Selecting a checkout scans its local
+Git history and stored profiles in the background. **Refresh lists** reads
+changes again. Selecting an item fills the full path or SHA.
+
+- Add a checkout in **Repositories** using **Add binding** or **Scan and add**, or browse
+  to an existing checkout in Testing or Benchmark. A checkout successfully
+  scanned there is remembered locally.
+- Commits come from local Git history. Commit changes or fetch the refs you need,
+  then refresh. Paste the full SHA for an older local commit.
+- Profiles are listed for the selected checkout and exact commit. Use **Generate
+  software profile**, save and associate a reviewed profile in **Tools &
+  Environments**, or browse to an existing compatible JSON file.
+- Compiler options include installed Rust toolchains and local executable paths
+  selected with **Browse** or bound in **Tools & Environments**.
+
+In the Testing **AI session** tab, type a Task ID or select a recent ID. Typing
+an ID and leaving the field adds it to the recent list.
+
+For CLI, Interface, Contracts, Remote and Database, select the exact checkout
+and commit and use **Generate software profile** in the workspace configuration.
+It creates a draft profile in the allocated Storage output from committed tests.
+Review its executable, dependencies, test scope and any related repositories
+before previewing and authorizing the command. Rust checks include full suites,
+individual integration targets, compile checks and Clippy. Interface checks
+include unit groups, script tests, TypeScript, contract and boundary checks,
+browser test groups and production build. Remote pins the exact Contracts and
+Database sibling commits; missing reviewed tools or dependencies are blocked.
+
+Cargo release test suites (including all targets), warm Cargo checks,
+Interface unit-test groups, TypeScript checks and Vite production builds measure
+20 runs after one warmup, including the overhead of their stated commands.
+The existing CLI help and component-palette workloads remain available. Timing
+reports with raw samples include p50, p90, p95, p99, minimum, maximum, mean,
+range, standard deviation, variance, total time, coefficient of variation and
+workload runs per second. For completed contained processes, reports also
+include measured user/kernel CPU time, CPU utilization relative to one core,
+and peak memory. Linux reports the largest reaped child RSS; Windows reports
+peak committed job memory. These memory definitions are distinct. Owner
+summaries expose only their published metrics. Completed Linux processes also
+report minor/major page faults, file-system input/output operation counts and
+voluntary/involuntary context switches. Windows processes report job page
+faults, process count, I/O operation counts and byte totals. The runner
+records resources per measured sample, reported test-suite counts and durations,
+and verified published artifact sizes. Missing counters stay unavailable.
+Testing Results and Benchmark Measurements provide selectable line, step,
+area, bar, histogram, box, heatmap and scatter charts with hover details.
+Compatible saved benchmark runs add latency ranges and resource trends.
+Browser JSON reports include reported expected, unexpected, flaky and skipped
+outcomes, attempt counts and durations. The owner component-palette report
+adds search scaling, query latency and match counts, index construction,
+CPU thumbnail phases and model resource lifecycle measurements.
+Memory charts show peak observations per sample or step. Software measurements do not establish physical-device performance.
+
+Testing and Benchmark stage source, dependencies, build intermediates and
+executables in temporary local application-data scratch. The selected CIRNET
+Storage continues to own run status, reports, logs and reviewed owner
+artifacts. The runner removes the local execution directory after a completed,
+failed or cancelled run with confirmed process cleanup. It preserves scratch
+only if process cleanup remains unconfirmed or scratch removal fails, and
+records the reason in the report.
+
 Choose `rust-benchmark` for the software benchmark. It records one warm-up
-and five measured runs. `History` lists recent completed runs. For the
+and 20 measured runs. `History` lists recent completed runs. For the
 monitoring and reporting views, `Activity` reads a page of observed running,
 interrupted and completed results from the selected local verification
 storage. It accepts `kind`, `status`, `state` (`active`, `completed` or
@@ -617,4 +680,6 @@ Historical toolkit implementation phases
 3. Agent Execution & Progress Tracking.
 4. Testing, Benchmark & Evidence.
 5. Qt Dashboard.
+6. Pilot & Final Migration.
+
 6. Pilot & Final Migration.

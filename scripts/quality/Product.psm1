@@ -6,15 +6,25 @@ Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Checkpoint.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Adapters.psm1')
+Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 
 $script:adapters = [ordered]@{
     'cargo-test' = @{ label = 'Cargo tests'; kind = 'test'; executable = 'cargo'; manifest = 'Cargo.toml' }
+    'cargo-check' = @{ label = 'Cargo compile check'; kind = 'analysis'; executable = 'cargo'; manifest = 'Cargo.toml' }
+    'cargo-check-benchmark' = @{ label = 'Cargo warm compile check timing'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
+    'cargo-suite-benchmark' = @{ label = 'Cargo test workload'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
+    'cli-startup' = @{ label = 'CLI help startup'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
     'clippy' = @{ label = 'Clippy'; kind = 'analysis'; executable = 'cargo-clippy'; manifest = 'Cargo.toml' }
     'npm-node' = @{ label = 'Node package script'; kind = 'test'; executable = 'node'; manifest = 'package.json' }
     'vitest' = @{ label = 'Vitest'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/vitest/vitest.mjs' }
     'playwright' = @{ label = 'Playwright'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/@playwright/test/cli.js' }
     'eslint' = @{ label = 'ESLint'; kind = 'analysis'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/eslint/bin/eslint.js' }
     'interface-unit' = @{ label = 'Interface unit tests'; kind = 'test'; executable = 'node'; manifest = 'package.json' }
+    'interface-unit-benchmark' = @{ label = 'Interface unit test timing'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
+    'interface-typecheck' = @{ label = 'Interface TypeScript check'; kind = 'analysis'; executable = 'node'; manifest = 'package.json' }
+    'interface-typecheck-benchmark' = @{ label = 'Interface TypeScript check timing'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
+    'interface-build' = @{ label = 'Interface production build'; kind = 'analysis'; executable = 'node'; manifest = 'package.json' }
+    'interface-build-benchmark' = @{ label = 'Interface production build timing'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
     'interface-palette' = @{ label = 'Interface component-palette benchmark'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
 }
 $script:identifier = '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\z'
@@ -30,11 +40,14 @@ function Read-CirnetProductProfile($Repository, [string]$Revision, [string]$Path
     if ($IsWindows -and $profilePath -match '^[\\/]{2}') { throw 'The product review profile must be local.' }
     $bytes = Read-ContinuityBytes $profilePath 64KB
     $profile = ConvertFrom-ContinuityJson $bytes -UniqueProperties
-    if ($profile -isnot [Collections.IDictionary] -or $profile.Count -ne 4 -or
-        @($profile.Keys | Where-Object { $_ -cnotin @('schemaVersion', 'repository', 'revision', 'checks') }).Count -or
-        $profile['schemaVersion'] -ne 1 -or $profile['repository'] -isnot [string] -or $profile['revision'] -isnot [string] -or
-        $profile['checks'] -isnot [array] -or $profile.checks.Count -lt 1 -or $profile.checks.Count -gt 24) {
-        throw 'Expected a version 1 product review profile with a repository, revision and up to 24 checks.'
+    if ($profile -isnot [Collections.IDictionary] -or $profile['schemaVersion'] -notin @(1,2) -or
+        $profile.Count -ne ($profile['schemaVersion'] -eq 2 ? 5 : 4) -or
+        @($profile.Keys | Where-Object { $_ -cnotin @('schemaVersion', 'repository', 'revision', 'checks', 'relatedRepositories') }).Count -or
+        ($profile['schemaVersion'] -eq 1 -and $profile.Contains('relatedRepositories')) -or
+        ($profile['schemaVersion'] -eq 2 -and ($profile['relatedRepositories'] -isnot [array] -or $profile.relatedRepositories.Count -gt 4)) -or
+        $profile['repository'] -isnot [string] -or $profile['revision'] -isnot [string] -or
+        $profile['checks'] -isnot [array] -or $profile.checks.Count -lt 1 -or $profile.checks.Count -gt 128) {
+        throw 'Expected a version 1 or 2 product review profile with an exact repository, revision and up to 128 checks.'
     }
     if ((Resolve-CirnetRoot -Path $profile.repository) -cne $Repository.root -or $profile.revision -cne $Revision -or
         $Revision -cnotmatch '^[a-f0-9]{40}\z') { throw 'The product review profile does not match the selected repository and exact revision.' }
@@ -52,6 +65,35 @@ function Read-CirnetProductProfile($Repository, [string]$Revision, [string]$Path
             $checks.Contains($check.id)) { throw 'The product review profile contains a duplicate or unsupported check.' }
         $checks.Add($check.id, $check)
     }
+    $snapshot = Get-ProductSnapshot $Repository $Revision
+    $snapshot.path = $profilePath
+    $snapshot.sha256 = Get-CirnetPayloadHash -Bytes $bytes
+    $snapshot.checks = $checks
+    $companions = [Collections.Generic.List[object]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ($profile.schemaVersion -eq 2) {
+        $rootParent = Split-Path -Parent $Repository.root
+        foreach ($entry in $profile.relatedRepositories) {
+            if ($entry -isnot [Collections.IDictionary] -or $entry.Count -ne 3 -or
+                $entry.id -isnot [string] -or $entry.id -cnotmatch '^cirnet-[a-z0-9-]+\z' -or
+                $entry.repository -isnot [string] -or $entry.revision -isnot [string] -or
+                $entry.revision -cnotmatch '^[a-f0-9]{40}\z' -or !$seen.Add($entry.id)) {
+                throw 'Invalid related source binding in the reviewed profile.'
+            }
+            $related = Get-ContinuityRepository $entry.repository
+            if ((Get-CirnetRepositoryId $related) -cne $entry.id -or
+                $related.root -cne (Resolve-CirnetRoot (Join-Path $rootParent $entry.id)) -or
+                $related.root -ceq $Repository.root) { throw 'The related repository must match its reviewed sibling identity.' }
+            $item = Get-ProductSnapshot $related $entry.revision
+            $item.id = $entry.id
+            $companions.Add($item)
+        }
+    }
+    $snapshot.companions = $companions.ToArray()
+    $snapshot
+}
+
+function Get-ProductSnapshot($Repository, [string]$Revision) {
     $confirmed = (Invoke-ContinuityGit $Repository.root @('rev-parse', '--verify', "$Revision^{commit}")).Text.Trim()
     if ($confirmed -cne $Revision) { throw 'The selected product revision is not a local commit.' }
     $tree = (Invoke-ContinuityGit $Repository.root @('rev-parse', '--verify', "$Revision^{tree}")).Text.Trim()
@@ -71,11 +113,10 @@ function Read-CirnetProductProfile($Repository, [string]$Revision, [string]$Path
         if ($size -gt 32MB -or $total -gt 192MB -or $inventory.Count -ge 12000) { throw 'The selected source exceeds the isolated snapshot budget.' }
         $inventory.Add($relative, [ordered]@{ gitObject = $entry.Groups['hash'].Value; size = [int]$size })
     }
-    [ordered]@{ path = $profilePath; sha256 = Get-CirnetPayloadHash -Bytes $bytes; checks = $checks
-        revision = $Revision; tree = $tree; inventory = $inventory; repository = $Repository.root
-        size = $total; origin = @(Get-ContinuityLocalOrigin $Repository); inputCache = @{}
-    }
+    [ordered]@{ revision = $Revision; tree = $tree; inventory = $inventory; repository = $Repository.root
+        size = $total; origin = @(Get-ContinuityLocalOrigin $Repository); inputCache = @{} }
 }
+
 
 function Read-ProductSource($Profile, [string]$Name) {
     if (!$Profile.inventory.ContainsKey($Name)) { throw "The selected revision is missing '$Name'." }
@@ -90,6 +131,48 @@ function Get-ProductExecutable([string]$Path, [string]$Name) {
     if (($IsWindows -and $path -match '^[\\/]{2}') -or [IO.Path]::GetFileName($path) -cne $filename -or
         ![IO.File]::Exists($path)) { throw "Select the existing local $filename executable in the review profile." }
     [ordered]@{ path = $path; sha256 = Get-CirnetHash -Path $path }
+}
+
+function Get-CirnetVerificationExecutionRoot([string]$Repository) {
+    $localBase = if ($IsWindows) { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+        else { Join-Path $HOME '.local/share' }
+    if (!$localBase -or ($IsWindows -and $localBase -match '^[\\/]{2}')) {
+        throw 'A local application data directory is required for verification execution.'
+    }
+    $root = Resolve-CirnetPath $localBase 'CIRNET/runtime/verification-scratch'
+    if ((Test-ContinuityInside $Repository $root) -or $root -ceq $Repository) {
+        throw 'Verification execution scratch must be outside Git worktrees.'
+    }
+    for ($parent = $root; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
+        if (Test-Path -LiteralPath (Join-Path $parent '.git')) {
+            throw 'Verification execution scratch must be outside Git worktrees.'
+        }
+    }
+    $root
+}
+
+function Copy-CirnetVerificationFile([string]$Source, [string]$Destination,
+    [Threading.CancellationToken]$CancellationToken, [switch]$PreserveMode) {
+    $CancellationToken.ThrowIfCancellationRequested()
+    # Copy bytes without requesting destination filesystem metadata operations.
+    # On older .NET Unix hosts retain the existing local File.Copy fallback
+    # only for executable dependency staging, never for publishing evidence.
+    $canSetUnixMode = $null -ne [IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))
+    if ($PreserveMode -and !$IsWindows -and !$canSetUnixMode) {
+        [IO.File]::Copy($Source, $Destination, $false)
+        return
+    }
+    $inputFile = [IO.File]::OpenRead($Source)
+    try {
+        $outputFile = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { [void]$inputFile.CopyToAsync($outputFile, 81920, $CancellationToken).GetAwaiter().GetResult() }
+        finally { $outputFile.Dispose() }
+    }
+    finally { $inputFile.Dispose() }
+    if ($PreserveMode -and !$IsWindows) {
+        $mode = [IO.File]::GetUnixFileMode($Source)
+        [IO.File]::SetUnixFileMode($Destination, [IO.UnixFileMode](([int]$mode) -band 511))
+    }
 }
 
 function Get-ProductInputTree([string]$Path, [string]$Target, [switch]$SkipNodeBins) {
@@ -128,12 +211,24 @@ function Get-ProductInputTree([string]$Path, [string]$Target, [switch]$SkipNodeB
 function Get-ProductRustCommand($Profile, $Check, $Executable, $Environment) {
     $manifest = [Text.Encoding]::UTF8.GetString((Read-ProductSource $Profile 'Cargo.toml'))
     $null = Read-ProductSource $Profile 'Cargo.lock'
-    if ($Profile.inventory.ContainsKey('.cargo/config.toml') -or $Profile.inventory.ContainsKey('.cargo/config') -or
-        $manifest -match '(?m)^\s*[^#\r\n=]+=\s*\{[^}\r\n]*\bpath\s*=\s*["'']\.\./') {
-        throw 'This Rust check needs a separately reviewed Cargo configuration or a companion source checkout.'
+    $companionIds = @($Profile.companions | ForEach-Object { $_.id })
+    foreach ($source in @($Profile) + @($Profile.companions)) {
+        $sourceManifest = [Text.Encoding]::UTF8.GetString((Read-ProductSource $source 'Cargo.toml'))
+        if ($source.inventory.ContainsKey('.cargo/config.toml') -or $source.inventory.ContainsKey('.cargo/config')) {
+            throw 'This Rust check needs a separately reviewed Cargo configuration.'
+        }
+        foreach ($match in [regex]::Matches($sourceManifest, '(?m)\bpath\s*=\s*["'']\.\./([^"'']+)["'']')) {
+            if ($match.Groups[1].Value -cnotin $companionIds) { throw "Review and pin the companion source '$($match.Groups[1].Value)'." }
+        }
     }
     $selector = $Check.selector
-    if ($selector -ceq 'lib' -and $Profile.inventory.ContainsKey('src/lib.rs')) { $selection = @('--lib') }
+    if ($Check.adapter -ceq 'cli-startup') {
+        if ($selector -cne 'help' -or $manifest -cnotmatch '(?m)^name\s*=\s*"cirnet-cli"\s*$' -or
+            !$Profile.inventory.ContainsKey('src/main.rs')) { throw 'Select the CIRNET CLI help workload.' }
+        $selection = @('--bin', 'cnl')
+    }
+    elseif ($selector -ceq 'all') { $selection = @() }
+    elseif ($selector -ceq 'lib' -and $Profile.inventory.ContainsKey('src/lib.rs')) { $selection = @('--lib') }
     elseif ($selector -cmatch $script:identifier) {
         $declared = [regex]::Matches($manifest, '(?ms)^\[\[test\]\]\s*\r?\n([^\[]+)') |
             ForEach-Object { [regex]::Match($_.Groups[1].Value, '(?m)^name\s*=\s*"([A-Za-z0-9_.-]+)"\s*$').Groups[1].Value }
@@ -142,7 +237,7 @@ function Get-ProductRustCommand($Profile, $Check, $Executable, $Environment) {
         }
         $selection = @('--test', $selector)
     }
-    else { throw 'Select a library or a named Cargo integration-test target.' }
+    else { throw 'Select all targets, a library or a named Cargo integration-test target.' }
 
     $toolDirectory = [IO.Path]::GetDirectoryName($Executable.path)
     $suffix = $IsWindows ? '.exe' : ''
@@ -167,16 +262,46 @@ function Get-ProductRustCommand($Profile, $Check, $Executable, $Environment) {
     if ($Check.adapter -ceq 'clippy') {
         $tools += (Get-ProductExecutable (Join-Path $toolDirectory "cargo$suffix") 'cargo')
         $tools += (Get-ProductExecutable (Join-Path $toolDirectory "clippy-driver$suffix") 'clippy-driver')
-        $arguments = @('clippy', '--locked', '--offline', '--message-format=json') + $selection
+        $arguments = @('clippy', '--locked', '--offline', '--message-format=json') + $(if ($selector -ceq 'all') { @('--all-targets') } else { $selection })
+    }
+    elseif ($Check.adapter -ceq 'cli-startup') {
+        $arguments = @('build', '--locked', '--offline', '--release', '--color', 'never') + $selection
+    }
+    elseif ($Check.adapter -cin @('cargo-check','cargo-check-benchmark')) {
+        $arguments = @('check', '--locked', '--offline', '--color', 'never') + $(if ($selector -ceq 'all') { @('--all-targets') } else { $selection })
+    }
+    elseif ($Check.adapter -ceq 'cargo-suite-benchmark') {
+        $arguments = @('test', '--locked', '--offline', '--release', '--color', 'never') + $selection + @('--', '--test-threads', '1')
     }
     else { $arguments = @('test', '--locked', '--offline', '--color', 'never') + $selection + @('--', '--test-threads', '1') }
     $dependencies = $Check['dependencyRoot']
     if (!$dependencies) { throw 'Select the Cargo home containing the existing offline registry cache and index.' }
     $cargoHome = Resolve-CirnetRoot -Path $dependencies
-    $cache = @(foreach ($name in @('cache', 'index')) {
-        Get-ProductInputTree (Resolve-CirnetPath -Root $cargoHome -Relative "registry/$name") "cargo-home/registry/$name"
-    })
-    [ordered]@{ arguments = $arguments; parser = $Check.adapter; tools = $tools; inputs = $cache
+    $cacheKey = "cargo:$cargoHome"
+    if (!$Profile.inputCache.Contains($cacheKey)) {
+        $Profile.inputCache[$cacheKey] = @(foreach ($name in @('cache', 'index')) {
+            Get-ProductInputTree (Resolve-CirnetPath -Root $cargoHome -Relative "registry/$name") "cargo-home/registry/$name"
+        })
+    }
+    $cache = $Profile.inputCache[$cacheKey]
+    $benchmark = if ($Check.adapter -ceq 'cli-startup') {
+        [ordered]@{ workload = 'cnl --help'; methodology = 'Wall-clock process startup and help output; excludes Cargo build and warmup.'
+            unit = 'ms'; warmupCount = 1; sampleCount = 20 }
+    }
+    if ($Check.adapter -ceq 'cargo-suite-benchmark') {
+        $benchmark = [ordered]@{ workload = "Cargo release test workload ($selector)"
+            methodology = 'Wall-clock complete Cargo test command with a warmed release build cache, including test runner overhead.'
+            unit = 'ms'; warmupCount = 1; sampleCount = 20; measurementMode = 'timed-command' }
+    }
+    if ($Check.adapter -ceq 'cargo-check-benchmark') {
+        $benchmark = [ordered]@{ workload = "Cargo warm compile check ($selector)"
+            methodology = 'Wall-clock Cargo check with its warmed local target cache, including dependency and freshness checks.'
+            unit = 'ms'; warmupCount = 1; sampleCount = 20; measurementMode = 'timed-command' }
+    }
+    $parser = if ($Check.adapter -cin @('cargo-check','cargo-check-benchmark','cli-startup')) { 'native-exit' }
+        elseif ($Check.adapter -ceq 'cargo-suite-benchmark') { 'cargo-test' } else { $Check.adapter }
+    [ordered]@{ arguments = $arguments; parser = $parser; tools = $tools; inputs = $cache
+        benchmark = $benchmark
         effects = 'Cargo builds reviewed committed and cached dependency sources, which may run build scripts, native tools and test binaries.'
     }
 }
@@ -189,6 +314,15 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
     $benchmark = $null
     $entry = $null
     $effects = 'Node runs the reviewed committed source and may load reviewed local JavaScript or native dependencies.'
+    if ($manifest['name'] -ceq '@cirnet/web') {
+        $Environment.CIRNET_ARTIFACTS_DIR = '<run-directory>/artifacts'
+        $Environment.CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -Compress -InputObject ([ordered]@{
+            version = 1; owner = "git:$($Profile.repository)"; roots = @($Profile.repository)
+        })
+        # Artifact discovery strips command-scope Git configuration overrides.
+        # Use a per-run global config for the reviewed checkout instead.
+        $Environment.GIT_CONFIG_GLOBAL = '<run-directory>/home/.gitconfig'
+    }
     if ($Check.adapter -ceq 'npm-node') {
         $scripts = $manifest['scripts']
         $selector = $Check.selector
@@ -206,22 +340,53 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
         }
         if ($parser -ceq 'node-test') { $arguments = @('--test', '--test-reporter=tap') + $arguments[1..($arguments.Count - 1)] }
     }
-    elseif ($Check.adapter -cin @('interface-unit', 'interface-palette')) {
+    elseif ($Check.adapter -cin @('interface-unit', 'interface-unit-benchmark', 'interface-palette', 'interface-typecheck', 'interface-typecheck-benchmark', 'interface-build', 'interface-build-benchmark')) {
         if ($manifest['name'] -cne '@cirnet/web') { throw 'Select the CIRNET Interface product.' }
-        $Environment.CIRNET_ARTIFACTS_DIR = '<run-directory>/artifacts'
-        # Owner harnesses keep outputs outside the isolated source and the original checkout.
-        $Environment.CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -Compress -InputObject ([ordered]@{
-            version = 1; owner = "git:$($Profile.repository)"; roots = @($Profile.repository)
-        })
-        if ($Check.adapter -ceq 'interface-unit') {
+        if ($Check.adapter -cin @('interface-unit','interface-unit-benchmark')) {
             $entry = 'scripts/test.mjs'
             $selector = $Check.selector
-            if (!$Profile.inventory.ContainsKey($entry) -or $selector -cnotmatch $script:relativePath -or
-                $selector -cnotmatch '^tests/.+\.test\.ts\z' -or !$Profile.inventory.ContainsKey($selector)) {
-                throw 'Select an existing committed Interface unit test under tests/.'
+            if (!$Profile.inventory.ContainsKey($entry)) { throw 'The committed Interface test harness is unavailable.' }
+            $selected = @($Profile.inventory.Keys | Where-Object {
+                $_ -cmatch '^(tests/.+\.test\.ts|scripts/.+\.test\.mjs)\z' -and
+                ($selector -ceq 'all' -or $_ -ceq $selector -or $_.StartsWith("$selector/", [StringComparison]::Ordinal))
+            } | Sort-Object)
+            if (!$selected.Count -or ($selector -cne 'all' -and $selector -cnotmatch $script:relativePath)) {
+                throw 'Select existing committed Interface tests.'
             }
-            $arguments = @($entry, $selector)
+            $arguments = @($entry)
+            if ($selector -ceq 'all') { $arguments += '--all-script-tests' }
+            else { $arguments += $selected }
+            $parser = 'interface-owner-test'
+            if ($Check.adapter -ceq 'interface-unit-benchmark') {
+                $benchmark = [ordered]@{ workload = "Interface unit test harness ($selector)"
+                    methodology = 'Wall-clock owner test harness including transpilation and test execution; excludes one warmup.'
+                    unit = 'ms'; warmupCount = 1; sampleCount = 20; measurementMode = 'timed-command' }
+            }
+        }
+        elseif ($Check.adapter -cin @('interface-typecheck','interface-typecheck-benchmark')) {
+            $entry = 'node_modules/vue-tsc/bin/vue-tsc.js'
+            if ($Check.selector -cnotin @('tsconfig.json','tsconfig.tests.json','tsconfig.e2e.json') -or
+                !$Profile.inventory.ContainsKey($Check.selector)) { throw 'Select a committed Interface TypeScript configuration.' }
+            $arguments = @($entry,'--noEmit','-p',$Check.selector)
             $parser = 'native-exit'
+            if ($Check.adapter -ceq 'interface-typecheck-benchmark') {
+                $benchmark = [ordered]@{ workload = "Interface TypeScript checking ($($Check.selector))"
+                    methodology = 'Wall-clock vue-tsc type checking without emitting build files; excludes one warmup.'
+                    unit = 'ms'; warmupCount = 1; sampleCount = 20; measurementMode = 'timed-command' }
+            }
+        }
+        elseif ($Check.adapter -cin @('interface-build','interface-build-benchmark')) {
+            if ($Check.selector -cne 'production' -or !$Profile.inventory.ContainsKey('vite.config.ts')) {
+                throw 'Select the reviewed Interface production build.'
+            }
+            $entry = 'node_modules/vite/bin/vite.js'
+            $arguments = @($entry,'build','--outDir','<run-directory>/artifacts/dist')
+            $parser = 'native-exit'
+            if ($Check.adapter -ceq 'interface-build-benchmark') {
+                $benchmark = [ordered]@{ workload = 'Interface production Vite build'
+                    methodology = 'Wall-clock Vite production build, including bundling, transforms and output writing; excludes one warmup.'
+                    unit = 'ms'; warmupCount = 1; sampleCount = 20; measurementMode = 'timed-command' }
+            }
         }
         else {
             $entry = 'scripts/benchmarks/benchmark-component-palette.mjs'
@@ -278,6 +443,7 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
     $executable = Get-ProductExecutable $Check.executable $adapter.executable
     $null = Read-ProductSource $Profile $Check.ownerGuide
     $manifest = Read-ProductSource $Profile $adapter.manifest
+    $executionRoot = Get-CirnetVerificationExecutionRoot $Profile.repository
     $Environment.TMPDIR = '<run-directory>/temp'
     $Environment.TEMP = '<run-directory>/temp'
     $Environment.TMP = '<run-directory>/temp'
@@ -288,20 +454,24 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
     $Environment.XDG_CACHE_HOME = '<run-directory>/home'
     $Environment.CI = '1'
     $Environment.PATH = (@([IO.Path]::GetDirectoryName($executable.path), $Environment['PATH']) | Where-Object { $_ }) -join [IO.Path]::PathSeparator
-    $operation = if ($Check.adapter -cin @('cargo-test', 'clippy')) {
-        for ($parent = $Storage; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
-            foreach ($configuration in @('.cargo/config', '.cargo/config.toml')) {
-                if (Test-Path -LiteralPath (Join-Path $parent $configuration)) {
-                    throw 'Cargo would inherit a configuration from outside the reviewed snapshot.'
+    $operation = if ($Check.adapter -cin @('cargo-test', 'clippy', 'cli-startup', 'cargo-check', 'cargo-check-benchmark', 'cargo-suite-benchmark')) {
+        foreach ($root in @($Storage, $executionRoot)) {
+            for ($parent = $root; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
+                foreach ($configuration in @('.cargo/config', '.cargo/config.toml')) {
+                    if (Test-Path -LiteralPath (Join-Path $parent $configuration)) {
+                        throw 'Cargo would inherit a configuration from outside the reviewed snapshot.'
+                    }
                 }
             }
         }
         Get-ProductRustCommand $Profile $Check $executable $Environment
     }
     else {
-        for ($parent = $Storage; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
-            if (Test-Path -LiteralPath (Join-Path $parent 'node_modules')) {
-                throw 'Node would resolve dependencies from an ancestor of verification storage. Select isolated storage.'
+        foreach ($root in @($Storage, $executionRoot)) {
+            for ($parent = $root; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
+                if (Test-Path -LiteralPath (Join-Path $parent 'node_modules')) {
+                    throw 'Node would resolve dependencies from an ancestor of verification storage or execution scratch.'
+                }
             }
         }
         Get-ProductWebCommand $Profile $Check $Environment
@@ -313,17 +483,22 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
     $plan = [ordered]@{
         checkId = $Check.id; kind = $adapter.kind; repository = $Profile.repository; revision = $Profile.revision
         sourceMode = 'product-committed-source'; workingDirectory = '<run-directory>/work'; storageRoot = $Storage
+        executionRoot = $executionRoot
         profile = [ordered]@{ path = $Profile.path; sha256 = $Profile.sha256 }
         source = [ordered]@{ origin = $Profile.origin; tree = $Profile.tree; files = $Profile.inventory.Count; size = $Profile.size
             ownerGuide = $Check.ownerGuide; ownerGuideObject = $Profile.inventory[$Check.ownerGuide].gitObject
             manifest = $adapter.manifest; manifestSha256 = Get-CirnetPayloadHash -Bytes $manifest
+            related = @(foreach ($related in $Profile.companions) {
+                [ordered]@{ id = $related.id; repository = $related.repository; revision = $related.revision
+                    tree = $related.tree; origin = $related.origin; files = $related.inventory.Count }
+            })
         }
         toolchain = @($operation.tools); dependencies = $inputs
         commands = @([ordered]@{ id = $Check.adapter; executable = $executable.path; sha256 = $executable.sha256
-            arguments = $operation.arguments; repetitions = 1; timeoutSeconds = ($Check.adapter -cin @('cargo-test', 'clippy') ? 900 : 180)
+            arguments = $operation.arguments; repetitions = 1; timeoutSeconds = ($Check.adapter -cin @('cargo-test', 'clippy', 'cli-startup', 'cargo-check', 'cargo-check-benchmark', 'cargo-suite-benchmark') ? 900 : 180)
         })
         prerequisites = $script:prerequisites
-        scope = $operation.effects + ' The runner stages tracked source and local dependency bytes in the run directory. Process containment is not a file-system or network sandbox.'
+        scope = $operation.effects + ' The runner stages tracked source and dependency bytes in local execution scratch. Logs and evidence are published to Storage. Process containment is not a file-system or network sandbox.'
         environmentSha256 = Get-ContinuityValueHash $Environment
         outputEnvironment = [ordered]@{ temporaryFiles = '<run-directory>/temp'; applicationHome = '<run-directory>/home'
             cargoTarget = $Environment['CARGO_TARGET_DIR']; ownerArtifacts = $Environment['CIRNET_ARTIFACTS_DIR']
@@ -338,8 +513,18 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
         }
         parser = $operation.parser; benchmark = $operation['benchmark']; compiler = $null
     }
+    if ($Check.adapter -ceq 'cli-startup') {
+        $binary = $IsWindows ? 'cnl.exe' : 'cnl'
+        $plan.commands += [ordered]@{ id = 'measure-cli-help'; executable = "<run-directory>/cargo-target/release/$binary"
+            sha256 = $null; arguments = @('--help'); repetitions = $plan.benchmark.warmupCount + $plan.benchmark.sampleCount
+            timeoutSeconds = 10 }
+    }
+    if ($plan.benchmark -and $plan.benchmark['measurementMode'] -ceq 'timed-command') {
+        $plan.commands[0].repetitions = $plan.benchmark.warmupCount + $plan.benchmark.sampleCount
+    }
     $plan.fingerprint = Get-ContinuityValueHash $plan
-    [ordered]@{ plan = $plan; inputs = $operation.inputs; inventory = $Profile.inventory; environment = $Environment }
+    [ordered]@{ plan = $plan; inputs = $operation.inputs; inventory = $Profile.inventory
+        companions = $Profile.companions; environment = $Environment }
 }
 
 function Get-CirnetProductCapabilities($Profile, [string]$Storage, [scriptblock]$EnvironmentFactory) {
@@ -399,21 +584,34 @@ function Initialize-CirnetProductRun($Selected, [string]$Directory, [Threading.C
     $work = Resolve-CirnetPath -Root $Directory -Relative 'work'
     $CancellationToken.ThrowIfCancellationRequested()
     if ((Get-CirnetHash -Path $plan.runner.git.path) -cne $plan.runner.git.sha256) { throw 'Git changed after authorization.' }
-    $names = [Collections.Generic.List[string]]::new()
-    $size = 0L
-    foreach ($entry in $Selected.inventory.GetEnumerator()) {
-        if ($names.Count -and $size + $entry.Value.size -gt 32MB) {
-            Write-ProductSourceBatch $Selected $work $names.ToArray() $CancellationToken
-            $names.Clear()
-            $size = 0L
-        }
-        $names.Add($entry.Key)
-        $size += $entry.Value.size
+    $sources = @(@{ plan = $plan; inventory = $Selected.inventory; target = $work })
+    foreach ($companion in $Selected.companions) {
+        $target = Resolve-CirnetPath -Root $Directory -Relative $companion.id
+        if ([IO.Directory]::Exists($target)) { throw 'Related repository staging overlaps another directory.' }
+        $sources += @{ plan = @{ repository = $companion.repository }; inventory = $companion.inventory; target = $target }
     }
-    if ($names.Count) { Write-ProductSourceBatch $Selected $work $names.ToArray() $CancellationToken }
+    foreach ($source in $sources) {
+        $names = [Collections.Generic.List[string]]::new()
+        $size = 0L
+        foreach ($entry in $source.inventory.GetEnumerator()) {
+            if ($names.Count -and $size + $entry.Value.size -gt 32MB) {
+                Write-ProductSourceBatch $source $source.target $names.ToArray() $CancellationToken
+                $names.Clear()
+                $size = 0L
+            }
+            $names.Add($entry.Key)
+            $size += $entry.Value.size
+        }
+        if ($names.Count) { Write-ProductSourceBatch $source $source.target $names.ToArray() $CancellationToken }
+    }
 
     foreach ($name in @('temp', 'home', 'artifacts')) {
         [void][IO.Directory]::CreateDirectory((Resolve-CirnetPath -Root $Directory -Relative $name))
+    }
+    if ($Selected.environment['GIT_CONFIG_GLOBAL']) {
+        $config = Resolve-CirnetPath -Root $Directory -Relative 'home/.gitconfig'
+        $gitRoot = if ($IsWindows) { $plan.repository.Replace('\', '/') } else { $plan.repository }
+        $null = Invoke-ContinuityGit $work @('config', '--file', $config, '--add', 'safe.directory', $gitRoot)
     }
     foreach ($tree in $Selected.inputs) {
         $targetRoot = Resolve-CirnetPath -Root $Directory -Relative $tree.target
@@ -433,17 +631,84 @@ function Initialize-CirnetProductRun($Selected, [string]$Directory, [Threading.C
             }
             $target = Join-Path $targetRoot $file[0]
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-            [IO.File]::Copy($source, $target, $false)
+            Copy-CirnetVerificationFile $source $target $CancellationToken -PreserveMode
             $stream = [IO.File]::OpenRead($target)
             try { $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() }
             finally { $stream.Dispose() }
             if ($digest -cne $file[1]) { throw 'A reviewed dependency changed after product preview.' }
+            # Network storage can discard executable bits on npm's esbuild launcher and native binary.
+            # Restore only the known executable paths in the verified local dependency copy.
+            if (!$IsWindows -and $tree.target -ceq 'work/node_modules' -and
+                $file[0] -cmatch '(?:^|/node_modules/)(?:@esbuild/[^/]+|esbuild)/bin/esbuild\z') {
+                if ($null -ne [IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))) {
+                    $mode = [IO.File]::GetUnixFileMode($target)
+                    [IO.File]::SetUnixFileMode($target, ($mode -bor [IO.UnixFileMode]::UserExecute))
+                }
+                else {
+                    & chmod u+x $target
+                    if ($LASTEXITCODE -ne 0) { throw 'Could not restore execute permission for the staged esbuild tool.' }
+                }
+            }
         }
     }
     foreach ($tool in $plan.toolchain + $plan.commands) {
+        if ($tool['id'] -ceq 'measure-cli-help' -and !$tool['sha256']) { continue }
         $path = $tool['path'] ?? $tool['executable']
         if ((Get-CirnetHash -Path $path) -cne $tool.sha256) { throw 'A selected executable changed after authorization.' }
     }
+}
+
+function Get-InterfacePaletteSeries($Raw) {
+    $series = [Collections.Generic.List[object]]::new()
+    function Add-Series([string]$Title, [string]$TitleVi, [string]$Unit, $Rows, [scriptblock]$Label, [scriptblock]$Value) {
+        $labels = [Collections.Generic.List[string]]::new()
+        $values = [Collections.Generic.List[double]]::new()
+        foreach ($row in @($Rows | Select-Object -First 100)) {
+            try { $number = & $Value $row; $name = [string](& $Label $row) } catch { continue }
+            if ($null -eq $number -or $number -is [string] -or $number -is [bool] -or !$name) { continue }
+            try { $number = [double]$number } catch { continue }
+            if (![double]::IsFinite($number) -or $number -lt 0) { continue }
+            $labels.Add($name.Substring(0, [Math]::Min(120, $name.Length)))
+            $values.Add($number)
+        }
+        if ($values.Count) { $series.Add([ordered]@{ title = $Title; titleVi = $TitleVi; unit = $Unit; labels = $labels.ToArray(); values = $values.ToArray() }) }
+    }
+    $search = $Raw['search']
+    Add-Series 'Indexed batch p50 by catalog size' 'p50 tìm kiếm theo kích thước danh mục' 'ms' $search { param($r) $r['count'] } { param($r) $r['current']['batch']['p50Ms'] }
+    Add-Series 'Indexed batch p95 by catalog size' 'p95 tìm kiếm theo kích thước danh mục' 'ms' $search { param($r) $r['count'] } { param($r) $r['current']['batch']['p95Ms'] }
+    Add-Series 'Baseline batch p50 by catalog size' 'p50 tìm kiếm bản chuẩn theo danh mục' 'ms' $search { param($r) $r['count'] } { param($r) $r['baseline']['batch']['p50Ms'] }
+    Add-Series 'Index construction p50' 'p50 tạo chỉ mục' 'ms' $search { param($r) $r['count'] } { param($r) $r['indexConstruction']['p50Ms'] }
+    Add-Series 'Search median speedup' 'Tốc độ tìm kiếm tăng' '×' $search { param($r) $r['count'] } { param($r) $r['batchMedianSpeedup'] }
+    $logic = @($search | Where-Object { $_['fixture'] -ceq 'current Logic menu' } | Select-Object -First 1)
+    if ($logic.Count -and $logic[0]['current']) {
+        $queries = $logic[0]['current']['queries']
+        Add-Series 'Individual query p50' 'p50 từng truy vấn' 'ms' $queries { param($r) if ($r['query']) { $r['query'] } else { '(empty)' } } { param($r) $r['p50Ms'] }
+        Add-Series 'Individual query p95' 'p95 từng truy vấn' 'ms' $queries { param($r) if ($r['query']) { $r['query'] } else { '(empty)' } } { param($r) $r['p95Ms'] }
+        Add-Series 'Individual query matches' 'Số kết quả từng truy vấn' '' $queries { param($r) if ($r['query']) { $r['query'] } else { '(empty)' } } { param($r) $r['matches'] }
+    }
+    $thumbnails = $Raw['thumbnails']
+    if ($thumbnails) {
+        $cold = $thumbnails['cold']
+        Add-Series 'Thumbnail acquisition p50 (CPU)' 'p50 nhận thumbnail (CPU)' 'ms' $cold { param($r) $r['label'] } { param($r) $r['acquisition']['p50Ms'] }
+        Add-Series 'First thumbnail boundary p95 (CPU)' 'p95 thumbnail đầu tiên (CPU)' 'ms' $cold { param($r) $r['label'] } { param($r) $r['firstCaptureBoundary']['p95Ms'] }
+        Add-Series 'All thumbnails ready p50 (CPU)' 'p50 mọi thumbnail sẵn sàng (CPU)' 'ms' $cold { param($r) $r['label'] } { param($r) $r['allReady']['p50Ms'] }
+        Add-Series 'All thumbnails ready p95 (CPU)' 'p95 mọi thumbnail sẵn sàng (CPU)' 'ms' $cold { param($r) $r['label'] } { param($r) $r['allReady']['p95Ms'] }
+        Add-Series 'Cached thumbnail revisit p50' 'p50 mở lại thumbnail đã cache' 'ms' $cold { param($r) $r['label'] } { param($r) $r['revisit']['p50Ms'] }
+        $models = $thumbnails['models']
+        if ($models) {
+            $phases = @('construction', 'cameraFraming', 'disposal') | ForEach-Object { @{ label = $_; stats = $models[$_] } }
+            Add-Series 'Model phases p50 (CPU)' 'p50 các pha mô hình (CPU)' 'ms' $phases { param($r) $r.label } { param($r) $r.stats['p50Ms'] }
+            Add-Series 'Model phases p95 (CPU)' 'p95 các pha mô hình (CPU)' 'ms' $phases { param($r) $r.label } { param($r) $r.stats['p95Ms'] }
+            if ($models['resources']) {
+                $resources = $models['resources'].GetEnumerator() | ForEach-Object { @{ name = $_.Key; count = $_.Value } }
+                Add-Series 'Model resources created/disposed' 'Tài nguyên mô hình tạo/giải phóng' '' $resources { param($r) $r.name } { param($r) $r.count }
+            }
+        }
+        $lifecycle = $thumbnails['lifecycle']
+        Add-Series 'Thumbnail lifecycle captures' 'Số thumbnail theo vòng đời' '' $lifecycle { param($r) $r['implementation'] + ' / ' + $r['mode'] } { param($r) $r['captures'] }
+        Add-Series 'Thumbnail lifecycle renderer attempts' 'Số lần gọi renderer theo vòng đời' '' $lifecycle { param($r) $r['implementation'] + ' / ' + $r['mode'] } { param($r) $r['rendererAttempts'] }
+    }
+    $series.ToArray()
 }
 
 function Get-CirnetProductMeasurement($Plan, [string]$Directory) {
@@ -471,10 +736,124 @@ function Get-CirnetProductMeasurement($Plan, [string]$Directory) {
         warmupCount = $raw.config.warmups; sampleCount = $stats.samples; samplesMs = @()
         medianMs = $median; p95Ms = $stats.p95Ms; maxMs = $stats.maxMs
         meanMs = [Math]::Round([double]$stats.totalMs / [double]$stats.samples, 6)
+        totalMs = [double]$stats.totalMs
+        throughput = if ([double]$stats.totalMs -gt 0) { [Math]::Round(1000.0 * [double]$stats.samples / [double]$stats.totalMs, 6) }
+        throughputUnit = 'query batches/s'
         measurementStatus = 'MEASURED'; compatibilityKey = $key
+        ownerSeries = @(Get-InterfacePaletteSeries $raw)
         raw = [ordered]@{ path = $path; sha256 = Get-CirnetPayloadHash -Bytes $bytes; bytes = $bytes.Length }
     }
 }
 
-Export-ModuleMember -Function Read-CirnetProductProfile, New-CirnetProductPlan, Get-CirnetProductCapabilities,
+function New-CirnetSoftwareProfile($Repository, [string]$Revision) {
+    $id = Get-CirnetRepositoryId $Repository
+    if ($id -cnotin @('cirnet-cli','cirnet-interface','cirnet-contracts','cirnet-remote','cirnet-database')) {
+        throw 'This software profile generator supports CLI, Interface, Contracts, Remote and Database.'
+    }
+    $source = Get-ProductSnapshot $Repository $Revision
+    $names = @($source.inventory.Keys | Sort-Object)
+    $guide = if ($source.inventory.ContainsKey('docs/en/contributing/verification.md')) {
+        'docs/en/contributing/verification.md'
+    } else { 'README.md' }
+    $checks = [Collections.Generic.List[object]]::new()
+    $related = [Collections.Generic.List[object]]::new()
+    $suffix = $IsWindows ? '.exe' : ''
+    if ($source.inventory.ContainsKey('Cargo.toml')) {
+        # Resolve an already installed direct toolchain, without invoking rustup or acquiring dependencies.
+        $channel = 'stable'
+        if ($source.inventory.ContainsKey('rust-toolchain.toml')) {
+            $toolchainText = [Text.Encoding]::UTF8.GetString((Read-ProductSource $source 'rust-toolchain.toml'))
+            $match = [regex]::Match($toolchainText,'(?m)^channel\s*=\s*"([^"]+)"')
+            if ($match.Success) { $channel = $match.Groups[1].Value }
+        }
+        $rustupHome = $env:RUSTUP_HOME
+        if (!$rustupHome) { $rustupHome = Join-Path $HOME '.rustup' }
+        $toolchains = Join-Path $rustupHome 'toolchains'
+        $toolchain = @(Get-ChildItem -LiteralPath $toolchains -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name.StartsWith("$channel-", [StringComparison]::Ordinal) } |
+            Sort-Object Name | Select-Object -First 1)
+        $cargo = if ($toolchain.Count) { Join-Path $toolchain[0].FullName "bin/cargo$suffix" } else { '' }
+        $clippy = if ($toolchain.Count) { Join-Path $toolchain[0].FullName "bin/cargo-clippy$suffix" } else { '' }
+        $dependency = $env:CARGO_HOME
+        if (!$dependency) { $dependency = Join-Path $HOME '.cargo' }
+        $targets = @('all')
+        if ($source.inventory.ContainsKey('src/lib.rs')) { $targets += 'lib' }
+        $targets += @($names | Where-Object { $_ -cmatch '^tests/[A-Za-z0-9_.-]+\.rs\z' } |
+            ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
+        foreach ($target in $targets | Select-Object -Unique) {
+            $checks.Add([ordered]@{ id = "cargo-test:$target"; adapter = 'cargo-test'; selector = $target
+                executable = $cargo; ownerGuide = $guide; dependencyRoot = $dependency })
+            $checks.Add([ordered]@{ id = "cargo-benchmark:$target"; adapter = 'cargo-suite-benchmark'; selector = $target
+                executable = $cargo; ownerGuide = $guide; dependencyRoot = $dependency })
+        }
+        $checks.Add([ordered]@{ id = 'cargo-check:all'; adapter = 'cargo-check'; selector = 'all'
+            executable = $cargo; ownerGuide = $guide; dependencyRoot = $dependency })
+        $checks.Add([ordered]@{ id = 'cargo-check-benchmark:all'; adapter = 'cargo-check-benchmark'; selector = 'all'
+            executable = $cargo; ownerGuide = $guide; dependencyRoot = $dependency })
+        $checks.Add([ordered]@{ id = 'clippy:all'; adapter = 'clippy'; selector = 'all'
+            executable = $clippy; ownerGuide = $guide; dependencyRoot = $dependency })
+        if ($id -ceq 'cirnet-cli') {
+            $checks.Add([ordered]@{ id = 'cli-help-startup'; adapter = 'cli-startup'; selector = 'help'
+                executable = $cargo; ownerGuide = $guide; dependencyRoot = $dependency })
+        }
+        if ($id -ceq 'cirnet-remote') {
+            foreach ($name in @('cirnet-contracts','cirnet-database')) {
+                $checkout = Get-ContinuityRepository (Join-Path (Split-Path -Parent $Repository.root) $name)
+                if ((Get-CirnetRepositoryId $checkout) -cne $name) { throw "Review the sibling checkout '$name'." }
+                $commit = (Invoke-ContinuityGit $checkout.root @('rev-parse','--verify','HEAD^{commit}')).Text.Trim()
+                $related.Add([ordered]@{ id = $name; repository = $checkout.root; revision = $commit })
+            }
+        }
+    }
+    else {
+        $nodeCommand = Get-Command "node$suffix" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $node = if ($nodeCommand) { $nodeCommand.Source } else { '' }
+        $dependency = Join-Path $Repository.root 'node_modules'
+        $browser = if ($env:PLAYWRIGHT_BROWSERS_PATH -and $env:PLAYWRIGHT_BROWSERS_PATH -ne '0') {
+            $env:PLAYWRIGHT_BROWSERS_PATH
+        } elseif ($IsWindows) { Join-Path $env:LOCALAPPDATA 'ms-playwright' }
+        else { Join-Path $HOME '.cache/ms-playwright' }
+        $groups = @('all','scripts') + @($names | Where-Object { $_ -cmatch '^tests/[^/]+/.+\.test\.ts\z' } |
+            ForEach-Object { ($_ -split '/')[0..1] -join '/' } | Select-Object -Unique)
+        foreach ($group in $groups) {
+            $checks.Add([ordered]@{ id = "interface-unit:$($group.Replace('/','-'))"; adapter = 'interface-unit'; selector = $group
+                executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+            $checks.Add([ordered]@{ id = "interface-unit-benchmark:$($group.Replace('/','-'))"; adapter = 'interface-unit-benchmark'; selector = $group
+                executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+        }
+        foreach ($config in @('tsconfig.json','tsconfig.tests.json','tsconfig.e2e.json')) {
+            if ($source.inventory.ContainsKey($config)) {
+                $checks.Add([ordered]@{ id = "typecheck:$config"; adapter = 'interface-typecheck'; selector = $config
+                    executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+                $checks.Add([ordered]@{ id = "typecheck-benchmark:$config"; adapter = 'interface-typecheck-benchmark'; selector = $config
+                    executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+            }
+        }
+        foreach ($name in @('check:boundaries','check:contracts')) {
+            $checks.Add([ordered]@{ id = "node:$name"; adapter = 'npm-node'; selector = $name
+                executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+        }
+        foreach ($group in @($names | Where-Object { $_ -cmatch '^e2e/[^/]+/.+\.spec\.ts\z' } |
+            ForEach-Object { ($_ -split '/')[0..1] -join '/' } | Select-Object -Unique)) {
+            $checks.Add([ordered]@{ id = "e2e:$($group.Replace('/','-'))"; adapter = 'playwright'; selector = $group
+                executable = $node; ownerGuide = $guide; dependencyRoot = $dependency; browserRoot = $browser })
+        }
+        foreach ($adapter in @('interface-build','interface-build-benchmark','interface-palette')) {
+            $selector = if ($adapter -ceq 'interface-palette') { 'component-palette' } else { 'production' }
+            $checks.Add([ordered]@{ id = $adapter; adapter = $adapter; selector = $selector
+                executable = $node; ownerGuide = $guide; dependencyRoot = $dependency })
+        }
+    }
+    $workspace = Get-CirnetArtifactWorkspace -Repository $Repository -Purpose 'software-profiles' -Create
+    $directory = Resolve-CirnetPath $workspace.directory 'profiles'
+    [void][IO.Directory]::CreateDirectory($directory)
+    $path = Resolve-CirnetPath $directory "$id-$($Revision.Substring(0,12))-$([guid]::NewGuid().ToString('N')).json"
+    $draft = [ordered]@{ schemaVersion = 2; repository = $Repository.root; revision = $Revision
+        checks = $checks.ToArray(); relatedRepositories = $related.ToArray() }
+    Write-ContinuityNewFile $path ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $draft -Depth 8)))
+    @{ path = $path; checks = $checks.Count; relatedRepositories = $related.ToArray() }
+}
+
+Export-ModuleMember -Function Get-CirnetVerificationExecutionRoot, Copy-CirnetVerificationFile,
+    New-CirnetSoftwareProfile, Read-CirnetProductProfile, New-CirnetProductPlan, Get-CirnetProductCapabilities,
     Initialize-CirnetProductRun, Get-CirnetProductMeasurement

@@ -26,6 +26,7 @@ public:
     QSettings &workspace() const { return workspace_ ? *workspace_ : *global_; }
     QString notice() const { return notice_; }
     QString verificationStorage() const { return verificationStorage_; }
+    QString storageRoot() const { return storageRoot_; }
 
 private:
     bool loadSettings(const QJsonObject &reply, const QString &repository, const SelectSource &selectSource,
@@ -35,4 +36,5 @@ private:
     std::unique_ptr<QSettings> global_, workspace_;
     QString notice_;
     QString verificationStorage_;
+    QString storageRoot_;
 };

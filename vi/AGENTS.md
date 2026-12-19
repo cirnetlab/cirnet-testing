@@ -39,6 +39,9 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
 
 ## Làm việc trong phạm vi
 
+- Nối thêm mỗi cập nhật mã nguồn thực tế vào `.cirnet/tasks/<repository-id>/source-update-history.log`
+  và `.cirnet/tasks/cirnet-shared-repository/source-update-history.log` trong CIRNET Storage đã được xác định. Ghi giờ UTC, Task ID, kho mã, tệp và kiểm chứng. Lưu các tệp sinh ra trong phiên `.cirnet-build-output` đã cấp.
+
 - Sửa ở mức nhỏ nhất dễ bảo trì. Giữ xác thực, phân quyền, xử lý hết thời gian
   chờ, hủy, dọn dẹp, toàn vẹn và an toàn.
 - Theo phong cách và công cụ cục bộ. Chỉ xóa mã vừa trở nên thừa sau khi kiểm
@@ -97,4 +100,4 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   cục bộ tương thích, báo mâu thuẫn và giữ bảo vệ liên quan.
 
 <!-- source: en/AGENTS.md -->
-<!-- source-sha256: 8c3e649d06965a01feb6d4f831e36b185e0dfa06d47cc6ff2f9edfbdbcf5bf8f -->
+<!-- source-sha256: b28fc41f9e3a1b04c0fc39de32e9dd57c304e4bfc82159c22bd047f6757d7c4a -->

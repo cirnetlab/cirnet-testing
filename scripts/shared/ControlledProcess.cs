@@ -37,6 +37,24 @@ namespace Cirnet
             public byte[] Stderr { get; internal set; }
             public bool StdoutOverflow { get; internal set; }
             public bool StderrOverflow { get; internal set; }
+            public double? UserCpuMs { get; internal set; }
+            public double? KernelCpuMs { get; internal set; }
+            public long? PeakMemoryBytes { get; internal set; }
+            public string MemoryKind { get; internal set; }
+            public long? MinorPageFaults { get; internal set; }
+            public long? MajorPageFaults { get; internal set; }
+            public long? InputBlocks { get; internal set; }
+            public long? OutputBlocks { get; internal set; }
+            public long? VoluntaryContextSwitches { get; internal set; }
+            public long? InvoluntaryContextSwitches { get; internal set; }
+            public long? PageFaults { get; internal set; }
+            public long? ProcessCount { get; internal set; }
+            public long? IoReadOperations { get; internal set; }
+            public long? IoWriteOperations { get; internal set; }
+            public long? IoOtherOperations { get; internal set; }
+            public long? IoReadBytes { get; internal set; }
+            public long? IoWriteBytes { get; internal set; }
+            public long? IoOtherBytes { get; internal set; }
 
             public Result(Outcome state, int? exitCode = null)
             {
@@ -176,7 +194,11 @@ namespace Cirnet
                             {
                                 int active = Windows.ActiveCount(job);
                                 if (active == 0 && Windows.GetExitCodeProcess(root, out int code))
-                                    return Collect(new Result(Outcome.Finished, code), output, error, delivery);
+                                {
+                                    var finished = new Result(Outcome.Finished, code);
+                                    Windows.ReadUsage(job, finished);
+                                    return Collect(finished, output, error, delivery);
+                                }
                                 if (active < 0) { reason = Outcome.CleanupUnconfirmed; break; }
                                 if (rootExited == null) rootExited = clock.ElapsedMilliseconds;
                                 if (clock.ElapsedMilliseconds - rootExited >= ExitGraceMilliseconds ||
@@ -300,7 +322,7 @@ namespace Cirnet
 
         private static async Task<Result> ReadReply(Stream control, CancellationToken cancel)
         {
-            var reply = new byte[8];
+            var reply = new byte[80];
             int offset = 0;
             while (offset < reply.Length)
             {
@@ -310,8 +332,26 @@ namespace Cirnet
             }
             var outcome = (Outcome)BitConverter.ToInt32(reply, 0);
             if (!Enum.IsDefined(typeof(Outcome), outcome)) throw new IOException("Invalid process worker response.");
-            return new Result(outcome, outcome == Outcome.Finished ? (int?)BitConverter.ToInt32(reply, 4) : null);
+            var result = new Result(outcome, outcome == Outcome.Finished ? (int?)BitConverter.ToInt32(reply, 4) : null);
+            if (outcome == Outcome.Finished)
+            {
+                double user = BitConverter.ToDouble(reply, 8), kernel = BitConverter.ToDouble(reply, 16);
+                long peak = BitConverter.ToInt64(reply, 24);
+                if (!double.IsNaN(user) && !double.IsInfinity(user) && user >= 0) result.UserCpuMs = user;
+                if (!double.IsNaN(kernel) && !double.IsInfinity(kernel) && kernel >= 0) result.KernelCpuMs = kernel;
+                if (peak > 0) { result.PeakMemoryBytes = peak; result.MemoryKind = "linux-max-child-rss"; }
+                result.MinorPageFaults = NonnegativeCounter(BitConverter.ToInt64(reply, 32));
+                result.MajorPageFaults = NonnegativeCounter(BitConverter.ToInt64(reply, 40));
+                result.InputBlocks = NonnegativeCounter(BitConverter.ToInt64(reply, 48));
+                result.OutputBlocks = NonnegativeCounter(BitConverter.ToInt64(reply, 56));
+                result.VoluntaryContextSwitches = NonnegativeCounter(BitConverter.ToInt64(reply, 64));
+                result.InvoluntaryContextSwitches = NonnegativeCounter(BitConverter.ToInt64(reply, 72));
+            }
+            return result;
         }
+
+        private static long? NonnegativeCounter(long value) => value >= 0 ? (long?)value : null;
+        private static long? UnsignedCounter(ulong value) => value <= long.MaxValue ? (long?)value : null;
 
         public static int RunLinuxWorker(string name)
         {
@@ -334,9 +374,18 @@ namespace Cirnet
                 {
                     try
                     {
-                        var reply = new byte[8];
+                        var reply = new byte[80];
                         Buffer.BlockCopy(BitConverter.GetBytes((int)result.State), 0, reply, 0, 4);
                         Buffer.BlockCopy(BitConverter.GetBytes(result.ExitCode.GetValueOrDefault()), 0, reply, 4, 4);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.UserCpuMs ?? double.NaN), 0, reply, 8, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.KernelCpuMs ?? double.NaN), 0, reply, 16, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.PeakMemoryBytes ?? -1L), 0, reply, 24, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.MinorPageFaults ?? -1L), 0, reply, 32, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.MajorPageFaults ?? -1L), 0, reply, 40, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.InputBlocks ?? -1L), 0, reply, 48, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.OutputBlocks ?? -1L), 0, reply, 56, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.VoluntaryContextSwitches ?? -1L), 0, reply, 64, 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(result.InvoluntaryContextSwitches ?? -1L), 0, reply, 72, 8);
                         control.Write(reply, 0, reply.Length);
                     }
                     catch (IOException) { } // The controller may have exited after the disconnect check.
@@ -357,6 +406,39 @@ namespace Cirnet
             [DllImport("libc")] private static extern int posix_spawn(out int pid,
                 [MarshalAs(UnmanagedType.LPUTF8Str)] string path, IntPtr actions, IntPtr attributes, IntPtr argv, IntPtr envp);
             [DllImport("libc")] private static extern int close(int fd);
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct ResourceUsage
+            {
+                public IntPtr UserSeconds, UserMicroseconds, KernelSeconds, KernelMicroseconds;
+                public IntPtr MaxRss, SharedMemory, UnsharedData, UnsharedStack, MinorFaults, MajorFaults,
+                    Swaps, InputBlocks, OutputBlocks, SentMessages, ReceivedMessages, Signals,
+                    VoluntarySwitches, InvoluntarySwitches;
+            }
+
+            [DllImport("libc", SetLastError = true)]
+            private static extern int getrusage(int who, out ResourceUsage usage);
+
+            private static void ReadUsage(Result result)
+            {
+                // This dedicated worker has reaped all of its target children. Linux
+                // reports their cumulative CPU time and largest child RSS, in KiB.
+                if (getrusage(-1, out var usage) != 0) return;
+                result.UserCpuMs = usage.UserSeconds.ToInt64() * 1000.0 + usage.UserMicroseconds.ToInt64() / 1000.0;
+                result.KernelCpuMs = usage.KernelSeconds.ToInt64() * 1000.0 + usage.KernelMicroseconds.ToInt64() / 1000.0;
+                result.MinorPageFaults = NonnegativeCounter(usage.MinorFaults.ToInt64());
+                result.MajorPageFaults = NonnegativeCounter(usage.MajorFaults.ToInt64());
+                result.InputBlocks = NonnegativeCounter(usage.InputBlocks.ToInt64());
+                result.OutputBlocks = NonnegativeCounter(usage.OutputBlocks.ToInt64());
+                result.VoluntaryContextSwitches = NonnegativeCounter(usage.VoluntarySwitches.ToInt64());
+                result.InvoluntaryContextSwitches = NonnegativeCounter(usage.InvoluntarySwitches.ToInt64());
+                long peak = usage.MaxRss.ToInt64();
+                if (peak > 0 && peak <= long.MaxValue / 1024)
+                {
+                    result.PeakMemoryBytes = peak * 1024;
+                    result.MemoryKind = "linux-max-child-rss";
+                }
+            }
 
             private sealed class Utf8Vector : IDisposable
             {
@@ -442,7 +524,12 @@ namespace Cirnet
                     {
                         if (disconnect.IsCompleted) { reason = Outcome.Cancelled; break; }
                         bool empty = Reap(root, ref exitCode);
-                        if (empty && exitCode.HasValue) return new Result(Outcome.Finished, exitCode);
+                        if (empty && exitCode.HasValue)
+                        {
+                            var finished = new Result(Outcome.Finished, exitCode);
+                            ReadUsage(finished);
+                            return finished;
+                        }
                         if (exitCode.HasValue)
                         {
                             if (rootExited == null) rootExited = clock.ElapsedMilliseconds;
@@ -484,6 +571,7 @@ namespace Cirnet
             private const uint ExtendedStartupInfo = 0x80000;
             private const uint UnicodeEnvironment = 0x400;
             private const int JobBasicAccounting = 1;
+            private const int JobBasicAndIoAccounting = 8;
             private const int JobExtendedLimits = 9;
             private const int JobKillOnClose = 0x2000;
             private static readonly IntPtr HandleList = new IntPtr(0x20002);
@@ -553,6 +641,17 @@ namespace Cirnet
             private static extern bool SetInformationJobObject(SafeWaitHandle job, int infoClass, ref ExtendedLimitInformation info, int length);
             [DllImport("kernel32.dll", SetLastError = true)]
             private static extern bool QueryInformationJobObject(SafeWaitHandle job, int infoClass, out BasicAccounting info, int length, IntPtr returned);
+            [StructLayout(LayoutKind.Sequential)]
+            private struct BasicAndIoAccounting
+            {
+                public BasicAccounting Basic;
+                public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+            }
+
+            [DllImport("kernel32.dll", EntryPoint = "QueryInformationJobObject", SetLastError = true)]
+            private static extern bool QueryIoJobInformation(SafeWaitHandle job, int infoClass, out BasicAndIoAccounting info, int length, IntPtr returned);
+            [DllImport("kernel32.dll", EntryPoint = "QueryInformationJobObject", SetLastError = true)]
+            private static extern bool QueryExtendedJobInformation(SafeWaitHandle job, int infoClass, out ExtendedLimitInformation info, int length, IntPtr returned);
             [DllImport("kernel32.dll", SetLastError = true)]
             internal static extern bool TerminateJobObject(SafeWaitHandle job, uint exitCode);
             [DllImport("kernel32.dll", SetLastError = true)]
@@ -589,6 +688,36 @@ namespace Cirnet
             {
                 var limits = new ExtendedLimitInformation { Basic = new BasicLimitInformation { LimitFlags = JobKillOnClose } };
                 return SetInformationJobObject(job, JobExtendedLimits, ref limits, Marshal.SizeOf<ExtendedLimitInformation>());
+            }
+
+            internal static void ReadUsage(SafeWaitHandle job, Result result)
+            {
+                // Job accounting includes all assigned processes, even after exit.
+                if (QueryInformationJobObject(job, JobBasicAccounting, out var accounting, Marshal.SizeOf<BasicAccounting>(), IntPtr.Zero))
+                {
+                    result.UserCpuMs = accounting.UserTime / 10000.0;
+                    result.KernelCpuMs = accounting.KernelTime / 10000.0;
+                    result.PageFaults = accounting.TotalPageFaults;
+                    result.ProcessCount = accounting.TotalProcesses;
+                }
+                if (QueryIoJobInformation(job, JobBasicAndIoAccounting, out var io, Marshal.SizeOf<BasicAndIoAccounting>(), IntPtr.Zero))
+                {
+                    result.IoReadOperations = UnsignedCounter(io.ReadOperations);
+                    result.IoWriteOperations = UnsignedCounter(io.WriteOperations);
+                    result.IoOtherOperations = UnsignedCounter(io.OtherOperations);
+                    result.IoReadBytes = UnsignedCounter(io.ReadBytes);
+                    result.IoWriteBytes = UnsignedCounter(io.WriteBytes);
+                    result.IoOtherBytes = UnsignedCounter(io.OtherBytes);
+                }
+                if (QueryExtendedJobInformation(job, JobExtendedLimits, out var limits, Marshal.SizeOf<ExtendedLimitInformation>(), IntPtr.Zero))
+                {
+                    ulong peak = limits.PeakJob.ToUInt64();
+                    if (peak > 0 && peak <= long.MaxValue)
+                    {
+                        result.PeakMemoryBytes = (long)peak;
+                        result.MemoryKind = "windows-job-peak-commit";
+                    }
+                }
             }
 
             internal static int ActiveCount(SafeWaitHandle job)

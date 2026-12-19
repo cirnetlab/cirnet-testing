@@ -122,11 +122,16 @@ worktree đã gắn và có thể chọn thư mục checkpoint cụ thể.
 Phiên build một kho mã dùng
 `<root>/.cirnet-build-output/<repository-id>/<allocated-session>/`.
 Phiên nhiều kho mã dùng
-`<root>/cirnet-testing-storage/shared-builds/<allocated-session>/`.
+`<root>/.cirnet-build-output/cirnet-shared-repository/<allocated-session>/`.
 Các lượt Kiểm thử và Đo kiểm phần mềm dùng `verification/v1` trong phiên.
 Lưu cache công cụ, fixture, log và tệp tạm trong cùng phiên. Điểm lưu
 `cirnet-rules` hiện có giữ namespace và niêm phong. Bản dựng lịch sử giữ
 đường dẫn ban đầu.
+Nối mỗi cập nhật mã nguồn vào `.cirnet/tasks/<repository-id>/source-update-history.log`
+và `.cirnet/tasks/cirnet-shared-repository/source-update-history.log`. File thứ hai
+lưu nhật ký phiên AI toàn tổ chức. Ghi giờ UTC, Task ID, kho mã, tệp thay đổi và
+kiểm chứng. Benchmark khởi động CLI help và benchmark phần mềm native dùng một
+lượt làm nóng và 20 lượt đo.
 
 Trong tab **Chung**, xác thực thư mục lưu trữ và thư mục dò tìm kho mã trước
 khi lưu. Một hồ sơ được xác nhận áp dụng cho tất cả kho mã hợp lệ. Tab **Kho
@@ -170,7 +175,7 @@ Thư mục `snapshots/<checkpoint-id>/` của snapshot đó chứa `task.md`,
 #### Cấu hình Dashboard
 
 Dashboard, hai launcher và CLI lưu trữ dùng chung đường dẫn
-`<root>/cirnet-testing-storage/dashboard/`. Qt lưu tùy chọn trong
+`<root>/.cirnet/storage-archives/cirnet-testing/dashboard/`. Qt lưu tùy chọn trong
 `dashboard.ini`. Giao diện và ngôn ngữ dùng chung. Bộ lọc, thông tin kết nối
 và đường dẫn công cụ cục bộ lưu theo worktree dùng để khởi chạy.
 `storage.json` tại mỗi root lưu tùy chọn dò tìm kho mã. Tệp
@@ -855,4 +860,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 1c3e0f0991c8b22396b6edef3558f50a89f128118d844c5725418691bf5e0669 -->
+<!-- source-sha256: ccb64f079e91e27d74f34fcde447dc2b1c734571ac934f508eb4d79530909620 -->
