@@ -48,6 +48,8 @@ function Invoke-CirnetControlledProcess {
         [Parameter(Mandatory)][int]$TimeoutSeconds,
         [int]$StdoutLimit = 0,
         [int]$StderrLimit = 0,
+        [string]$StdoutPath,
+        [string]$StderrPath,
         [ValidateNotNull()][AllowEmptyCollection()][byte[]]$InputBytes,
         [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
     )
@@ -67,7 +69,7 @@ function Invoke-CirnetControlledProcess {
     $shell = Join-Path $PSHOME 'pwsh'
     $runnerType = $script:runner.Type
     $operation = $runnerType::new($Info, $TimeoutSeconds, $StdoutLimit, $StderrLimit,
-        $shell, $worker, $script:runner.Name, $script:runner.WorkerAssembly, $InputBytes)
+        $shell, $worker, $script:runner.Name, $script:runner.WorkerAssembly, $InputBytes, $StdoutPath, $StderrPath)
     try {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while (-not $operation.IsCompleted -and -not $CancellationToken.IsCancellationRequested -and

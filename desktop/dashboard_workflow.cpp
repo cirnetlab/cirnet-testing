@@ -2285,7 +2285,14 @@ public:
         preview_ = button(commands, copy_("Preview", "Xem trước"), "verificationPreview");
         run_ = button(commands, copy_("Run approved command", "Chạy lệnh đã duyệt"), "verificationRun", true);
         cancel_ = button(commands, copy_("Cancel run", "Hủy lượt chạy"), "verificationCancel");
-        if (!benchmark_) commands->addStretch();
+        liveLogs_ = new QPushButton(copy_("Run logs", "Nhật ký chạy"));
+        liveLogs_->setObjectName("verificationLiveLogs");
+        liveLogs_->setEnabled(false);
+        connect(liveLogs_, &QPushButton::clicked, this, [this] { openRunLogs(runLogPath_); });
+        if (!benchmark_) {
+            commands->addWidget(liveLogs_);
+            commands->addStretch();
+        }
         status_ = benchmark_ ? caption({}) : new DashboardStatus("verificationStatus");
         status_->setObjectName("verificationStatus");
         recovery_ = new QPushButton;
@@ -2325,6 +2332,7 @@ public:
             body->addWidget(benchmarkMessage_);
             summary_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
             body->addWidget(summary_);
+            body->addWidget(liveLogs_, 0, Qt::AlignLeft);
             samples_->setSpacing(8);
             body->addLayout(samples_);
             benchmarkDetails_ = new QToolButton(content);
@@ -3534,6 +3542,7 @@ private:
     void showTestingResult(bool refreshDiagnostics = true)
     {
         const auto run = testResults_.value(selectedCheck_);
+        if (!running_) setRunLogPath(run.result);
         if (running_) {
             resultState_->setText(copy_("Waiting for verification results…", "Đang chờ kết quả kiểm chứng…"));
         } else if (selectedCheck_.isEmpty()) {
@@ -3982,8 +3991,8 @@ private:
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowModality(Qt::WindowModal);
         auto *layout = new QVBoxLayout(dialog);
-        auto *legend = caption(copy_("p50 (solid) and p95 (dashed) · oldest to newest · ms",
-                                    "p50 (nét liền) và p95 (nét đứt) · cũ đến mới · ms"));
+        auto *legend = caption(copy_("X · Saved run number (oldest to newest) | Y · Duration (ms) | Blue solid · p50 | Orange dashed · p95",
+                                    "X · Số thứ tự lượt đã lưu (cũ đến mới) | Y · Thời gian (ms) | Xanh nét liền · p50 | Cam nét đứt · p95"));
         layout->addWidget(legend);
         class Trend final : public QWidget {
         public:
@@ -3994,16 +4003,25 @@ private:
             void paintEvent(QPaintEvent *) override {
                 QPainter painter(this);
                 painter.setRenderHint(QPainter::Antialiasing);
-                const QRectF plot = QRectF(rect()).adjusted(14, 10, -14, -14);
+                const QRectF plot = QRectF(rect()).adjusted(58, 10, -14, -28);
                 double ceiling = 0;
                 for (const auto &run : runs_) {
                     const auto metric = run.value("benchmark").toObject();
                     ceiling = qMax(ceiling, qMax(metric.value("medianMs").toDouble(), metric.value("p95Ms").toDouble()));
                 }
-                painter.setPen(palette().color(QPalette::Mid));
-                painter.drawLine(plot.bottomLeft(), plot.bottomRight());
+                ceiling = ceiling > 0 ? ceiling : 1;
+                for (const double value : {0.0, ceiling / 2, ceiling}) {
+                    const double y = plot.bottom() - value * plot.height() / ceiling;
+                    painter.setPen(QPen(palette().color(QPalette::Mid), 1, Qt::DotLine));
+                    painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                    painter.setPen(palette().color(QPalette::Text));
+                    painter.drawText(QRectF(0, y - 8, plot.left() - 4, 16), Qt::AlignRight | Qt::AlignVCenter, QLocale().toString(value, 'g', 5));
+                }
+                painter.setPen(palette().color(QPalette::Text));
+                painter.drawText(QRectF(plot.left(), plot.bottom()+4, plot.width()/2, 19), Qt::AlignLeft, "#1");
+                painter.drawText(QRectF(plot.center().x(), plot.bottom()+4, plot.width()/2, 19), Qt::AlignRight, QString("#%1").arg(runs_.size()));
                 for (const auto *key : {"medianMs", "p95Ms"}) {
-                    QPen pen(palette().color(QPalette::Highlight), 2);
+                    QPen pen(qstrcmp(key, "p95Ms") == 0 ? QColor("#e8a84c") : QColor("#38a8df"), 2);
                     if (qstrcmp(key, "p95Ms") == 0) pen.setStyle(Qt::DashLine);
                     painter.setPen(pen);
                     QPointF previous;
@@ -4060,7 +4078,82 @@ private:
         dialog->show();
     }
 
+    QString reportLogPath(const QJsonObject &result) const {
+        const auto report = result.value("reportPath").toString();
+        auto path = result.value("logPath").toString();
+        if (path.isEmpty() && localAbsolute(report))
+            path = QDir(QFileInfo(report).absolutePath()).filePath("run-events.jsonl");
+        if (!localAbsolute(path) || QFileInfo(path).fileName() != "run-events.jsonl") return {};
+        return path;
+    }
+
+    void setRunLogPath(const QJsonObject &result) {
+        runLogPath_ = reportLogPath(result);
+        liveLogs_->setEnabled(!runLogPath_.isEmpty() && QFileInfo(runLogPath_).absoluteDir().exists());
+        liveLogs_->setToolTip(runLogPath_);
+    }
+
+    void openRunLogs(const QString &path) {
+        const QDir folder = QFileInfo(path).absoluteDir();
+        if (!localAbsolute(path) || QFileInfo(path).fileName() != "run-events.jsonl" ||
+            !folder.exists() || QFileInfo(folder.absolutePath()).isSymLink()) return;
+        auto *dialog = new QDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("verificationRunLogsDialog");
+        dialog->setWindowTitle(copy_("Verification logs", "Nhật ký kiểm chứng"));
+        auto *layout = new QVBoxLayout(dialog);
+        auto *location = caption(QDir::toNativeSeparators(folder.absolutePath()));
+        location->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(location);
+        auto *files = new QComboBox(dialog);
+        files->setObjectName("verificationLogFile");
+        layout->addWidget(files);
+        auto *view = textArea(true, "verificationLiveLogOutput", true);
+        layout->addWidget(view, 1);
+        auto *close = button(layout, copy_("Close", "Đóng"), "verificationCloseLogs");
+        connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
+        const auto refresh = [this,folder,files,view] {
+            const auto selected = files->currentText();
+            auto names = folder.entryList({"run-events.jsonl", "*.stdout.log", "*.stderr.log"}, QDir::Files | QDir::NoSymLinks, QDir::Name);
+            if (names.removeOne("run-events.jsonl")) names.prepend("run-events.jsonl");
+            QStringList existing;
+            for (int i=0;i<files->count();++i) existing.append(files->itemText(i));
+            if (existing != names) {
+                const QSignalBlocker guard(files);
+                files->clear();
+                files->addItems(names);
+                files->setCurrentIndex(qMax(0,files->findText(selected)));
+            }
+            if (files->currentText().isEmpty()) {
+                view->setPlainText(copy_("Waiting for the runner to create its logs…","Đang chờ runner tạo nhật ký…"));
+                return;
+            }
+            QFile input(folder.filePath(files->currentText()));
+            if (QFileInfo(input).isSymLink() || !input.open(QIODevice::ReadOnly)) return;
+            constexpr qint64 limit = 128*1024;
+            const auto size = input.size();
+            if (size > limit && !input.seek(size-limit)) return;
+            QString content = QString::fromUtf8(input.read(limit));
+            if (size > limit) content.prepend(copy_("[Showing the latest 128 KiB; the file retains earlier output.]\n","[Hiển thị 128 KiB cuối; file giữ nội dung trước đó.]\n"));
+            if (view->toPlainText() == content) return;
+            auto *scroll = view->verticalScrollBar();
+            const bool following = scroll->value() >= scroll->maximum()-2;
+            const int position = scroll->value();
+            view->setPlainText(content);
+            scroll->setValue(following ? scroll->maximum() : position);
+        };
+        auto *timer = new QTimer(dialog);
+        timer->setInterval(600);
+        connect(timer, &QTimer::timeout, dialog, refresh);
+        connect(files, &QComboBox::currentIndexChanged, dialog, [refresh] { refresh(); });
+        refresh();
+        timer->start();
+        dialog->resize(880,590);
+        dialog->show();
+    }
+
     void setBenchmarkOutput(const QJsonObject &result, const QString &message = {}) {
+        if (!running_) setRunLogPath(result);
         benchmarkDetails_->setChecked(false);
         benchmarkDetails_->setVisible(!result.isEmpty());
         benchmarkMessage_->setText(message);
@@ -4118,8 +4211,29 @@ private:
 
     void showResult(QVBoxLayout *layout, const QJsonObject &result) {
         showMeasurement(layout, result.value("benchmark").toObject(), benchmark_ && layout == samples_);
+        if (layout == historySamples_) {
+            const auto logPath = reportLogPath(result);
+            if (!logPath.isEmpty() && QFileInfo(logPath).absoluteDir().exists()) {
+                auto *logs = button(layout,copy_("Open saved run logs","Mở nhật ký đã lưu"),"verificationHistoryLogs");
+                connect(logs,&QPushButton::clicked,this,[this,logPath] { openRunLogs(logPath); });
+            }
+        }
         if (benchmark_) {
-            if (!result.isEmpty()) addTelemetry(layout, result, true);
+            if (result.isEmpty()) return;
+            const auto steps = result.value("steps").toArray();
+            if (result.value("benchmark").toObject().isEmpty() && !steps.isEmpty()) {
+                const auto planned = result.value("provenance").toObject().value("benchmark").toObject().value("sampleCount").toInt();
+                const auto progress = result.value("benchmarkProgress").toObject();
+                const auto completed = progress.value("completedSamples").toInt();
+                const auto total = planned > 0 ? QString("%1/%2").arg(completed).arg(planned) : QString::number(completed);
+                layout->addWidget(caption(copy_("%1 benchmark samples completed. This workload ended before a complete measurement was recorded.",
+                    "%1 mẫu benchmark hoàn tất. Tác vụ đã kết thúc trước khi có phép đo đầy đủ.").arg(total), "notice"));
+                const auto last = steps.last().toObject();
+                layout->addWidget(caption(copy_("Last command: %1 · exit %2", "Lệnh cuối: %1 · mã thoát %2")
+                    .arg(last.value("id").toString(),last.value("exitCode").isDouble() ? QString::number(last.value("exitCode").toInt()) : QStringLiteral("—"))));
+                auto *details = disclosure(layout, copy_("Execution diagnostics (%1 steps)", "Chẩn đoán thực thi (%1 bước)").arg(steps.size()), "benchmarkExecutionDiagnostics");
+                addTelemetry(details,result,true);
+            } else addTelemetry(layout, result, true);
             return;
         }
         if (result.isEmpty()) return;
@@ -4263,7 +4377,8 @@ private:
             }
             const auto cases = report.value("caseMetrics").toArray();
             for (const auto &[key, title] : Fields{{"durationMs", copy_("Browser case duration", "Thời gian từng ca trình duyệt")}, {"attempts", copy_("Attempts by test case", "Số lượt thử từng ca")}, {"retries", copy_("Retries by test case", "Số lần thử lại từng ca")}}) {
-                DashboardMetricSeries series{title, key == "durationMs" ? QString("ms") : QString(), {}, {}, {}, {}};
+                DashboardMetricSeries series{title, key == "durationMs" ? QString("ms") : copy_("count", "số lượt"), {}, {}, {}, {}};
+                series.observationTitle = copy_("Browser test case number", "Số thứ tự ca kiểm thử trình duyệt");
                 for (const auto &value : cases) {
                     const auto test = value.toObject();
                     series.values.append(observed(test.value(key)));
@@ -4274,7 +4389,8 @@ private:
             const auto suites = report.value("suiteMetrics").toArray();
             if (!suites.isEmpty()) {
                 const auto suite = [&](const QString &title, const QString &key, const QString &unit, const QString &style) {
-                    DashboardMetricSeries series{title, unit, {}, {}, {}, {}};
+                    DashboardMetricSeries series{title, unit.isEmpty() ? copy_("cases", "ca") : unit, {}, {}, {}, {}};
+                    series.observationTitle = copy_("Test suite number", "Số thứ tự bộ kiểm thử");
                     for (qsizetype i = 0; i < suites.size(); ++i) {
                         series.values.append(observed(suites.at(i).toObject().value(key)));
                         series.labels.append(copy_("Suite %1", "Bộ kiểm thử %1").arg(i + 1));
@@ -4291,6 +4407,10 @@ private:
         if (benchmark && !samples.isEmpty()) {
             DashboardMetricSeries time{copy_("Sample duration", "Thời gian mẫu"), "ms", {}, {}, {}, {}};
             DashboardMetricSeries speed{copy_("Workload throughput", "Thông lượng tác vụ"), copy_("runs/s", "lượt/giây"), {}, {}, {}, {}};
+            time.valueTitle = time.title;
+            time.observationTitle = speed.observationTitle = copy_("Measured sample number", "Số thứ tự mẫu đo");
+            time.description = copy_("Elapsed time of each measured run after warm-up.", "Thời gian thực thi từng lượt đo sau khi làm nóng.");
+            speed.description = copy_("Equivalent complete workload runs per second, calculated for each sample.", "Số lượt tác vụ tương đương mỗi giây, tính theo từng mẫu.");
             for (qsizetype i = 0; i < samples.size(); ++i) {
                 const double value = observed(samples.at(i));
                 time.values.append(value);
@@ -4310,6 +4430,7 @@ private:
         for (const auto &entry : measurement.value("ownerSeries").toArray()) {
             const auto data = entry.toObject();
             DashboardMetricSeries series{data.value(copy_.vietnamese ? "titleVi" : "title").toString(), data.value("unit").toString(), {}, {}, {}, {}};
+            series.observationTitle = copy_("Owner workload observation number", "Số thứ tự quan sát tác vụ");
             for (const auto &value : data.value("values").toArray()) series.values.append(observed(value));
             for (const auto &label : data.value("labels").toArray()) series.labels.append(label.toString());
             grid->addSeries(series, "bar");
@@ -4320,7 +4441,28 @@ private:
         const QString scope = measured ? copy_(" · samples", " · mẫu đo") : copy_(" · steps", " · bước chạy");
         const auto seriesFor = [&](const QString &title, const QString &key, const QString &unit, const QString &style,
                                    double scale = 1.0, bool correlate = false) {
-            DashboardMetricSeries series{title + scope, unit, {}, {}, {}, copy_("Duration (ms)", "Thời gian (ms)")};
+            DashboardMetricSeries series{title + scope, unit.isEmpty() ? copy_("count", "số lần") : unit,
+                {}, {}, {}, copy_("Wall-clock duration (ms)", "Thời gian thực thi (ms)")};
+            series.valueTitle = style == "scatter" && key == "cpuMs" ? copy_("CPU time", "Thời gian CPU")
+                              : style == "scatter" && key == "peakMemoryBytes" ? copy_("Peak memory", "Bộ nhớ đỉnh") : title;
+            series.observationTitle = measured ? copy_("Measured sample number", "Số thứ tự mẫu đo")
+                                               : copy_("Execution step number", "Số thứ tự bước thực thi");
+            if (key == "cpuMs") series.description = copy_("Total CPU processing time, including user and kernel time.", "Tổng thời gian xử lý CPU, gồm chế độ người dùng và nhân.");
+            else if (key == "cpuPercent") series.description = copy_("CPU time divided by elapsed time; 100% equals one fully used logical core.", "Thời gian CPU chia thời gian thực thi; 100% tương đương một lõi logic hoạt động hết công suất.");
+            else if (key == "userCpuMs") series.description = copy_("CPU time spent executing application code in user mode.", "Thời gian CPU chạy mã ứng dụng ở chế độ người dùng.");
+            else if (key == "kernelCpuMs") series.description = copy_("CPU time spent executing operating-system kernel code.", "Thời gian CPU thực thi mã nhân hệ điều hành.");
+            else if (key == "peakMemoryBytes") series.description = copy_("Peak memory observed by the process runner, in MiB.", "Bộ nhớ đỉnh ghi nhận bởi runner, đơn vị MiB.");
+            else if (key == "minorPageFaults") series.description = copy_("Memory page faults resolved without loading pages from disk.", "Số lỗi trang bộ nhớ được xử lý không cần đọc trang từ đĩa.");
+            else if (key == "majorPageFaults") series.description = copy_("Memory page faults requiring I/O to load a page.", "Số lỗi trang bộ nhớ cần I/O để nạp trang.");
+            else if (key == "pageFaults") series.description = copy_("Total memory page faults reported by the operating system.", "Tổng số lỗi trang bộ nhớ do hệ điều hành báo cáo.");
+            else if (key == "voluntaryContextSwitches") series.description = copy_("Times a process voluntarily yielded CPU execution.", "Số lần tiến trình tự nguyện nhường CPU.");
+            else if (key == "involuntaryContextSwitches") series.description = copy_("Times the scheduler preempted a running process.", "Số lần bộ lập lịch thu hồi CPU từ tiến trình đang chạy.");
+            else if (key == "inputBlocks" || key == "outputBlocks") series.description = copy_("File-system operation count reported by the OS.", "Số thao tác hệ thống tệp do hệ điều hành ghi nhận.");
+            else if (key == "ioReadOperations" || key == "ioWriteOperations" || key == "ioOtherOperations") series.description = copy_("I/O operation count reported by the operating system.", "Số thao tác I/O do hệ điều hành ghi nhận.");
+            else if (key == "ioReadBytes" || key == "ioWriteBytes" || key == "ioOtherBytes") series.description = copy_("I/O transfer volume reported by the operating system, in KiB.", "Lượng dữ liệu I/O do hệ điều hành ghi nhận, tính bằng KiB.");
+            else if (key == "processCount") series.description = copy_("Number of processes assigned to the measured job.", "Số tiến trình được gán vào job đang đo.");
+            else if (key == "durationMs") series.description = copy_("Elapsed wall-clock time of the observed command.", "Thời gian thực tế của lệnh đã quan sát.");
+            else if (key == "stdoutBytes" || key == "stderrBytes") series.description = copy_("Size of captured process output in KiB.", "Dung lượng đầu ra tiến trình ghi nhận được, tính bằng KiB.");
             for (qsizetype i = 0; i < steps.size(); ++i) {
                 const auto step = steps.at(i).toObject();
                 const auto resource = step.value("resources").toObject();
@@ -4363,7 +4505,8 @@ private:
         if (artifacts.value("fileCount").isDouble() && artifacts.value("bytes").isDouble()) {
             const auto groups = artifacts.value("groups").toObject();
             DashboardMetricSeries sizes{copy_("Published output size", "Dung lượng đầu ra đã lưu"), "MiB", {}, {}, {}, {}};
-            DashboardMetricSeries files{copy_("Published output files", "Số tệp đầu ra đã lưu"), {}, {}, {}, {}, {}};
+            DashboardMetricSeries files{copy_("Published output files", "Số tệp đầu ra đã lưu"), copy_("files", "tệp"), {}, {}, {}, {}};
+            sizes.observationTitle = files.observationTitle = copy_("Artifact group number", "Số thứ tự nhóm artifact");
             for (auto it = groups.begin(); it != groups.end(); ++it) {
                 sizes.values.append(observed(it.value().toObject().value("bytes"), 1.0 / (1024 * 1024)));
                 files.values.append(observed(it.value().toObject().value("fileCount")));
@@ -4386,6 +4529,7 @@ private:
         grid->addRanges(copy_("Latency range by run · min / p50 / p95 / max (ms)", "Biên độ theo lượt · min / p50 / p95 / max (ms)"), ranges, labels);
         const auto series = [&](const QString &title, const QString &key, const QString &unit, const QString &style, bool resource = false, double scale = 1.0) {
             DashboardMetricSeries values{title, unit, {}, labels, {}, {}};
+            values.observationTitle = copy_("Saved run number (oldest to newest)", "Số thứ tự lượt đã lưu (cũ đến mới)");
             for (const auto &run : history) {
                 auto object = run.value("benchmark").toObject();
                 if (resource) object = object.value("resources").toObject();
@@ -4686,6 +4830,7 @@ private:
         preferences_.setValue("verificationProductProfile", productProfile_->text().trimmed());
         preferences_.sync();
         runId_ = QUuid::createUuid().toString(QUuid::Id128);
+        setRunLogPath({});
         running_ = true;
         cancellable_ = false;
         controls();
@@ -4764,6 +4909,7 @@ private:
             if (!running_ || cancelPending_ || runId_ != id)
                 return;
             const auto result = response.value("result").toObject();
+            if (!result.value("logPath").toString().isEmpty()) setRunLogPath(result);
             const auto state = result.value("state").toString();
             if (!state.isEmpty()) {
                 cancellable_ = state.compare("running", Qt::CaseInsensitive) == 0;
@@ -4775,8 +4921,15 @@ private:
                         updateExplorer();
                     }
                 }
-                setOperationStatus(State::Loading, copy_("Run %1 · %2 · %3 s", "Lượt chạy %1 · %2 · %3 giây")
-                    .arg(id.left(8), state).arg(elapsed_.elapsed() / 1000));
+                QString message = copy_("Run %1 · %2 · %3 s", "Lượt chạy %1 · %2 · %3 giây")
+                    .arg(id.left(8), state).arg(elapsed_.elapsed() / 1000);
+                if (result.value("totalSteps").isDouble())
+                    message += copy_(" · %1/%2 steps", " · %1/%2 bước").arg(result.value("completedSteps").toInt()).arg(result.value("totalSteps").toInt());
+                const auto progress = result.value("benchmarkProgress").toObject();
+                if (progress.value("plannedSamples").isDouble())
+                    message += copy_(" · %1/%2 measured samples", " · %1/%2 mẫu đo").arg(progress.value("completedSamples").toInt()).arg(progress.value("plannedSamples").toInt());
+                if (!result.value("step").toString().isEmpty()) message += " · " + result.value("step").toString();
+                setOperationStatus(State::Loading, message);
                 controls();
             }
         }, DashboardLoad::Background);
@@ -4957,6 +5110,8 @@ private:
     QElapsedTimer elapsed_;
     QString fingerprint_;
     QString runId_;
+    QString runLogPath_;
+    QPushButton *liveLogs_ = nullptr;
     QString selectedHistoryRun_;
     QList<QJsonObject> history_;
     QJsonArray historyPayload_;

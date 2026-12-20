@@ -91,6 +91,9 @@ function Assert-WorkingPlanMetrics {
         }).Count -ne 0) { throw 'Dashboard metrics misrepresented plan evidence, hierarchy, or owner acceptance.' }
 }
 
+. (Join-Path $PSScriptRoot '../fixtures/StorageEnvironment.ps1')
+$configuredStorage = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'configured-storage')).FullName
+$previousStorage = Enter-TestStorageEnvironment $configuredStorage
 try {
     Assert-WorkingPlanMetrics
     $empty = (Activity @{}).result
@@ -160,6 +163,7 @@ try {
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }
 finally {
+    Exit-TestStorageEnvironment $previousStorage
     $actual = Get-Item -LiteralPath $fixture.FullName
     if ($actual.Parent.FullName -ne $tempRoot -or $actual.Name -cnotmatch '^cirnet-activity-[a-f0-9]{32}$' -or
         ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe Activity fixture cleanup path.' }

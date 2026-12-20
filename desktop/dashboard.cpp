@@ -1,6 +1,7 @@
 #include "dashboard.h"
 #include "dashboard_icons.h"
 #include "dashboard_columns.h"
+#include "dashboard_color_contrast.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_activity.h"
@@ -2436,6 +2437,11 @@ void Dashboard::applyAppearance()
     theme["ink"] = appearance_.effectiveForeground().name();
     theme["accent"] = appearance_.effectiveAccent().name();
     theme["focus"] = theme["accent"];
+    // Chart paint colors must not inherit the softer selection fill from item views.
+    setProperty("dashboardChartAccent", QColor(theme["accent"]));
+    const QColor selection(theme["selection"]), ink(theme["ink"]);
+    theme["selectionInk"] = DashboardColorContrast::contrastRatio(selection, ink) >= 4.5
+        ? ink.name() : DashboardColorContrast::contrastingText(selection).name();
     theme["chevron"] = appearance_.effectiveBackground().lightness() >= 120 ? "light" : "dark";
     searchButton_->setIcon(navigationIcon(13, QColor(theme["ink"])));
     const auto density = appearance_.density;
@@ -2465,7 +2471,10 @@ void Dashboard::applyAppearance()
     colors.setColor(QPalette::Text, QColor(theme.value("ink")));
     colors.setColor(QPalette::ButtonText, QColor(theme.value("ink")));
     colors.setColor(QPalette::Highlight, QColor(theme.value("accent")));
-    colors.setColor(QPalette::HighlightedText, QColor(theme.value("panel")));
+    colors.setColor(QPalette::HighlightedText, DashboardColorContrast::contrastingText(QColor(theme.value("accent"))));
+    colors.setColor(QPalette::Button, QColor(theme.value("panel")));
+    colors.setColor(QPalette::ToolTipBase, QColor(theme.value("panel")));
+    colors.setColor(QPalette::ToolTipText, QColor(theme.value("ink")));
     colors.setColor(QPalette::Mid, QColor(theme.value("line")));
     setPalette(colors);
 
@@ -2598,7 +2607,16 @@ void Dashboard::applyAppearance()
         QMenu#dashboardCardOptions::indicator:checked { image: url(:/cirnet/icons/check-@chevron@.svg); }
         QMenu::right-arrow { image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 8px; height: 12px; }
         QMenu::left-arrow { image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 8px; height: 12px; }
-        QComboBox QAbstractItemView { background: @panel@; color: @ink@; selection-background-color: @selection@; }
+        QComboBox QAbstractItemView {
+            background-color: @panel@; color: @ink@; border: 1px solid @line@;
+            selection-background-color: @selection@; selection-color: @selectionInk@;
+        }
+        QComboBox QAbstractItemView::item { padding: 4px 7px; min-height: 18px; }
+        QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {
+            background-color: @selection@; color: @selectionInk@; border-color: @selection@;
+        }
+        QMenu::item:selected { background-color: @selection@; color: @selectionInk@; }
+        QToolTip { background-color: @panel@; color: @ink@; border: 1px solid @line@; padding: 5px; }
         QFrame#panelDivider { color: @line@; }
         QPushButton#settingsColorDefault {
             color: @muted@; background: transparent; border: 1px solid transparent;

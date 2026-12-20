@@ -14,6 +14,9 @@ struct DashboardMetricSeries {
     QStringList labels;
     QList<double> correlation;
     QString correlationTitle;
+    QString observationTitle;
+    QString description;
+    QString valueTitle;
 };
 
 // A grid of independently selectable, interactive charts. Missing values stay missing.

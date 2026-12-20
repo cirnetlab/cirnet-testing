@@ -73,7 +73,29 @@ test('native test with reviewed Git artifact context', () => {
     [IO.File]::WriteAllText((Join-Path $repository 'failing.test.mjs'), "import test from 'node:test'; test('native test', () => { throw Error('fixture failure'); });")
     [void][IO.Directory]::CreateDirectory((Join-Path $repository 'scripts'))
     [IO.File]::WriteAllText((Join-Path $repository 'scripts/test.mjs'), "import './fixture.test.mjs';")
-    [IO.File]::WriteAllText((Join-Path $repository 'scripts/fixture.test.mjs'), "import test from 'node:test'; test('benchmark fixture', () => {});")
+    [IO.File]::WriteAllText((Join-Path $repository 'scripts/fixture.test.mjs'), @'
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+test('benchmark fixture receives verified, local artifact inputs', () => {
+  const selection = JSON.parse(readFileSync('.artifacts/selection.json','utf8'));
+  const lock = JSON.parse(readFileSync('integration/contracts-artifacts.json','utf8'));
+  for (const key of ['dev_npm','npm','native_crate','remote_openapi']) {
+    const local = resolve('.artifacts',lock[key].filename);
+    assert.equal(selection[key].path,local);
+    assert.equal(createHash('sha256').update(readFileSync(local)).digest('hex'),selection[key].sha256);
+  }
+});
+'@)
+    [void][IO.Directory]::CreateDirectory((Join-Path $repository 'integration'))
+    $lock = [ordered]@{ schemaVersion = 1 }
+    foreach ($key in @('dev_npm','npm','native_crate','remote_openapi')) { $lock[$key] = @{ filename = "$key.fixture" } }
+    Write-TestJson (Join-Path $repository 'integration/contracts-artifacts.json') $lock
+    $bindings = Join-Path $repository 'src/services/api'
+    [void][IO.Directory]::CreateDirectory($bindings)
+    [IO.File]::WriteAllText((Join-Path $bindings 'assignmentDocuments.ts'), "export const read = () => callOperation(apiClient, 'getAssignmentDocumentV3', {});")
     Write-TestJson (Join-Path $repository 'tsconfig.json') @{}
     $null = Invoke-TestGit @('init', '--quiet', '--template=')
     $null = Invoke-TestGit @('remote', 'add', 'origin', 'https://github.com/cirnetlab/cirnet-product-fixture.git')
@@ -81,6 +103,17 @@ test('native test with reviewed Git artifact context', () => {
     $null = Invoke-TestGit @('-c','commit.gpgsign=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
         'commit','--quiet','--no-verify','-m','Fixture')
     $revision = (Invoke-TestGit @('rev-parse','HEAD')).Trim()
+    $artifactCache = Join-Path $repository '.artifacts'
+    [void][IO.Directory]::CreateDirectory($artifactCache)
+    $selection = [ordered]@{}
+    foreach ($key in @('dev_npm','npm','native_crate','remote_openapi')) {
+        $file = Join-Path $artifactCache $lock[$key].filename
+        if ($key -ceq 'remote_openapi') {
+            Write-TestJson $file @{ paths = @{ '/assignments' = @{ get = @{ operationId = 'getAssignmentDocumentV3' } } } }
+        } else { [IO.File]::WriteAllText($file, "verified $key") }
+        $selection[$key] = @{ path = $file; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() }
+    }
+    Write-TestJson (Join-Path $artifactCache 'selection.json') $selection
     $dependencies = Join-Path $repository 'node_modules'
     [void][IO.Directory]::CreateDirectory($dependencies)
     $dependency = Join-Path $dependencies 'reviewed-input.txt'
@@ -113,7 +146,10 @@ test('native test with reviewed Git artifact context', () => {
         $choices.result.profiles[0].path -ceq $profile -and $choices.result.profiles[0].revision -ceq $revision) 'Configuration scan did not retain the local commit and matching profile only.'
 
     $discovery = Invoke-Product 'Discover'
-    Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test' -and $_.availability -ceq 'AVAILABLE' }).Count -eq 1) 'A reviewed manifest script was not discovered.'
+    Assert-Test ($discovery.status -ceq 'PASS') "Product discovery failed: $($discovery['reason'])"
+    $reviewed = @($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test' })
+    $discoveryReason = ($reviewed | ForEach-Object { $_.reason }) -join ', '
+    Assert-Test (@($reviewed | Where-Object { $_.availability -ceq 'AVAILABLE' }).Count -eq 1) "A reviewed manifest script was not discovered. $discoveryReason"
     Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test:unsafe' -and $_.availability -ceq 'BLOCKED' }).Count -eq 1) 'A script requiring a shell was offered for execution.'
     $preview = Invoke-Product 'Preview' @{ checkId = 'npm:test' }
     Assert-Test ($preview.status -ceq 'PASS' -and $preview.result.commands[0].arguments[0] -ceq '--test' -and
@@ -153,9 +189,22 @@ test('native test with reviewed Git artifact context', () => {
     $typePreview = Invoke-Product 'Preview' @{ checkId = 'typecheck:benchmark' }
     Assert-Test ($typePreview.status -ceq 'PASS' -and $typePreview.result.benchmark.sampleCount -eq 20 -and $typePreview.result.commands[0].arguments -contains '--noEmit') 'TypeScript timing preview was incomplete.'
     $unitPreview = (Invoke-Product 'Preview' @{ checkId = 'unit:benchmark' }).result
+    Assert-Test (@($unitPreview.dependencies | Where-Object { $_.target -ceq 'work/.artifacts' -and $_.count -eq 5 }).Count -eq 1) 'Interface profile did not pin the offline selection and archives.'
     $timed = Invoke-Product 'Run' @{ checkId = $unitPreview.checkId; fingerprint = $unitPreview.fingerprint; authorized = $true; runId = [guid]::NewGuid().ToString('N') }
     Assert-Test ($timed.status -ceq 'PASS' -and $timed.result.benchmark.sampleCount -eq 20 -and $timed.result.benchmark.sampleResources.Count -eq 20 -and
         $timed.result.benchmark.sampleResources[0].durationMs -eq $timed.result.benchmark.samplesMs[0]) "Interface timing fixture did not retain aligned samples. $($timed['reason'])"
+    $events = @(Get-Content -LiteralPath $timed.result.logPath | ForEach-Object { $_ | ConvertFrom-Json -AsHashtable })
+    Assert-Test (@($events | Where-Object { $_.event -ceq 'sample-recorded' }).Count -eq 20 -and
+        $timed.result.benchmarkProgress.completedSamples -eq 20) 'Live events did not retain all twenty recorded samples.'
+    Assert-Test ($timed.result.steps[0].stdout.complete -and (Test-Path -LiteralPath $timed.result.steps[0].stdout.path)) 'Live stdout was not retained as final evidence.'
+    $openApiPath = Join-Path $artifactCache $lock.remote_openapi.filename
+    Write-TestJson $openApiPath @{ paths = @{} }
+    $selection.remote_openapi.sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $openApiPath).Hash.ToLowerInvariant()
+    Write-TestJson (Join-Path $artifactCache 'selection.json') $selection
+    $mismatch = Invoke-Product 'Preview' @{ checkId = 'unit:benchmark' }
+    Assert-Test ($mismatch.status -ceq 'BLOCKED' -and $mismatch.reason -match 'missing getAssignmentDocumentV3') 'Hash-valid but incompatible Remote OpenAPI was not blocked.'
+    [IO.File]::AppendAllText((Join-Path $artifactCache $lock.npm.filename),'altered')
+    Assert-Test ((Invoke-Product 'Preview' @{ checkId = 'unit:benchmark' }).status -ceq 'BLOCKED') 'Changed cached archive was not rejected by SHA256.'
 
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'node_modules'))
     Assert-Test ((Invoke-Product 'Preview' @{ checkId = 'npm:test' }).status -ceq 'BLOCKED') 'Node could inherit unreviewed dependencies from an output ancestor.'

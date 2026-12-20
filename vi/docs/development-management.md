@@ -237,7 +237,15 @@ Trên Windows có lỗi trang của job, số tiến trình, số thao tác và 
 Runner ghi tài nguyên từng mẫu, số ca và thời lượng từng bộ kiểm thử được
 báo cáo, cùng dung lượng artifact đã xác minh. Chỉ số chưa đo không có giá trị.
 Kết quả Testing và Measurements của Benchmark có biểu đồ đường, bậc, miền,
-cột, phân bố, hộp, bản đồ nhiệt và phân tán, kèm chi tiết khi rê chuột.
+cột, phân bố, hộp, bản đồ nhiệt và phân tán, kèm chi tiết khi rê chuột. Mỗi
+biểu đồ có đường trục rõ ràng, vạch chia, tên trục, đơn vị và số quan sát có
+dữ liệu. Nút **Dữ liệu…** mở giá trị và nhãn từng quan sát. Khi chỉ có một
+giá trị ghi nhận, biểu đồ ghi giá trị trực tiếp. Cả tám kiểu vẫn chọn được.
+Kiểu đường, bậc và miền hiển thị các điểm riêng lẻ đến khi có quan sát liên
+tiếp; biểu đồ hộp một giá trị thu về giá trị đã ghi nhận và bản đồ nhiệt một
+giá trị hiển thị một ô. Các quan sát thiếu để trống. Khi lượt chạy kết thúc trước khi đo đủ mẫu, trang
+Measurements ghi số mẫu chưa hoàn tất. Mở **Chẩn đoán thực thi** để xem các
+bước chạy đã quan sát riêng với mẫu đo benchmark.
 Lịch sử benchmark tương thích có biên độ độ trễ và xu hướng tài nguyên.
 Báo cáo JSON trình duyệt có kết quả đúng kỳ vọng, ngoài kỳ vọng, không ổn định,
 bỏ qua, số lượt thử và thời lượng. Báo cáo component palette của chủ dự án có
@@ -253,6 +261,17 @@ trình thực thi trong thư mục tạm cục bộ thuộc dữ liệu ứng d�
 Runner xóa thư mục thực thi cục bộ sau lượt chạy thành công, thất bại hoặc
 bị hủy khi việc dọn tiến trình đã được xác nhận. Nếu chưa xác nhận dọn tiến
 trình hoặc không xóa được thư mục tạm, runner giữ lại thư mục và ghi lý do.
+Unit test Interface còn ghim lựa chọn artifact Contracts ngoại tuyến và bốn
+tệp cache đã rà soát theo SHA-256 khi xem trước; runner sao chép chúng và đổi
+đường dẫn lựa chọn sang thư mục tạm cục bộ. Phép kiểm Interface đã rà soát có
+thể đặt `artifactRoot` tuyệt đối chứa `selection.json` và các artifact đã khóa,
+cùng `dependencyRoot` tương ứng. Khi revision sử dụng API giao bài, bước xem
+trước kiểm tra các operation tương ứng trong Remote OpenAPI.
+**Nhật ký chạy** mở cửa sổ cập nhật
+trong và sau Testing hoặc Benchmark. Thư mục báo cáo mỗi lượt chứa
+`run-events.jsonl` có thời gian (staging, lệnh, mẫu đã đo, kết quả) cùng
+`*.stdout.log` và `*.stderr.log` của từng lệnh, ghi khi output xuất hiện.
+Lượt gián đoạn giữ phần log trong giới hạn, ghi độ đầy đủ và hash.
 
 Chọn `rust-benchmark` để đo phần mềm. Engine chạy khởi động một lần và đo
 20 lần. `History` liệt kê các lượt chạy đã hoàn tất gần đây. Với màn hình
@@ -671,4 +690,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: d299912cd795d459541c6f87415a8cff4ba89e1af90a35cfef92cc74255a89c1 -->
+<!-- source-sha256: 4e05a7fcd43158ecf0920a84c1cea992f0073044689309de541585cf7a7fcfe5 -->

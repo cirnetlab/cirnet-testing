@@ -244,7 +244,16 @@ faults, process count, I/O operation counts and byte totals. The runner
 records resources per measured sample, reported test-suite counts and durations,
 and verified published artifact sizes. Missing counters stay unavailable.
 Testing Results and Benchmark Measurements provide selectable line, step,
-area, bar, histogram, box, heatmap and scatter charts with hover details.
+area, bar, histogram, box, heatmap and scatter charts with hover details. Each chart
+has visible, solid axis lines with tick marks, axis titles, units and available
+observations. **Data…** opens the recorded values and observation labels.
+When there is just one recorded value, the chart labels that value directly.
+All eight styles remain selectable. Line, step and area display isolated points
+until consecutive observations exist. A one-value box plot collapses to its
+recorded value and a one-value heatmap displays a single cell. Missing
+observations remain gaps. When a run ends before all samples complete, the
+Measurements page identifies the incomplete sample count. Expand **Execution
+diagnostics** to inspect observed command steps separately from measured samples.
 Compatible saved benchmark runs add latency ranges and resource trends.
 Browser JSON reports include reported expected, unexpected, flaky and skipped
 outcomes, attempt counts and durations. The owner component-palette report
@@ -258,7 +267,18 @@ Storage continues to own run status, reports, logs and reviewed owner
 artifacts. The runner removes the local execution directory after a completed,
 failed or cancelled run with confirmed process cleanup. It preserves scratch
 only if process cleanup remains unconfirmed or scratch removal fails, and
-records the reason in the report.
+records the reason in the report. Interface unit checks also pin the offline
+Contracts artifact selection and four reviewed caches to SHA-256 at preview;
+the runner stages them and rewrites their selection paths to local scratch.
+A reviewed Interface unit check can set an absolute `artifactRoot` containing
+`selection.json` and the locked artifacts, and pair it with the matching
+`dependencyRoot`. Preview checks the matching Remote OpenAPI’s assignment
+operations when the selected Interface revision uses them.
+**Run logs** opens an updating viewer during or after Testing and Benchmark.
+Each run's report folder contains timestamped `run-events.jsonl` (staging,
+commands, completed samples, outcome) and per-command `*.stdout.log` and
+`*.stderr.log` streamed as output arrives. Interrupted runs retain the bounded
+partial log with its recorded completeness and hash.
 
 Choose `rust-benchmark` for the software benchmark. It records one warm-up
 and 20 measured runs. `History` lists recent completed runs. For the

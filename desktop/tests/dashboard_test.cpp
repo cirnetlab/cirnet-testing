@@ -1,7 +1,9 @@
 #include <QScopeGuard>
+#include <limits>
 #include <QTabBar>
 #include "dashboard.h"
 #include "dashboard_columns.h"
+#include "dashboard_color_contrast.h"
 #include "dashboard_process.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
@@ -105,6 +107,7 @@ private slots:
     void independentWorkflow();
     void operationalControls();
     void telemetryCharts();
+    void popupAndSingleObservationTheme();
     void benchmarkWorkspaceLayout();
     void verificationConfigurationChoices();
     void testingListAndDetail();
@@ -2280,6 +2283,11 @@ void DashboardTest::benchmarkWorkspaceLayout()
         QVERIFY(tabBounds.width() >= page->width() - 32);
         QVERIFY(measurements->viewport()->width() >= tabBounds.width() - 50);
         QCOMPARE(measurements->horizontalScrollBar()->maximum(), 0);
+        auto *card = chart->parentWidget();
+        auto *detail = card->findChild<QLabel *>("verificationMetricDetail");
+        QVERIFY(detail);
+        QTRY_VERIFY(detail->geometry().top() >= chart->geometry().bottom());
+        QVERIFY(card->rect().contains(detail->geometry()));
         QVERIFY(!setup->isVisible());
         QVERIFY(capture(QString("benchmark-measurements-%1.png").arg(size.width())));
     }
@@ -2323,9 +2331,239 @@ void DashboardTest::telemetryCharts()
     const auto selectors = dashboard.findChildren<QComboBox *>();
     QCOMPARE(selectors.size(), 1);
     QCOMPARE(selectors.first()->count(), 8);
+    auto *plot = dashboard.findChild<QWidget *>("verificationMetricPlot");
+    QVERIFY(plot);
+    QList<QImage> rendered;
     for (int index = 0; index < selectors.first()->count(); ++index) {
         selectors.first()->setCurrentIndex(index);
-        QVERIFY(!dashboard.grab().isNull());
+        const auto image = plot->grab().toImage();
+        QVERIFY(!image.isNull());
+        QVERIFY2(!rendered.contains(image), qPrintable(selectors.first()->currentText()));
+        rendered.append(image);
+        auto *legend = dashboard.findChild<QLabel *>("verificationChartLegend");
+        QVERIFY(legend && !legend->text().isEmpty());
+        QVERIFY(plot->accessibleDescription().contains("X") && plot->accessibleDescription().contains("ms"));
+    }
+    dashboard.findChild<QPushButton *>("verificationMetricData")->click();
+    auto *table = dashboard.findChild<QTableWidget *>("verificationMetricDataTable");
+    QVERIFY(table);
+    QCOMPARE(table->rowCount(), 5);
+    QCOMPARE(table->item(0, 1)->text(), "a");
+    QCOMPARE(table->item(0, 2)->text(), "8");
+    QCOMPARE(table->columnCount(), 4);
+    qobject_cast<QDialog *>(table->window())->accept();
+
+    DashboardTelemetryGrid edgeCases(false);
+    QVERIFY(edgeCases.addSeries({"Zero", "ms", {0}, {"warmup"}, {}, {}, "Execution step number", "One observation"}));
+    QVERIFY(edgeCases.addSeries({"Constant", "count", {4, 4, 4}, {"a", "b", "c"}, {}, {}, "Suite number", {}}));
+    QVERIFY(edgeCases.addSeries({"Missing", "ms", {1, std::numeric_limits<double>::quiet_NaN(), 3}, {"a", "b", "c"}, {}, {}, "Sample number", {}}));
+    edgeCases.resize(1100, 620);
+    edgeCases.show();
+    QCoreApplication::processEvents();
+    const auto edgeSelectors = edgeCases.findChildren<QComboBox *>("verificationChartStyle");
+    QCOMPARE(edgeSelectors.size(), 3);
+    QCOMPARE(edgeSelectors.at(0)->currentData().toString(), "bar");
+    QCOMPARE(edgeSelectors.at(2)->currentData().toString(), "bar");
+    const auto enabled = [](QComboBox *selector, const QString &style) {
+        return selector->model()->flags(selector->model()->index(selector->findData(style), 0)).testFlag(Qt::ItemIsEnabled);
+    };
+    for (auto *selector : edgeSelectors)
+        for (const auto &style : {"line", "step", "area", "box", "heatmap", "bar", "histogram", "scatter"})
+            QVERIFY(enabled(selector, style));
+    for (auto *selector : edgeSelectors) {
+        QCOMPARE(selector->count(), 8);
+        for (int index = 0; index < selector->count(); ++index) {
+            selector->setCurrentIndex(index);
+            QVERIFY(!edgeCases.grab().isNull());
+        }
+        selector->setCurrentIndex(selector->findData("bar"));
+    }
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_UX_OUTPUT");
+    if (!evidence.isEmpty()) {
+        QVERIFY(dashboard.grab().save(QDir(evidence).filePath("metric-chart-modes.png")));
+        QVERIFY(edgeCases.grab().save(QDir(evidence).filePath("metric-chart-edge-cases.png")));
+
+        DashboardTelemetryGrid modes(false);
+        const DashboardMetricSeries sample{"Sample duration", "ms", {12, 24, 16, 28, 19, 32, 15, 22},
+            {}, {}, {}, "Measured sample number", "Recorded elapsed time per sample"};
+        for (const auto &style : {"line", "step", "area", "scatter", "histogram", "box", "heatmap", "bar"})
+            QVERIFY(modes.addSeries(sample, style));
+        modes.resize(1160, 1640);
+        modes.show();
+        QCoreApplication::processEvents();
+        QVERIFY(modes.grab().save(QDir(evidence).filePath("metric-chart-all-styles-light.png")));
+        auto dark = modes.palette();
+        for (const auto role : {QPalette::Window, QPalette::Base, QPalette::Button})
+            dark.setColor(role, QColor("#172433"));
+        for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText})
+            dark.setColor(role, QColor("#e5eef7"));
+        dark.setColor(QPalette::Highlight, QColor("#39a9da"));
+        modes.setPalette(dark);
+        QCoreApplication::processEvents();
+        QVERIFY(modes.grab().save(QDir(evidence).filePath("metric-chart-all-styles-dark.png")));
+    }
+}
+
+void DashboardTest::popupAndSingleObservationTheme()
+{
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    QFile script(checkout.filePath("scripts/run-verification.ps1"));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.close();
+    QFile layoutMarker(checkout.filePath("benchmark-layout-fixture"));
+    QFile singleMarker(checkout.filePath("benchmark-single-observation-fixture"));
+    QVERIFY(layoutMarker.open(QIODevice::WriteOnly));
+    QVERIFY(singleMarker.open(QIODevice::WriteOnly));
+    layoutMarker.close();
+    singleMarker.close();
+    const auto cleanup = qScopeGuard([&] { layoutMarker.remove(); singleMarker.remove(); });
+    const auto originalPalette = QApplication::palette();
+    const auto restorePalette = qScopeGuard([&] { QApplication::setPalette(originalPalette); });
+    const auto evidence = qEnvironmentVariable("CIRNET_DASHBOARD_UX_OUTPUT");
+    for (const auto &mode : {QString("light"),QString("dark")}) {
+        // Emulate an OS palette opposite the Dashboard's selected appearance.
+        QPalette system = originalPalette;
+        const QColor systemBase(mode == "light" ? "#161b22" : "#f6f7fa");
+        const QColor systemInk(mode == "light" ? "#e6eef9" : "#142335");
+        for (auto role : {QPalette::Window,QPalette::Base,QPalette::Button})
+            system.setColor(role,systemBase);
+        for (auto role : {QPalette::Text,QPalette::WindowText,QPalette::ButtonText})
+            system.setColor(role,systemInk);
+        system.setColor(QPalette::Highlight,QColor("#dcecff"));
+        system.setColor(QPalette::HighlightedText,Qt::white);
+        QApplication::setPalette(system);
+
+        QSettings preferences(root_.filePath("popup-"+mode+".ini"),QSettings::IniFormat);
+        preferences.setValue("appearance/mode",mode);
+        preferences.setValue("autoRefresh",false);
+        Dashboard window(connection_,preferences);
+        window.resize(1280,720);
+        window.show();
+        QTest::qWait(40);
+        auto *nav = window.findChild<QListWidget *>("navigation");
+        QVERIFY(nav);
+        for (const int pageIndex : {6,7}) {
+            nav->setCurrentRow(pageIndex);
+            const QString workspace = pageIndex == 6 ? "testingWorkspace" : "benchmarkWorkspace";
+            auto *page = window.findChild<QWidget *>(workspace);
+            QVERIFY(page);
+            auto *configuration = page->findChild<QToolButton *>("verificationConfiguration");
+            QVERIFY(configuration);
+            configuration->click();
+            auto *commit = page->findChild<QComboBox *>("verificationRevisionChoices");
+            QVERIFY(commit && commit->isVisible());
+            QTRY_VERIFY(commit->count() >= 2);
+            const auto original = commit->currentText();
+            auto *view = commit->view();
+            commit->showPopup();
+            QTRY_VERIFY(view->isVisible());
+            const auto target = view->model()->index(1,0);
+            view->scrollTo(target);
+            const QRect row = view->visualRect(target);
+            QVERIFY(row.isValid());
+            QTest::mouseMove(view->viewport(),row.center());
+            QTRY_COMPARE(view->currentIndex(),target);
+            QTest::qWait(50);
+
+            const QPixmap rendered = view->viewport()->grab();
+            const qreal scale = rendered.devicePixelRatio();
+            const QRect content = row.adjusted(7,3,-7,-3);
+            const auto pixels = rendered.copy(QRect(qRound(content.x()*scale),qRound(content.y()*scale),
+                qRound(content.width()*scale),qRound(content.height()*scale))).toImage();
+            QVERIFY(!pixels.isNull());
+            QHash<QRgb,int> colors;
+            for (int y=0;y<pixels.height();++y)
+                for (int x=0;x<pixels.width();++x) ++colors[pixels.pixel(x,y)];
+            const auto background = std::max_element(colors.cbegin(),colors.cend());
+            QVERIFY(background != colors.cend());
+            const auto backgroundColor = QColor::fromRgba(background.key());
+            int readablePixels = 0;
+            for (auto it=colors.cbegin();it!=colors.cend();++it)
+                if (DashboardColorContrast::contrastRatio(QColor::fromRgba(it.key()),backgroundColor) >= 4.5)
+                    readablePixels += it.value();
+            QVERIFY2(readablePixels > 20,qPrintable(mode+" "+workspace+" selected row must have visible text"));
+            if (!evidence.isEmpty())
+                QVERIFY(view->window()->grab().save(QDir(evidence).filePath(workspace+"-popup-hover-"+mode+".png")));
+            commit->hidePopup();
+            commit->setEditText(original);
+            auto *dialog = page->findChild<QDialog *>(pageIndex == 6 ? "testingConfigurationDialog" : "benchmarkConfigurationDialog");
+            QVERIFY(dialog && dialog->isVisible());
+            if (pageIndex == 6) {
+                dialog->accept();
+                continue;
+            }
+
+            auto *preview = page->findChild<QPushButton *>("verificationPreview");
+            auto *run = page->findChild<QPushButton *>("verificationRun");
+            page->findChild<QPushButton *>("verificationDiscover")->click();
+            QTRY_VERIFY(preview->isEnabled());
+            preview->click();
+            QTRY_VERIFY(run->isEnabled());
+            QTimer::singleShot(0,&window,[] {
+                if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                    prompt->button(QMessageBox::Yes)->click();
+            });
+            run->click();
+            auto *scroll = page->findChild<QScrollArea *>("benchmarkMeasurementsScroll");
+            QTRY_VERIFY(scroll->findChild<QToolButton *>("benchmarkExecutionDiagnostics"));
+            auto *logs = page->findChild<QPushButton *>("verificationLiveLogs");
+            QTRY_VERIFY(logs && logs->isEnabled());
+            logs->click();
+            auto *logDialog = page->findChild<QDialog *>("verificationRunLogsDialog");
+            QVERIFY(logDialog && logDialog->isVisible());
+            auto *logOutput = logDialog->findChild<QPlainTextEdit *>("verificationLiveLogOutput");
+            QTRY_VERIFY(logOutput->toPlainText().contains("run-start"));
+            QFile log(checkout.filePath(QString(32,'f')+"/run-events.jsonl"));
+            QVERIFY(log.open(QIODevice::Append));
+            log.write("{\"event\":\"sample-recorded\"}\n");
+            log.close();
+            QTRY_VERIFY(logOutput->toPlainText().contains("sample-recorded"));
+            if (!evidence.isEmpty()) QVERIFY(logDialog->grab().save(QDir(evidence).filePath("live-run-logs-"+mode+".png")));
+            logDialog->accept();
+            scroll->findChild<QToolButton *>("benchmarkExecutionDiagnostics")->click();
+            QTRY_VERIFY(scroll->findChild<QWidget *>("verificationMetricPlot"));
+            auto *plot = scroll->findChild<QWidget *>("verificationMetricPlot");
+            auto *selector = plot->parentWidget()->findChild<QComboBox *>("verificationChartStyle");
+            QVERIFY(selector);
+            QCOMPARE(selector->count(),8);
+            scroll->ensureWidgetVisible(plot->parentWidget());
+            QList<QImage> renderedModes;
+            for (const auto &style : {"line","step","area","bar","histogram","box","heatmap","scatter"}) {
+                const int index = selector->findData(style);
+                QVERIFY(index >= 0);
+                const auto item = selector->model()->index(index,0);
+                QVERIFY(item.flags().testFlag(Qt::ItemIsEnabled));
+                selector->showPopup();
+                auto *items = selector->view();
+                QTRY_VERIFY(items->isVisible());
+                items->scrollTo(item);
+                const auto row = items->visualRect(item);
+                QTest::mouseClick(items->viewport(),Qt::LeftButton,Qt::NoModifier,row.center());
+                QTRY_COMPARE(selector->currentData().toString(),QString(style));
+                QCoreApplication::processEvents();
+                auto *legend = plot->parentWidget()->findChild<QLabel *>("verificationChartLegend");
+                QVERIFY(legend && legend->height() >= legend->heightForWidth(legend->width()));
+                const auto image = plot->grab().toImage();
+                QVERIFY(!image.isNull());
+                if (QString(style) == "bar") {
+                    const auto accent=window.property("dashboardChartAccent").value<QColor>();
+                    QVERIFY(accent.isValid());
+                    int opaqueAccent=0;
+                    for (int y=0;y<image.height();++y)
+                        for (int x=0;x<image.width();++x)
+                            if (image.pixelColor(x,y) == accent) ++opaqueAccent;
+                    QVERIFY2(opaqueAccent > 150, "Chart bars must use the Dashboard accent, not the popup selection color");
+                }
+                QVERIFY2(!renderedModes.contains(image),style);
+                renderedModes.append(image);
+                if (!evidence.isEmpty())
+                    QVERIFY(plot->parentWidget()->grab().save(QDir(evidence).filePath("single-"+mode+"-"+QString(style)+".png")));
+            }
+            selector->setCurrentIndex(selector->findData("bar"));
+            if (!evidence.isEmpty())
+                QVERIFY(window.grab().save(QDir(evidence).filePath("single-benchmark-dashboard-"+mode+".png")));
+        }
     }
 }
 

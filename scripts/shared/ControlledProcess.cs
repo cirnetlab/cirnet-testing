@@ -65,15 +65,21 @@ namespace Cirnet
 
         public ControlledProcess(ProcessStartInfo info, int seconds, int stdoutLimit, int stderrLimit,
             string shell, string worker, string workerType, string workerAssembly, byte[] input)
+            : this(info, seconds, stdoutLimit, stderrLimit, shell, worker, workerType, workerAssembly, input, null, null) {}
+
+        public ControlledProcess(ProcessStartInfo info, int seconds, int stdoutLimit, int stderrLimit,
+            string shell, string worker, string workerType, string workerAssembly, byte[] input,
+            string stdoutPath, string stderrPath)
         {
             work = Task.Run(() =>
             {
                 try
                 {
                     if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                        return RunWindows(info, seconds * 1000, stdoutLimit, stderrLimit, input, cancellation.Token);
+                        return RunWindows(info, seconds * 1000, stdoutLimit, stderrLimit, input, cancellation.Token, stdoutPath, stderrPath);
                     if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                        return RunLinux(info, seconds * 1000, stdoutLimit, stderrLimit, shell, worker, workerType, workerAssembly, input, cancellation.Token);
+                        return RunLinux(info, seconds * 1000, stdoutLimit, stderrLimit, shell, worker, workerType, workerAssembly,
+                            input, cancellation.Token, stdoutPath, stderrPath);
                     return new Result(Outcome.StartFailed);
                 }
                 catch
@@ -106,22 +112,32 @@ namespace Cirnet
             public bool Overflow { get; private set; }
             public Task Read { get; }
 
-            public Capture(Stream stream, int limit)
+            public Capture(Stream stream, int limit, string path)
             {
-                Read = stream == null ? Task.CompletedTask : Drain(stream, limit);
+                Read = stream == null ? Task.CompletedTask : Drain(stream, limit, path);
             }
 
-            private async Task Drain(Stream stream, int limit)
+            private async Task Drain(Stream stream, int limit, string path)
             {
+                using (var live = string.IsNullOrEmpty(path) ? null :
+                    new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 16384, true))
                 using (var saved = new MemoryStream())
                 {
                     var buffer = new byte[16384];
                     int count;
                     while ((count = await stream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) != 0)
                     {
-                        if (Overflow) continue;
-                        if (saved.Length + count <= limit) saved.Write(buffer, 0, count);
-                        else Overflow = true;
+                        int accepted = (int)Math.Min(count, Math.Max(0, limit - saved.Length));
+                        if (accepted > 0)
+                        {
+                            saved.Write(buffer, 0, accepted);
+                            if (live != null)
+                            {
+                                await live.WriteAsync(buffer, 0, accepted).ConfigureAwait(false);
+                                await live.FlushAsync().ConfigureAwait(false);
+                            }
+                        }
+                        if (accepted != count) Overflow = true;
                     }
                     if (!Overflow) Bytes = saved.ToArray();
                 }
@@ -142,7 +158,15 @@ namespace Cirnet
 
         private static Result Collect(Result result, Capture stdout, Capture stderr, Task input)
         {
-            if (result.State != Outcome.Finished) return result;
+            if (result.State != Outcome.Finished)
+            {
+                // Preserve the bounded live prefix even when the command is interrupted.
+                try { Task.WhenAll(stdout.Read, stderr.Read).Wait(OutputGraceMilliseconds); }
+                catch (AggregateException) { }
+                result.StdoutOverflow = stdout.Overflow;
+                result.StderrOverflow = stderr.Overflow;
+                return result;
+            }
             try
             {
                 Task.WhenAll(input, stdout.Read, stderr.Read).Wait(OutputGraceMilliseconds);
@@ -161,7 +185,7 @@ namespace Cirnet
         // Windows assigns the job at process creation, before any executable code can run.
         // The handle allowlist prevents unrelated inheritable handles entering the job.
         private static Result RunWindows(ProcessStartInfo info, int timeout, int stdoutLimit, int stderrLimit,
-            byte[] input, CancellationToken cancel)
+            byte[] input, CancellationToken cancel, string stdoutPath, string stderrPath)
         {
             using (var job = Windows.CreateJobObject(IntPtr.Zero, null))
             {
@@ -181,8 +205,8 @@ namespace Cirnet
                     using (var thread = new SafeWaitHandle(process.Thread, true))
                     {
                         var clock = Stopwatch.StartNew();
-                        var output = new Capture(stdout.Parent, stdoutLimit);
-                        var error = new Capture(stderr.Parent, stderrLimit);
+                        var output = new Capture(stdout.Parent, stdoutLimit, stdoutPath);
+                        var error = new Capture(stderr.Parent, stderrLimit, stderrPath);
                         var delivery = SendInput(stdin.Parent, input);
                         long? rootExited = null;
                         Outcome reason;
@@ -217,10 +241,10 @@ namespace Cirnet
                         var cleanup = Stopwatch.StartNew();
                         while (cleanup.ElapsedMilliseconds < CleanupMilliseconds)
                         {
-                            if (Windows.ActiveCount(job) == 0) return new Result(reason);
+                            if (Windows.ActiveCount(job) == 0) return Collect(new Result(reason), output, error, delivery);
                             Thread.Sleep(PollMilliseconds);
                         }
-                        return new Result(Outcome.CleanupUnconfirmed);
+                        return Collect(new Result(Outcome.CleanupUnconfirmed), output, error, delivery);
                     }
                 }
             }
@@ -238,7 +262,8 @@ namespace Cirnet
         // The Linux worker inherits the original stdio, with optional output pipes. A
         // separate control pipe carries only setup and the outcome, and closes on host exit.
         private static Result RunLinux(ProcessStartInfo info, int timeout, int stdoutLimit, int stderrLimit,
-            string shell, string workerPath, string workerType, string workerAssembly, byte[] input, CancellationToken cancel)
+            string shell, string workerPath, string workerType, string workerAssembly, byte[] input, CancellationToken cancel,
+            string stdoutPath, string stderrPath)
         {
             // Linux domain sockets have a short path limit. The private control
             // socket uses a randomized absolute path so the target keeps its TMPDIR.
@@ -265,8 +290,8 @@ namespace Cirnet
                 if (cancel.IsCancellationRequested) return new Result(Outcome.Cancelled);
                 try { if (!worker.Start()) return new Result(Outcome.StartFailed); }
                 catch (System.ComponentModel.Win32Exception) { return new Result(Outcome.StartFailed); }
-                var output = new Capture(info.RedirectStandardOutput ? worker.StandardOutput.BaseStream : null, stdoutLimit);
-                var error = new Capture(info.RedirectStandardError ? worker.StandardError.BaseStream : null, stderrLimit);
+                var output = new Capture(info.RedirectStandardOutput ? worker.StandardOutput.BaseStream : null, stdoutLimit, stdoutPath);
+                var error = new Capture(info.RedirectStandardError ? worker.StandardError.BaseStream : null, stderrLimit, stderrPath);
                 var startup = Stopwatch.StartNew();
                 while (!connection.IsCompleted && !worker.HasExited && !cancel.IsCancellationRequested &&
                     startup.ElapsedMilliseconds < StartupMilliseconds)
@@ -278,8 +303,9 @@ namespace Cirnet
                     control.Dispose();
                     try { worker.Kill(); }
                     catch (InvalidOperationException) { } // The worker may have already exited.
-                    if (!worker.WaitForExit(CleanupMilliseconds)) return new Result(Outcome.CleanupUnconfirmed);
-                    return new Result(cancel.IsCancellationRequested ? Outcome.Cancelled : Outcome.StartFailed);
+                    if (!worker.WaitForExit(CleanupMilliseconds)) return Collect(new Result(Outcome.CleanupUnconfirmed),output,error,Task.CompletedTask);
+                    return Collect(new Result(cancel.IsCancellationRequested ? Outcome.Cancelled : Outcome.StartFailed),
+                        output,error,Task.CompletedTask);
                 }
 
                 var request = new LinuxRequest
@@ -307,7 +333,7 @@ namespace Cirnet
                     if (reply.IsCompletedSuccessfully && !cancel.IsCancellationRequested)
                     {
                         var result = reply.Result;
-                        if (!worker.WaitForExit(OutputGraceMilliseconds)) return new Result(Outcome.CleanupUnconfirmed);
+                        if (!worker.WaitForExit(OutputGraceMilliseconds)) return Collect(new Result(Outcome.CleanupUnconfirmed),output,error,delivery);
                         return Collect(result, output, error, delivery);
                     }
                 }
@@ -316,7 +342,8 @@ namespace Cirnet
 
                 control.Dispose();
                 bool stopped = worker.WaitForExit(CleanupMilliseconds) && worker.ExitCode == 0;
-                return new Result(stopped && cancel.IsCancellationRequested ? Outcome.Cancelled : Outcome.CleanupUnconfirmed);
+                return Collect(new Result(stopped && cancel.IsCancellationRequested ? Outcome.Cancelled : Outcome.CleanupUnconfirmed),
+                    output,error,Task.CompletedTask);
             }
         }
 

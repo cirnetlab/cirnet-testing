@@ -54,13 +54,15 @@ function Read-CirnetProductProfile($Repository, [string]$Revision, [string]$Path
     $checks = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($check in $profile.checks) {
         if ($check -isnot [Collections.IDictionary] -or
-            @($check.Keys | Where-Object { $_ -cnotin @('id', 'adapter', 'selector', 'executable', 'ownerGuide', 'dependencyRoot', 'browserRoot') }).Count -or
+            @($check.Keys | Where-Object { $_ -cnotin @('id', 'adapter', 'selector', 'executable', 'ownerGuide', 'dependencyRoot', 'browserRoot', 'artifactRoot') }).Count -or
             $check['id'] -isnot [string] -or $check.id -cnotmatch $script:identifier -or $check.id -in @('rust-test', 'rust-benchmark', 'agent-benchmark') -or
             $check['adapter'] -isnot [string] -or $check.adapter -cnotin $script:adapters.Keys -or
             $check['selector'] -isnot [string] -or $check['executable'] -isnot [string] -or
             $check['ownerGuide'] -isnot [string] -or $check.ownerGuide -cnotmatch $script:relativePath -or
             $check.ownerGuide -cnotmatch '\.md\z' -or
             ($check.Contains('dependencyRoot') -and $check.dependencyRoot -isnot [string]) -or
+            ($check.Contains('artifactRoot') -and ($check.artifactRoot -isnot [string] -or
+                $check.adapter -cnotin @('interface-unit','interface-unit-benchmark'))) -or
             ($check.Contains('browserRoot') -and ($check.adapter -cne 'playwright' -or $check.browserRoot -isnot [string])) -or
             $checks.Contains($check.id)) { throw 'The product review profile contains a duplicate or unsupported check.' }
         $checks.Add($check.id, $check)
@@ -139,6 +141,10 @@ function Get-CirnetVerificationExecutionRoot([string]$Repository) {
     if (!$localBase -or ($IsWindows -and $localBase -match '^[\\/]{2}')) {
         throw 'A local application data directory is required for verification execution.'
     }
+    # Windows can return noncanonical casing for its own known folder.
+    if ($IsWindows -and [IO.Directory]::Exists($localBase)) {
+        $localBase = (Get-Item -LiteralPath $localBase -Force).FullName
+    }
     $root = Resolve-CirnetPath $localBase 'CIRNET/runtime/verification-scratch'
     if ((Test-ContinuityInside $Repository $root) -or $root -ceq $Repository) {
         throw 'Verification execution scratch must be outside Git worktrees.'
@@ -205,6 +211,82 @@ function Get-ProductInputTree([string]$Path, [string]$Target, [switch]$SkipNodeB
     }
     [ordered]@{ path = $root; target = $Target; count = $files.Count; bytes = $total
         sha256 = Get-ContinuityValueHash $ledger.ToArray(); files = $ledger.ToArray()
+    }
+}
+
+# Interface's owner tests read the offline release cache as well as node_modules.
+# Pin the exact archives and selection in preview, then rebase only its paths in scratch.
+function Get-ProductInterfaceArtifactTree($Profile, [string]$Root) {
+    $target = 'work/.artifacts'
+    $root = Resolve-CirnetRoot ($Root ? $Root : (Join-Path $Profile.repository '.artifacts'))
+    $lock = ConvertFrom-ContinuityJson (Read-ProductSource $Profile 'integration/contracts-artifacts.json') -UniqueProperties
+    if (![IO.Directory]::Exists($root)) { throw "Interface offline artifact cache is missing at '$root'." }
+    $tree = Get-ProductInputTree $root $target
+    $ledger = @{}
+    foreach ($file in $tree.files) { $ledger[$file[0]] = $file }
+    if (!$ledger.ContainsKey('selection.json')) { throw 'Interface offline artifact cache is missing selection.json.' }
+    $selectionBytes = Read-ContinuityBytes (Join-Path $root 'selection.json') 64KB
+    if ((Get-CirnetPayloadHash -Bytes $selectionBytes) -cne $ledger['selection.json'][1]) { throw 'Interface artifact selection changed during preview.' }
+    $selection = ConvertFrom-ContinuityJson $selectionBytes -UniqueProperties
+    $keys = @('dev_npm','npm','native_crate','remote_openapi')
+    if ($selection -isnot [Collections.IDictionary] -or $selection.Count -ne $keys.Count) { throw 'Invalid Interface offline artifact selection.' }
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $null = $names.Add('selection.json')
+    $bindings = [ordered]@{}
+    foreach ($key in $keys) {
+        $entry = $lock[$key]
+        $picked = $selection[$key]
+        $filename = $entry['filename']
+        if ($filename -isnot [string] -or $filename -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$' -or
+            !$names.Add($filename) -or $picked -isnot [Collections.IDictionary] -or
+            $picked['path'] -isnot [string] -or $picked['sha256'] -cnotmatch '^[a-f0-9]{64}\z' -or
+            ($entry['sha256'] -and $entry['sha256'] -cne $picked.sha256)) {
+            throw "Interface artifact selection does not match the reviewed $key lock."
+        }
+        if (!$ledger.ContainsKey($filename)) { throw "Interface offline artifact cache is missing '$filename'." }
+        if ($ledger[$filename][1] -cne $picked.sha256) { throw "Interface offline artifact SHA256 mismatch for '$filename'." }
+        $bindings[$key] = [ordered]@{ filename = $filename; sha256 = $picked.sha256 }
+    }
+    $tree.files = @($tree.files | Where-Object { $names.Contains($_[0]) })
+    $tree.count = $tree.files.Count
+    $tree.bytes = ($tree.files | ForEach-Object { [IO.FileInfo]::new((Join-Path $root $_[0])).Length } | Measure-Object -Sum).Sum
+    $tree.sha256 = Get-ContinuityValueHash $tree.files
+    $tree.interfaceSelection = $bindings
+    $tree
+}
+
+# Assignment authoring uses operation IDs generated from the selected Remote OpenAPI.
+# A cache can have valid hashes and still belong to a different product generation.
+function Assert-ProductInterfaceOpenApi($Profile, $ArtifactTree) {
+    $binding = 'src/services/api/assignmentDocuments.ts'
+    if (!$Profile.inventory.ContainsKey($binding)) { return }
+    $source = [Text.Encoding]::UTF8.GetString((Read-ProductSource $Profile $binding))
+    $required = @([regex]::Matches($source, "callOperation\(apiClient,\s*'([A-Za-z][A-Za-z0-9]*)'") |
+        ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    if (!$required.Count) { return }
+
+    $artifact = $ArtifactTree.interfaceSelection['remote_openapi']
+    $path = Resolve-CirnetPath $ArtifactTree.path $artifact.filename
+    $bytes = Read-ContinuityBytes $path 16MB
+    if ((Get-CirnetPayloadHash -Bytes $bytes) -cne $artifact.sha256) {
+        throw 'Interface Remote OpenAPI changed during preview.'
+    }
+    $openApi = ConvertFrom-ContinuityJson $bytes -UniqueProperties
+    if ($openApi -isnot [Collections.IDictionary] -or $openApi['paths'] -isnot [Collections.IDictionary]) {
+        throw 'The Interface cache does not contain a valid Remote OpenAPI paths object.'
+    }
+    $operationIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($methods in $openApi.paths.Values) {
+        if ($methods -isnot [Collections.IDictionary]) { continue }
+        foreach ($operation in $methods.Values) {
+            if ($operation -is [Collections.IDictionary] -and $operation['operationId'] -is [string]) {
+                $null = $operationIds.Add($operation.operationId)
+            }
+        }
+    }
+    $missing = @($required | Where-Object { !$operationIds.Contains($_) })
+    if ($missing.Count) {
+        throw "Incompatible Interface inputs for the selected commit: cached Remote OpenAPI '$path' is missing $($missing -join ', '). Prepare the matching Contracts SDK, native crate and Remote OpenAPI from the Interface build inputs before previewing again."
     }
 }
 
@@ -315,7 +397,10 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
     $entry = $null
     $effects = 'Node runs the reviewed committed source and may load reviewed local JavaScript or native dependencies.'
     if ($manifest['name'] -ceq '@cirnet/web') {
-        $Environment.CIRNET_ARTIFACTS_DIR = '<run-directory>/artifacts'
+        # Interface unit harness allocations contain disposable test trees and caches.
+        $Environment.CIRNET_ARTIFACTS_DIR = if ($Check.adapter -cin @('interface-unit','interface-unit-benchmark')) {
+            '<run-directory>/temp/interface-test-artifacts'
+        } else { '<run-directory>/artifacts' }
         $Environment.CIRNET_ARTIFACTS_CONTEXT = ConvertTo-Json -Compress -InputObject ([ordered]@{
             version = 1; owner = "git:$($Profile.repository)"; roots = @($Profile.repository)
         })
@@ -434,6 +519,23 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
             throw 'The selected tool is missing from the existing node_modules directory.'
         }
         $inputs += $nodeModules
+    }
+    if ($Check.adapter -cin @('interface-unit','interface-unit-benchmark') -and
+        $Profile.inventory.ContainsKey('integration/contracts-artifacts.json')) {
+        $artifactRoot = $Check['artifactRoot']
+        $cacheKey = "interface-offline-artifacts:$artifactRoot"
+        if (!$Profile.inputCache.Contains($cacheKey)) {
+            $Profile.inputCache[$cacheKey] = Get-ProductInterfaceArtifactTree $Profile $artifactRoot
+        }
+        $artifactTree = $Profile.inputCache[$cacheKey]
+        if ($Check.selector -ceq 'all' -or $Check.selector -ceq 'tests' -or $Check.selector.StartsWith('tests/', [StringComparison]::Ordinal)) {
+            $validationKey = "$cacheKey/validated"
+            if (!$Profile.inputCache.Contains($validationKey)) {
+                Assert-ProductInterfaceOpenApi $Profile $artifactTree
+                $Profile.inputCache[$validationKey] = $true
+            }
+        }
+        $inputs += $artifactTree
     }
     [ordered]@{ arguments = $arguments; parser = $parser; tools = @(); inputs = $inputs; effects = $effects; benchmark = $benchmark }
 }
@@ -608,6 +710,9 @@ function Initialize-CirnetProductRun($Selected, [string]$Directory, [Threading.C
     foreach ($name in @('temp', 'home', 'artifacts')) {
         [void][IO.Directory]::CreateDirectory((Resolve-CirnetPath -Root $Directory -Relative $name))
     }
+    if ($Selected.environment['CIRNET_ARTIFACTS_DIR'] -ceq '<run-directory>/temp/interface-test-artifacts') {
+        [void][IO.Directory]::CreateDirectory((Resolve-CirnetPath $Directory 'temp/interface-test-artifacts'))
+    }
     if ($Selected.environment['GIT_CONFIG_GLOBAL']) {
         $config = Resolve-CirnetPath -Root $Directory -Relative 'home/.gitconfig'
         $gitRoot = if ($IsWindows) { $plan.repository.Replace('\', '/') } else { $plan.repository }
@@ -649,6 +754,18 @@ function Initialize-CirnetProductRun($Selected, [string]$Directory, [Threading.C
                     if ($LASTEXITCODE -ne 0) { throw 'Could not restore execute permission for the staged esbuild tool.' }
                 }
             }
+        }
+        if ($tree.Contains('interfaceSelection')) {
+            $localSelection = [ordered]@{}
+            foreach ($binding in $tree.interfaceSelection.GetEnumerator()) {
+                $localSelection[$binding.Key] = [ordered]@{
+                    path = Resolve-CirnetPath $targetRoot $binding.Value.filename
+                    sha256 = $binding.Value.sha256
+                }
+            }
+            [IO.File]::WriteAllText((Join-Path $targetRoot 'selection.json'),
+                ((ConvertTo-Json -InputObject $localSelection -Depth 6 -Compress) + [char]10),
+                [Text.UTF8Encoding]::new($false))
         }
     }
     foreach ($tool in $plan.toolchain + $plan.commands) {
