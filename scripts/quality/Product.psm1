@@ -141,6 +141,10 @@ function Get-CirnetVerificationExecutionRoot([string]$Repository) {
     if (!$localBase -or ($IsWindows -and $localBase -match '^[\\/]{2}')) {
         throw 'A local application data directory is required for verification execution.'
     }
+    # Windows can return noncanonical casing for its own known folder.
+    if ($IsWindows -and [IO.Directory]::Exists($localBase)) {
+        $localBase = (Get-Item -LiteralPath $localBase -Force).FullName
+    }
     $root = Resolve-CirnetPath $localBase 'CIRNET/runtime/verification-scratch'
     if ((Test-ContinuityInside $Repository $root) -or $root -ceq $Repository) {
         throw 'Verification execution scratch must be outside Git worktrees.'

@@ -147,7 +147,9 @@ test('benchmark fixture receives verified, local artifact inputs', () => {
 
     $discovery = Invoke-Product 'Discover'
     Assert-Test ($discovery.status -ceq 'PASS') "Product discovery failed: $($discovery['reason'])"
-    Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test' -and $_.availability -ceq 'AVAILABLE' }).Count -eq 1) 'A reviewed manifest script was not discovered.'
+    $reviewed = @($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test' })
+    $discoveryReason = ($reviewed | ForEach-Object { $_.reason }) -join ', '
+    Assert-Test (@($reviewed | Where-Object { $_.availability -ceq 'AVAILABLE' }).Count -eq 1) "A reviewed manifest script was not discovered. $discoveryReason"
     Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test:unsafe' -and $_.availability -ceq 'BLOCKED' }).Count -eq 1) 'A script requiring a shell was offered for execution.'
     $preview = Invoke-Product 'Preview' @{ checkId = 'npm:test' }
     Assert-Test ($preview.status -ceq 'PASS' -and $preview.result.commands[0].arguments[0] -ceq '--test' -and
