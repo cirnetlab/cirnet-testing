@@ -112,7 +112,7 @@ try {
     $env:CIRNET_ARTIFACTS_SESSION = $shared.directory
     $sharedAgain = Invoke-Storage @('-Action','ResolveArtifacts')
     Assert ($shared.markerSha256 -ceq $sharedAgain.markerSha256 -and $shared.context.roots.Count -eq 3) 'Shared session did not resume.'
-    Assert ((Split-Path -Parent $shared.directory) -ceq (Join-Path $root 'cirnet-testing-storage/shared-builds').Replace('/', [IO.Path]::DirectorySeparatorChar)) 'Shared namespace differs.'
+    Assert ((Split-Path -Parent $shared.directory) -ceq (Join-Path $root '.cirnet-build-output/cirnet-shared-repository').Replace('/', [IO.Path]::DirectorySeparatorChar)) 'Shared namespace differs.'
     $env:CIRNET_ARTIFACTS_CONTEXT = $env:CIRNET_ARTIFACTS_SESSION = $null
 
     $unowned = Join-Path $first.parent 'cirnet-unowned'

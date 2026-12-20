@@ -149,8 +149,16 @@ try {
 
     $preview = (Verification 'Preview' @{checkId = 'rust-benchmark'}).result
     $measurement = Verification 'Run' (New-AuthorizedRequest $preview)
-    Assert-Test ($measurement.status -eq 'PASS' -and $measurement.result.benchmark.sampleCount -eq 5 -and
-        @($measurement.result.benchmark.samplesMs | Where-Object { $_ -gt 0 }).Count -eq 5) "Real software benchmark did not measure five bounded samples: $($measurement['reason'])"
+    Assert-Test ($measurement.status -eq 'PASS' -and $measurement.result.benchmark.sampleCount -eq 20 -and
+        @($measurement.result.benchmark.samplesMs | Where-Object { $_ -gt 0 }).Count -eq 20) "Real software benchmark did not measure twenty bounded samples: $($measurement['reason'])"
+    $orderedSamples = @($measurement.result.benchmark.samplesMs | Sort-Object)
+    $metrics = $measurement.result.benchmark
+    Assert-Test ($metrics.sampleResources.Count -eq 20 -and $metrics.sampleResources[0].durationMs -eq $metrics.samplesMs[0] -and
+        $metrics.sampleResources[19].durationMs -eq $metrics.samplesMs[19]) 'Measured resource samples are not aligned with latency.'
+    Assert-Test ($metrics.p90Ms -eq $orderedSamples[17] -and $metrics.p95Ms -eq $orderedSamples[18] -and
+        $metrics.p99Ms -eq $orderedSamples[19] -and $metrics.totalMs -gt 0 -and $metrics.throughput -gt 0 -and
+        $metrics.standardDeviationMs -ge 0) 'Benchmark distribution statistics are incomplete or inconsistent.'
+    Assert-Test ([Math]::Abs($measurement.result.benchmark.medianMs - (($orderedSamples[9] + $orderedSamples[10]) / 2.0)) -lt 0.000001) 'Even-sample median did not average the two middle measurements.'
     $second = Verification 'Run' (New-AuthorizedRequest $preview)
     $comparison = Verification 'Compare' @{runId = $second.result.runId; baselineRunId = $measurement.result.runId}
     Assert-Test ($comparison.status -eq 'PASS' -and $comparison.result.compatible -and $null -ne $comparison.result.deltaMs) 'Compatible software measurements did not compare.'

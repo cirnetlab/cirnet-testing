@@ -90,8 +90,8 @@ void DashboardPreferencesTest::persistentLifecycle()
         QVERIFY2(unconfigured.open(shell, script, otherCheckout, {}, unexpectedChoice, noRepair),
                  qPrintable(unconfigured.notice()));
         QCOMPARE(QDir::fromNativeSeparators(unconfigured.global().fileName()),
-                 fresh + "/CIRNET_STORAGE/cirnet-testing-storage/dashboard/dashboard.ini");
-        QVERIFY(QFileInfo(fresh + "/CIRNET_STORAGE/cirnet-testing-storage/dashboard/storage.json").isFile());
+                 fresh + "/CIRNET_STORAGE/.cirnet/storage-archives/cirnet-testing/dashboard/dashboard.ini");
+        QVERIFY(QFileInfo(fresh + "/CIRNET_STORAGE/.cirnet/storage-archives/cirnet-testing/dashboard/storage.json").isFile());
         QVERIFY(!QFileInfo::exists(fresh + "/CIRNET/storage.json"));
     }
     qputenv("LOCALAPPDATA", QFile::encodeName(profile));
@@ -104,7 +104,7 @@ void DashboardPreferencesTest::persistentLifecycle()
     QVERIFY(!locatorBytes.isEmpty());
     QCOMPARE(QJsonDocument::fromJson(locatorBytes).object().size(), 2);
     const auto paths = cli({"-Action", "Dashboard"}).value("result").toObject();
-    const auto canonical = first + "/cirnet-testing-storage/dashboard/dashboard.ini";
+    const auto canonical = first + "/.cirnet/storage-archives/cirnet-testing/dashboard/dashboard.ini";
     QCOMPARE(QDir::fromNativeSeparators(paths.value("settings").toString()), canonical);
     const auto key = paths.value("worktreeKey").toString();
     QVERIFY(!key.isEmpty());
@@ -173,7 +173,7 @@ void DashboardPreferencesTest::persistentLifecycle()
 
     const QStringList configureSecond{"-Action", "Configure", "-Root", second};
     const auto stale = cli(configureSecond);
-    const auto destination = second + "/cirnet-testing-storage/dashboard/dashboard.ini";
+    const auto destination = second + "/.cirnet/storage-archives/cirnet-testing/dashboard/dashboard.ini";
     QVERIFY(writeFile(destination, "[General]\nfontSize=16\n"));
     QCOMPARE(apply(configureSecond, stale).value("status").toString(), "BLOCKED");
     const auto conflict = cli(configureSecond);
@@ -235,7 +235,7 @@ void DashboardPreferencesTest::persistentLifecycle()
     }
     const QStringList transfer{"-Action", "TransferDashboard", "-Root", second, "-TargetRoot", third};
     QCOMPARE(apply(transfer, cli(transfer)).value("status").toString(), "PASS");
-    const auto thirdIni = third + "/cirnet-testing-storage/dashboard/dashboard.ini";
+    const auto thirdIni = third + "/.cirnet/storage-archives/cirnet-testing/dashboard/dashboard.ini";
     QCOMPARE(readFile(thirdIni), readFile(destination));
     QVERIFY(writeFile(thirdIni, "[General]\nfontSize=15\n"));
     const QStringList keepThird{"-Action", "Configure", "-Root", third, "-KeepDashboardSettings"};

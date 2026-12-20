@@ -131,11 +131,16 @@ worktree and explicit checkpoint root.
 Single-repository build sessions use
 `<root>/.cirnet-build-output/<repository-id>/<allocated-session>/`.
 Multi-repository sessions use
-`<root>/cirnet-testing-storage/shared-builds/<allocated-session>/`.
+`<root>/.cirnet-build-output/cirnet-shared-repository/<allocated-session>/`.
 Testing and software Benchmark runs use `verification/v1` inside their
 session. Keep tool caches, fixtures, logs and scratch inside the session.
 An existing `cirnet-rules` checkpoint retains its namespace and seal.
 Historical build output remains at its original path.
+Append each source change to `.cirnet/tasks/<repository-id>/source-update-history.log`
+and `.cirnet/tasks/cirnet-shared-repository/source-update-history.log`. The latter
+is the organization-wide AI session history. Include UTC, task ID, repository,
+changed files and verification. CLI help startup and native software benchmarks
+use one warmup and 20 measured runs.
 
 In **General**, validate the shared root and repository discovery folder
 before saving. One confirmed profile configures all eligible repositories.
@@ -179,7 +184,7 @@ snapshot. Its `snapshots/<checkpoint-id>/` directory contains `task.md`,
 #### Dashboard settings
 
 The Dashboard, both launchers and the Storage CLI resolve the same directory,
-`<root>/cirnet-testing-storage/dashboard/`. Qt saves preferences in
+`<root>/.cirnet/storage-archives/cirnet-testing/dashboard/`. Qt saves preferences in
 `dashboard.ini`. Appearance and language are shared, and filters, connection
 details and local tool bindings are scoped to the launch worktree. The
 root-local `storage.json` holds the repository discovery preference.

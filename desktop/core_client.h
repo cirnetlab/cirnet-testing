@@ -14,6 +14,7 @@ struct DashboardConnection {
     bool installed = false;
     bool isolatedAuthoring = false;
     QString verificationStorage;
+    QString storageRoot;
 };
 
 class CoreClient final : public QObject {

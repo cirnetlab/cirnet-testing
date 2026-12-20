@@ -193,8 +193,88 @@ $run | ConvertTo-Json -Compress |
     pwsh -NoProfile -NonInteractive -File scripts/run-verification.ps1 -Action Run @target
 ```
 
+Trong **Cấu hình** của Testing hoặc **Chi tiết cấu hình** của Benchmark,
+có thể gõ hoặc bấm mũi tên để chọn **Kho mã**, **Commit đã ghim**,
+**Hồ sơ sản phẩm** và **Trình biên dịch Rust đã đối chiếu**. Khi chọn kho,
+Dashboard quét lịch sử Git cục bộ và hồ sơ đã lưu ở chế độ nền.
+**Làm mới danh sách** đọc lại các thay đổi. Chọn một mục sẽ điền đường dẫn
+hoặc SHA đầy đủ.
+
+- Thêm kho trong **Kho mã** bằng **Thêm liên kết** hoặc **Quét và thêm**, hoặc dùng **Duyệt…**
+  trong Testing hay Benchmark. Kho quét thành công tại đó được ghi nhớ cục bộ.
+- Danh sách commit lấy từ lịch sử Git cục bộ. Commit thay đổi hoặc fetch ref
+  cần dùng rồi làm mới. Có thể dán SHA đầy đủ của commit cục bộ cũ hơn.
+- Danh sách hồ sơ lọc theo kho và commit đã chọn. Bấm **Tạo hồ sơ kiểm thử
+  phần mềm**, lưu và gắn hồ sơ đã rà soát trong **Công cụ & Môi trường**,
+  hoặc dùng **Duyệt…** để thêm tệp JSON tương thích.
+- Danh sách trình biên dịch gồm toolchain Rust đã cài và đường dẫn thực thi
+  cục bộ chọn bằng **Duyệt…** hoặc liên kết trong **Công cụ & Môi trường**.
+
+Trong tab **Phiên AI** của Testing, gõ Task ID hoặc chọn ID đã dùng gần đây.
+Gõ ID rồi rời ô nhập để lưu vào danh sách gần đây.
+
+Với CLI, Interface, Contracts, Remote và Database, chọn kho mã và commit
+chính xác, rồi dùng **Tạo hồ sơ kiểm thử phần mềm** trong cấu hình. Công cụ tạo
+hồ sơ nháp từ các phép kiểm đã commit và lưu trong output Storage đã cấp. Rà
+lại chương trình, phụ thuộc, phạm vi kiểm thử và kho liên quan trước khi xem
+trước và duyệt lệnh. Rust có bộ test đầy đủ, từng bộ test tích hợp, kiểm tra
+biên dịch và Clippy. Interface có các nhóm unit test, script test, TypeScript,
+kiểm tra hợp đồng và ranh giới, nhóm kiểm thử trình duyệt và build production.
+Remote ghim commit của Contracts và Database; thiếu công cụ hoặc phụ thuộc đã
+rà soát thì phép kiểm bị chặn.
+
+Benchmark bộ test Cargo release (kể cả toàn bộ target), kiểm tra Cargo đã
+làm nóng, các nhóm unit test Interface, kiểm tra TypeScript và build Vite
+production đo 20 lượt sau một lượt làm nóng, bao gồm chi phí của lệnh đã mô
+tả. Workload CLI help và tìm linh kiện vẫn có. Báo cáo có mẫu đo gốc hiển thị p50, p90, p95, p99, nhỏ nhất,
+lớn nhất, trung bình, khoảng biến thiên, độ lệch chuẩn, phương sai, tổng thời
+gian, hệ số biến thiên và số lượt workload mỗi giây. Tiến trình đã hoàn tất
+có thêm thời gian CPU user/kernel, mức sử dụng CPU so với một lõi và bộ nhớ
+đỉnh. Linux đo RSS lớn nhất của tiến trình con đã thu hồi; Windows đo bộ nhớ
+commit đỉnh của job. Hai cách đo bộ nhớ có định nghĩa riêng. Trên Linux còn có số lỗi trang nhẹ/nặng,
+số thao tác nhập/xuất hệ thống tệp và chuyển ngữ cảnh tự nguyện/không tự nguyện.
+Trên Windows có lỗi trang của job, số tiến trình, số thao tác và byte I/O.
+Runner ghi tài nguyên từng mẫu, số ca và thời lượng từng bộ kiểm thử được
+báo cáo, cùng dung lượng artifact đã xác minh. Chỉ số chưa đo không có giá trị.
+Kết quả Testing và Measurements của Benchmark có biểu đồ đường, bậc, miền,
+cột, phân bố, hộp, bản đồ nhiệt và phân tán, kèm chi tiết khi rê chuột. Mỗi
+biểu đồ có đường trục rõ ràng, vạch chia, tên trục, đơn vị và số quan sát có
+dữ liệu. Nút **Dữ liệu…** mở giá trị và nhãn từng quan sát. Khi chỉ có một
+giá trị ghi nhận, biểu đồ ghi giá trị trực tiếp. Cả tám kiểu vẫn chọn được.
+Kiểu đường, bậc và miền hiển thị các điểm riêng lẻ đến khi có quan sát liên
+tiếp; biểu đồ hộp một giá trị thu về giá trị đã ghi nhận và bản đồ nhiệt một
+giá trị hiển thị một ô. Các quan sát thiếu để trống. Khi lượt chạy kết thúc trước khi đo đủ mẫu, trang
+Measurements ghi số mẫu chưa hoàn tất. Mở **Chẩn đoán thực thi** để xem các
+bước chạy đã quan sát riêng với mẫu đo benchmark.
+Lịch sử benchmark tương thích có biên độ độ trễ và xu hướng tài nguyên.
+Báo cáo JSON trình duyệt có kết quả đúng kỳ vọng, ngoài kỳ vọng, không ổn định,
+bỏ qua, số lượt thử và thời lượng. Báo cáo component palette của chủ dự án có
+độ trễ tìm kiếm theo quy mô, truy vấn, số kết quả, thời gian tạo chỉ mục,
+các pha thumbnail CPU và vòng đời tài nguyên mô hình.
+Biểu đồ bộ nhớ hiển thị giá trị đỉnh theo mẫu hoặc bước chạy. Báo cáo tổng hợp
+của chủ dự án chỉ hiện chỉ số được cung cấp. Phép đo phần mềm chưa chứng minh
+hiệu năng thiết bị vật lý.
+
+Testing và Benchmark đặt mã nguồn, phụ thuộc, tệp build trung gian và chương
+trình thực thi trong thư mục tạm cục bộ thuộc dữ liệu ứng dụng. CIRNET Storage
+đã chọn vẫn lưu trạng thái lượt chạy, báo cáo, log và artifact chủ dự án.
+Runner xóa thư mục thực thi cục bộ sau lượt chạy thành công, thất bại hoặc
+bị hủy khi việc dọn tiến trình đã được xác nhận. Nếu chưa xác nhận dọn tiến
+trình hoặc không xóa được thư mục tạm, runner giữ lại thư mục và ghi lý do.
+Unit test Interface còn ghim lựa chọn artifact Contracts ngoại tuyến và bốn
+tệp cache đã rà soát theo SHA-256 khi xem trước; runner sao chép chúng và đổi
+đường dẫn lựa chọn sang thư mục tạm cục bộ. Phép kiểm Interface đã rà soát có
+thể đặt `artifactRoot` tuyệt đối chứa `selection.json` và các artifact đã khóa,
+cùng `dependencyRoot` tương ứng. Khi revision sử dụng API giao bài, bước xem
+trước kiểm tra các operation tương ứng trong Remote OpenAPI.
+**Nhật ký chạy** mở cửa sổ cập nhật
+trong và sau Testing hoặc Benchmark. Thư mục báo cáo mỗi lượt chứa
+`run-events.jsonl` có thời gian (staging, lệnh, mẫu đã đo, kết quả) cùng
+`*.stdout.log` và `*.stderr.log` của từng lệnh, ghi khi output xuất hiện.
+Lượt gián đoạn giữ phần log trong giới hạn, ghi độ đầy đủ và hash.
+
 Chọn `rust-benchmark` để đo phần mềm. Engine chạy khởi động một lần và đo
-năm lần. `History` liệt kê các lượt chạy đã hoàn tất gần đây. Với màn hình
+20 lần. `History` liệt kê các lượt chạy đã hoàn tất gần đây. Với màn hình
 theo dõi và báo cáo, `Activity` đọc một trang trạng thái đang chạy, bị gián
 đoạn hoặc đã hoàn tất từ kho bằng chứng cục bộ đã chọn. Lệnh nhận `kind`,
 `status`, `state` (`active`, `completed` hoặc `interrupted`), `search`,
@@ -610,4 +690,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 37a260f35b3fc58711dfb7b53d8e42c4b56b021afe370d880d4e9f335e428abd -->
+<!-- source-sha256: 4e05a7fcd43158ecf0920a84c1cea992f0073044689309de541585cf7a7fcfe5 -->

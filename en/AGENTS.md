@@ -39,6 +39,9 @@ Use Vietnamese for translation review or on request.
 
 ## Work within scope
 
+- Append each actual source update to `.cirnet/tasks/<repository-id>/source-update-history.log`
+  and `.cirnet/tasks/cirnet-shared-repository/source-update-history.log` in resolved CIRNET Storage. Include UTC, task ID, repository, files and verification. Keep generated working files in the allocated `.cirnet-build-output` session.
+
 - Make the smallest maintainable change. Preserve validation, authorization,
   timeouts, cancellation, cleanup, integrity and safety.
 - Follow local style and tools. Remove only newly obsolete code after checking uses.

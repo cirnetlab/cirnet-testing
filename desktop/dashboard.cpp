@@ -1,6 +1,7 @@
 #include "dashboard.h"
 #include "dashboard_icons.h"
 #include "dashboard_columns.h"
+#include "dashboard_color_contrast.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_activity.h"
@@ -453,6 +454,14 @@ void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
         line(10, point, 15, edge);
         break;
     }
+    case 18:
+        painter.drawPolygon(QPolygonF{QPointF(10, 2.5), QPointF(18, 17), QPointF(2, 17)});
+        line(10, 7, 10, 11); line(10, 14, 10, 14.2);
+        break;
+    case 19:
+        painter.drawEllipse(QRectF(3, 3, 14, 14));
+        line(10, 7, 10, 7.2); line(10, 10, 10, 14);
+        break;
     case 13:
         painter.drawEllipse(QRectF(2.75, 2.75, 10.25, 10.25));
         line(11.5, 11.5, 17, 17);
@@ -482,10 +491,11 @@ void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
 
 class NavigationIconEngine final : public QIconEngine {
 public:
-    NavigationIconEngine(int index, QColor ink, const QAbstractButton *button = nullptr)
-        : index_(index), ink_(std::move(ink)), button_(button) {}
+    NavigationIconEngine(int index, QColor ink, const QWidget *widget = nullptr,
+                         QPalette::ColorRole role = QPalette::ButtonText)
+        : index_(index), ink_(std::move(ink)), widget_(widget), role_(role) {}
 
-    QIconEngine *clone() const override { return new NavigationIconEngine(index_, ink_, button_); }
+    QIconEngine *clone() const override { return new NavigationIconEngine(index_, ink_, widget_, role_); }
 
     void paint(QPainter *painter, const QRect &rect, QIcon::Mode, QIcon::State) override
     {
@@ -493,7 +503,7 @@ public:
         painter->save();
         painter->translate(rect.x() + (rect.width() - size) / 2.0, rect.y() + (rect.height() - size) / 2.0);
         painter->scale(size / 20.0, size / 20.0);
-        const auto color = button_ ? button_->palette().color(QPalette::ButtonText) : ink_;
+        const auto color = widget_ ? widget_->palette().color(role_) : ink_;
         paintNavigationGlyph(*painter, index_, color);
         painter->restore();
     }
@@ -521,13 +531,30 @@ public:
 private:
     int index_;
     QColor ink_;
-    QPointer<const QAbstractButton> button_;
+    QPointer<const QWidget> widget_;
+    QPalette::ColorRole role_;
 };
 
 QIcon navigationIcon(int index, const QColor &ink)
 {
     return QIcon(new NavigationIconEngine(index, ink));
 }
+}
+
+QIcon dashboardFeatureIcon(QStyle::StandardPixmap symbol, const QWidget *widget)
+{
+    int index = 8;
+    switch (symbol) {
+    case QStyle::SP_ComputerIcon: index = 7; break;
+    case QStyle::SP_DirIcon:
+    case QStyle::SP_DirOpenIcon: index = 1; break;
+    case QStyle::SP_FileDialogListView: index = 2; break;
+    case QStyle::SP_DialogApplyButton: index = 6; break;
+    case QStyle::SP_MessageBoxWarning: index = 18; break;
+    case QStyle::SP_MessageBoxInformation: index = 19; break;
+    default: break;
+    }
+    return QIcon(new NavigationIconEngine(index, {}, widget, QPalette::WindowText));
 }
 
 void setDashboardDisclosureIcon(QAbstractButton *button, bool expanded)
@@ -2410,6 +2437,11 @@ void Dashboard::applyAppearance()
     theme["ink"] = appearance_.effectiveForeground().name();
     theme["accent"] = appearance_.effectiveAccent().name();
     theme["focus"] = theme["accent"];
+    // Chart paint colors must not inherit the softer selection fill from item views.
+    setProperty("dashboardChartAccent", QColor(theme["accent"]));
+    const QColor selection(theme["selection"]), ink(theme["ink"]);
+    theme["selectionInk"] = DashboardColorContrast::contrastRatio(selection, ink) >= 4.5
+        ? ink.name() : DashboardColorContrast::contrastingText(selection).name();
     theme["chevron"] = appearance_.effectiveBackground().lightness() >= 120 ? "light" : "dark";
     searchButton_->setIcon(navigationIcon(13, QColor(theme["ink"])));
     const auto density = appearance_.density;
@@ -2439,7 +2471,10 @@ void Dashboard::applyAppearance()
     colors.setColor(QPalette::Text, QColor(theme.value("ink")));
     colors.setColor(QPalette::ButtonText, QColor(theme.value("ink")));
     colors.setColor(QPalette::Highlight, QColor(theme.value("accent")));
-    colors.setColor(QPalette::HighlightedText, QColor(theme.value("panel")));
+    colors.setColor(QPalette::HighlightedText, DashboardColorContrast::contrastingText(QColor(theme.value("accent"))));
+    colors.setColor(QPalette::Button, QColor(theme.value("panel")));
+    colors.setColor(QPalette::ToolTipBase, QColor(theme.value("panel")));
+    colors.setColor(QPalette::ToolTipText, QColor(theme.value("ink")));
     colors.setColor(QPalette::Mid, QColor(theme.value("line")));
     setPalette(colors);
 
@@ -2456,7 +2491,7 @@ void Dashboard::applyAppearance()
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
         }
         QWidget#planningScrollSurface, QScrollArea#benchmarkMeasurementsScroll,
-        QWidget#benchmarkMeasurementsViewport, QWidget#benchmarkMeasurementsSurface { background: @panel@; }
+        QWidget#benchmarkMeasurementsViewport { background: @panel@; }
         QFrame#benchmarkMetric {
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
         }
@@ -2572,7 +2607,16 @@ void Dashboard::applyAppearance()
         QMenu#dashboardCardOptions::indicator:checked { image: url(:/cirnet/icons/check-@chevron@.svg); }
         QMenu::right-arrow { image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 8px; height: 12px; }
         QMenu::left-arrow { image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 8px; height: 12px; }
-        QComboBox QAbstractItemView { background: @panel@; color: @ink@; selection-background-color: @selection@; }
+        QComboBox QAbstractItemView {
+            background-color: @panel@; color: @ink@; border: 1px solid @line@;
+            selection-background-color: @selection@; selection-color: @selectionInk@;
+        }
+        QComboBox QAbstractItemView::item { padding: 4px 7px; min-height: 18px; }
+        QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {
+            background-color: @selection@; color: @selectionInk@; border-color: @selection@;
+        }
+        QMenu::item:selected { background-color: @selection@; color: @selectionInk@; }
+        QToolTip { background-color: @panel@; color: @ink@; border: 1px solid @line@; padding: 5px; }
         QFrame#panelDivider { color: @line@; }
         QPushButton#settingsColorDefault {
             color: @muted@; background: transparent; border: 1px solid transparent;

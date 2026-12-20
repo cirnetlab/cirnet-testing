@@ -224,6 +224,7 @@ bool DashboardPreferences::loadSettings(const QJsonObject &reply, const QString 
     }
     notice_ = result.value("warning").toString();
     verificationStorage_ = result.value("verificationStorage").toString();
+    storageRoot_ = result.value("root").toString();
 
     QByteArray original;
     Values values;

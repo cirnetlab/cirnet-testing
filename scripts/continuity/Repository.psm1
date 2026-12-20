@@ -155,7 +155,7 @@ function Get-CirnetDashboardPaths($Repository, $Configuration) {
         $profileHome = Split-Path -Parent (Split-Path -Parent (Get-CirnetStorageConfigPath))
         Resolve-CirnetPath $profileHome 'CIRNET_STORAGE'
     }
-    $directory = Resolve-CirnetPath $root 'cirnet-testing-storage/dashboard'
+    $directory = Resolve-CirnetPath $root '.cirnet/storage-archives/cirnet-testing/dashboard'
     Assert-CirnetStoragePath $Repository $directory
     @{
         root = $root

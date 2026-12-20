@@ -2,11 +2,13 @@
 
 #include "core_client.h"
 
+#include <QStringList>
 #include <QWidget>
 #include <memory>
 
 class QSettings;
 
+QStringList dashboardRustCompilerChoices(const QStringList &preferred);
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath);
 
 struct WorkspaceRepository {

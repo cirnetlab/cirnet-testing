@@ -12,7 +12,7 @@ $script:taskKeyPattern = '^[0-9a-f]{32}\z'
 
 function Get-CirnetArtifactParent($Repository, $Configuration, [switch]$Shared) {
     if (!$Shared) { return Get-CirnetStorageNamespace $Repository $Configuration artifacts }
-    $parent = Resolve-CirnetPath $Configuration.root 'cirnet-testing-storage/shared-builds'
+    $parent = Resolve-CirnetPath $Configuration.root '.cirnet-build-output/cirnet-shared-repository'
     Assert-CirnetStoragePath $Repository $parent
     $parent
 }
@@ -88,16 +88,26 @@ function Get-CirnetArtifactWorkspace {
     [Array]::Sort($roots, [StringComparer]::Ordinal)
     foreach ($checkout in $participants) { $null = Get-CirnetRepositoryId $checkout }
     $parent = Get-CirnetArtifactParent $Repository $configuration -Shared:($roots.Count -gt 1)
+    $context = [ordered]@{ version = 1; owner = "git:$($Repository.root)"; roots = $roots }
+    $identity = Get-ContinuityValueHash @{ context = $context; taskKey = [string]$TaskKey; purpose = $Purpose }
+    if ($roots.Count -gt 1) {
+        $legacyParent = Resolve-CirnetPath $configuration.root 'cirnet-testing-storage/shared-builds'
+        $name = "cirnet-$($identity.Substring(0,20))"
+        $legacySession = Resolve-CirnetPath $legacyParent $name
+        $newSession = Resolve-CirnetPath $parent $name
+        if (($Session -and (Split-Path -Parent (Resolve-CirnetRoot $Session)) -ceq $legacyParent) -or
+            (!$Session -and [IO.Directory]::Exists($legacySession) -and ![IO.Directory]::Exists($newSession))) {
+            $parent = $legacyParent
+        }
+    }
     foreach ($checkout in $participants) { Assert-CirnetStoragePath $checkout $parent }
 
     if ($env:CIRNET_ARTIFACTS_DIR -and (Resolve-CirnetRoot $env:CIRNET_ARTIFACTS_DIR) -cne $parent) {
         throw 'CIRNET_ARTIFACTS_DIR differs from the resolved artifact namespace.'
     }
-    $context = [ordered]@{ version = 1; owner = "git:$($Repository.root)"; roots = $roots }
     if ($inherited -and (Get-ContinuityValueHash $inherited) -cne (Get-ContinuityValueHash $context)) {
         throw 'CIRNET_ARTIFACTS_CONTEXT differs from the resolved artifact owner or repository set.'
     }
-    $identity = Get-ContinuityValueHash @{ context = $context; taskKey = [string]$TaskKey; purpose = $Purpose }
     $directory = if ($Session) { Resolve-CirnetRoot $Session }
         else { Resolve-CirnetPath $parent "cirnet-$($identity.Substring(0,20))" }
     if ((Split-Path -Parent $directory) -cne $parent) { throw 'The selected artifact session is outside its resolved namespace.' }
@@ -165,7 +175,8 @@ function Assert-CirnetArtifactFixturePath([string]$Path) {
 
 function Get-CirnetArtifactVerificationStores($Repository, $Configuration) {
     foreach ($parent in @((Get-CirnetArtifactParent $Repository $Configuration),
-                         (Get-CirnetArtifactParent $Repository $Configuration -Shared))) {
+                         (Get-CirnetArtifactParent $Repository $Configuration -Shared),
+                         (Resolve-CirnetPath $Configuration.root 'cirnet-testing-storage/shared-builds'))) {
         if (![IO.Directory]::Exists($parent)) { continue }
         foreach ($entry in ([IO.DirectoryInfo]::new($parent).EnumerateDirectories() | Select-Object -First 4096)) {
             if ($entry.Name -cnotmatch $script:sessionPattern -or $entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }

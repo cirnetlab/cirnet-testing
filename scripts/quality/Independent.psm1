@@ -27,14 +27,14 @@ $script:prerequisites = @(
 $script:environmentNames = @('SystemRoot', 'SystemDrive', 'ComSpec', 'WINDIR', 'PATH', 'LIB', 'LIBPATH', 'INCLUDE',
     'WindowsSdkDir', 'WindowsSDKVersion', 'VCINSTALLDIR', 'VCToolsInstallDir')
 $script:requestKeys = @{
-    Discover = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
+    Discover = @(); ConfigurationChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
     Status = @('runId'); Cancel = @('runId'); History = @(); Export = @('runId')
     Compare = @('runId', 'baselineRunId')
     Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories')
 }
 $script:logLimit = 256KB
 $script:reportLimit = 256KB
-$script:sampleCount = 5
+$script:sampleCount = 20
 $script:workload = 'valid_tree_is_read_only'
 $script:windowsSuffix = if ($IsWindows) { '.exe' } else { '' }
 
@@ -191,6 +191,7 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
     $plan = [ordered]@{
         checkId = $Check; kind = $script:checks[$Check].kind; repository = $Repository.root; revision = $Revision
         sourceMode = 'committed-source'; workingDirectory = '<run-directory>'; storageRoot = $Storage
+        executionRoot = Get-CirnetVerificationExecutionRoot $Repository.root
         compiler = $Compiler; sources = $sourceDigests; commands = $commands; prerequisites = $script:prerequisites
         scope = 'Run the documentation checker and tests from the selected Git revision in isolated local scratch using the listed commands.'
         environmentSha256 = Get-ContinuityValueHash $Environment
@@ -281,6 +282,75 @@ function Read-VerificationRecord([string]$Storage, [string]$RunId, [string]$Name
     $record
 }
 
+function Get-VerificationConfigurationChoices($Repository, [string]$StorageRoot, $ProfilePaths) {
+    if ($ProfilePaths -isnot [array] -or $ProfilePaths.Count -gt 24 -or
+        @($ProfilePaths | Where-Object { $_ -isnot [string] -or $_.Length -gt 1024 }).Count) {
+        throw 'Expected up to 24 previously selected profile paths.'
+    }
+    $head = Get-ContinuityHead $Repository
+    $commits = @(foreach ($record in (Get-GitRecords (Invoke-ContinuityGit $Repository.root @(
+        'log', '-z', '--all', '--reflog', '--max-count=60', '--format=%H%x09%cs%x09%s') @(0, 128)))) {
+        $parts = $record.Split([char]9, 3)
+        if ($parts.Count -eq 3 -and $parts[0] -cmatch '^[a-f0-9]{40}\z') {
+            [ordered]@{ hash = $parts[0]; date = $parts[1]; subject = $parts[2].Substring(0, [Math]::Min(160, $parts[2].Length)) }
+        }
+    })
+    $directories = [Collections.Generic.List[string]]::new()
+    if ($StorageRoot) {
+        try {
+            $local = Get-VerificationStorage $StorageRoot
+            $directories.Add((Resolve-CirnetPath $local 'profiles'))
+        } catch { }
+    }
+    try {
+        $config = Get-CirnetStorageConfiguration $Repository
+        if ($config -and (Get-CirnetRepositoryId $Repository -Optional)) {
+            $parent = Get-CirnetArtifactParent $Repository $config
+            $directories.Add((Resolve-CirnetPath $parent 'profiles'))
+            if ([IO.Directory]::Exists($parent)) {
+                foreach ($session in ([IO.DirectoryInfo]::new($parent).EnumerateDirectories() | Select-Object -First 256 |
+                    Sort-Object LastWriteTimeUtc -Descending)) {
+                    if ($session.Name -cnotmatch '^(?:cirnet|netcircuit)-[a-zA-Z0-9]+\z' -or
+                        $session.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                    try { $directories.Add((Resolve-CirnetPath $session.FullName 'profiles')) } catch { }
+                }
+            }
+        }
+    } catch { }
+    $candidates = @($ProfilePaths) + @(& {
+        foreach ($directory in $directories) {
+            if ([IO.Directory]::Exists($directory)) {
+                [IO.DirectoryInfo]::new($directory).EnumerateFiles('*.json') | Select-Object -First 256 |
+                    Sort-Object LastWriteTimeUtc -Descending | ForEach-Object FullName
+            }
+        }
+    } | Select-Object -First (320 - $ProfilePaths.Count))
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $comparer = if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
+    $seen = [Collections.Generic.HashSet[string]]::new($comparer)
+    $profiles = [Collections.Generic.List[object]]::new()
+    $bytesLeft = 4MB
+    foreach ($candidate in $candidates) {
+        if ($profiles.Count -ge 100 -or $bytesLeft -lt 64KB) { break }
+        try {
+            if ($IsWindows -and $candidate -match '^[\\/]{2}') { continue }
+            $path = Resolve-CirnetRoot $candidate
+            if (!$seen.Add($path) -or ![IO.File]::Exists($path) -or [IO.Path]::GetExtension($path) -ine '.json') { continue }
+            $file = Get-Item -LiteralPath $path
+            if ($file.Attributes -band [IO.FileAttributes]::Device) { continue }
+            if (!$IsWindows -and $file.PSObject.Properties['UnixMode'] -and $file.UnixMode -notmatch '^-') { continue }
+            $profile = ConvertFrom-ContinuityJson (Read-ContinuityBytes $path 64KB ([ref]$bytesLeft)) -UniqueProperties
+            if ($profile -isnot [Collections.IDictionary] -or $profile['schemaVersion'] -notin @(1, 2) -or
+                $profile['repository'] -isnot [string] -or $profile['revision'] -isnot [string] -or
+                $profile.revision -cnotmatch '^[a-f0-9]{40}\z' -or $profile['checks'] -isnot [array] -or
+                !$profile.checks.Count -or $profile.checks.Count -gt 128 -or
+                !(Resolve-CirnetRoot $profile.repository).Equals($Repository.root, $comparison)) { continue }
+            $profiles.Add([ordered]@{ path = $path; revision = $profile.revision; checkCount = $profile.checks.Count })
+        } catch { continue }
+    }
+    [ordered]@{ repository = $Repository.root; head = $head; commits = $commits; profiles = $profiles.ToArray() }
+}
+
 function Get-VerificationHistory([string]$Storage, [string]$Repository) {
     if (![IO.Directory]::Exists($Storage)) { return }
     $directories = [IO.DirectoryInfo]::new($Storage).EnumerateDirectories() | Where-Object {
@@ -296,6 +366,7 @@ function Get-VerificationHistory([string]$Storage, [string]$Repository) {
             runId = $report.runId; checkId = $report.checkId; repository = $report.repository; revision = $report.revision
             kind = $report['kind']; status = $report.status; state = $report.state; completedAt = $report.completedAt; reportPath = $report.reportPath
             benchmark = $report.benchmark; counts = $report.counts
+            durationMs = $report['durationMs']; resourceSummary = $report['resourceSummary']; artifactSummary = $report['artifactSummary']
         }
         if (++$count -ge 30) { break }
     }
@@ -358,7 +429,7 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
     $benchmark = if ($record['benchmark'] -is [Collections.IDictionary]) {
         $stats = [ordered]@{}
         foreach ($key in @('workload','methodology','unit','warmupCount','sampleCount','minMs','meanMs','medianMs',
-            'p95Ms','maxMs','measurementStatus','compatibilityKey')) {
+            'p90Ms','p95Ms','p99Ms','maxMs','totalMs','rangeMs','standardDeviationMs','varianceMs2','coefficientVariationPercent','throughput','throughputUnit','measurementStatus','compatibilityKey')) {
             if ($record['benchmark'].Contains($key)) { $stats[$key] = $record['benchmark'][$key] }
         }
         $stats
@@ -471,7 +542,7 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             !$measurement.compatibilityKey -or !$row.completedAt -or $measurement.medianMs -le 0) { continue }
         $key = $row.repository + [char]10 + $measurement.compatibilityKey
         $point = @{ completed = $row.completedAt; workload = $row.checkId; runId = $row.runId }
-        foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p95Ms', 'sampleCount', 'unit')) {
+        foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p90Ms', 'p95Ms', 'p99Ms', 'totalMs', 'standardDeviationMs', 'sampleCount', 'unit')) {
             if ($measurement.Contains($metric)) { $point[$metric] = $measurement[$metric] }
         }
         $series = $pairs[$key]
@@ -617,21 +688,33 @@ namespace Cirnet.Verification
     [Cirnet.Verification.CancellationFile]::new($Marker)
 }
 
-function Save-VerificationStream([string]$RunDirectory, [string]$Name, [byte[]]$Bytes, [bool]$Overflow) {
-    if ($null -eq $Bytes) { return @{ path = $null; sha256 = $null; bytes = 0; overflow = $Overflow; excerpt = '' } }
+function Save-VerificationStream([string]$RunDirectory, [string]$Name, [byte[]]$Bytes, [bool]$Overflow, [bool]$Complete) {
     $path = Join-Path $RunDirectory $Name
-    Write-ContinuityNewFile $path $Bytes
+    if ([IO.File]::Exists($path)) {
+        $recorded = [IO.File]::ReadAllBytes($path)
+        if ($null -ne $Bytes -and (Get-CirnetPayloadHash -Bytes $recorded) -cne (Get-CirnetPayloadHash -Bytes $Bytes)) {
+            throw "Live output does not match the captured $Name bytes."
+        }
+        $Bytes = $recorded
+    }
+    elseif ($null -ne $Bytes) { Write-ContinuityNewFile $path $Bytes }
+    else { return @{ path = $null; sha256 = $null; bytes = 0; overflow = $Overflow; complete = $false; excerpt = '' } }
     [ordered]@{
         path = $path; sha256 = Get-CirnetPayloadHash -Bytes $Bytes; bytes = $Bytes.Length
-        overflow = $Overflow; excerpt = [Text.Encoding]::UTF8.GetString($Bytes, 0, [Math]::Min(2048, $Bytes.Length))
+        overflow = $Overflow; complete = ($Complete -and !$Overflow); excerpt = [Text.Encoding]::UTF8.GetString($Bytes, 0, [Math]::Min(2048, $Bytes.Length))
     }
 }
 
-function Invoke-VerificationCommand($Command, [string]$Work, [string]$RunDirectory, $Environment,
+function Write-VerificationEvent([string]$Path, [string]$Event, $Details) {
+    $entry = [ordered]@{ utc = [datetime]::UtcNow.ToString('o'); event = $Event; details = $Details }
+    [IO.File]::AppendAllText($Path, ((ConvertTo-Json -InputObject $entry -Depth 10 -Compress) + [char]10), $script:encoding)
+}
+
+function Invoke-VerificationCommand($Command, [string]$Work, [string]$RunDirectory, [string]$EvidenceDirectory, $Environment,
     [Threading.CancellationToken]$CancellationToken, [string]$LogName, [switch]$Product) {
     $executable = $Command.executable
     if ($executable.StartsWith('<run-directory>/')) {
-        $executable = Join-Path $Work $executable.Substring('<run-directory>/'.Length)
+        $executable = Join-Path ($Product ? $RunDirectory : $Work) $executable.Substring('<run-directory>/'.Length)
     }
     $info = [Diagnostics.ProcessStartInfo]::new($executable)
     $info.WorkingDirectory = $Work
@@ -663,6 +746,8 @@ function Invoke-VerificationCommand($Command, [string]$Work, [string]$RunDirecto
     $limits = @{
         TimeoutSeconds = $Command.timeoutSeconds; StdoutLimit = $limit
         StderrLimit = $limit; CancellationToken = $CancellationToken
+        StdoutPath = Join-Path $EvidenceDirectory "$LogName.stdout.log"
+        StderrPath = Join-Path $EvidenceDirectory "$LogName.stderr.log"
     }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Invoke-CirnetControlledProcess -Info $info @limits
@@ -672,34 +757,135 @@ function Invoke-VerificationCommand($Command, [string]$Work, [string]$RunDirecto
     $logs = [ordered]@{
         id = $LogName; state = [string]$process.State; exitCode = $code
         durationMs = [Math]::Round($clock.Elapsed.TotalMilliseconds, 3)
-        stdout = $null; stderr = $null
+        resources = $null; stdout = $null; stderr = $null
     }
     if ($process.State -eq 'Finished') {
+        $resources = [ordered]@{}
+        if ($null -ne $process.UserCpuMs -and $null -ne $process.KernelCpuMs) {
+            $resources.userCpuMs = [Math]::Round($process.UserCpuMs, 6)
+            $resources.kernelCpuMs = [Math]::Round($process.KernelCpuMs, 6)
+            $resources.cpuMs = [Math]::Round($process.UserCpuMs + $process.KernelCpuMs, 6)
+        }
+        if ($null -ne $process.PeakMemoryBytes -and $process.MemoryKind) {
+            $resources.peakMemoryBytes = $process.PeakMemoryBytes
+            $resources.memoryKind = $process.MemoryKind
+        }
+        $counters = [ordered]@{
+            'minorPageFaults' = 'MinorPageFaults'
+            'majorPageFaults' = 'MajorPageFaults'
+            'inputBlocks' = 'InputBlocks'
+            'outputBlocks' = 'OutputBlocks'
+            'voluntaryContextSwitches' = 'VoluntaryContextSwitches'
+            'involuntaryContextSwitches' = 'InvoluntaryContextSwitches'
+            'pageFaults' = 'PageFaults'
+            'processCount' = 'ProcessCount'
+            'ioReadOperations' = 'IoReadOperations'
+            'ioWriteOperations' = 'IoWriteOperations'
+            'ioOtherOperations' = 'IoOtherOperations'
+            'ioReadBytes' = 'IoReadBytes'
+            'ioWriteBytes' = 'IoWriteBytes'
+            'ioOtherBytes' = 'IoOtherBytes'
+        }
+        foreach ($key in $counters.Keys) {
+            $value = $process.($counters[$key])
+            if ($null -ne $value) { $resources[$key] = $value }
+        }
+        if ($resources.Count) { $logs.resources = $resources }
         $stdout = $process.Stdout
         $stderr = $process.Stderr
-        $logs.stdout = Save-VerificationStream $RunDirectory "$LogName.stdout.log" $stdout $process.StdoutOverflow
-        $logs.stderr = Save-VerificationStream $RunDirectory "$LogName.stderr.log" $stderr $process.StderrOverflow
     }
+    $complete = $process.State -eq 'Finished'
+    $stdoutOverflow = $process.PSObject.Properties['StdoutOverflow'] -and [bool]$process.StdoutOverflow
+    $stderrOverflow = $process.PSObject.Properties['StderrOverflow'] -and [bool]$process.StderrOverflow
+    $logs.stdout = Save-VerificationStream $EvidenceDirectory "$LogName.stdout.log" $stdout $stdoutOverflow $complete
+    $logs.stderr = Save-VerificationStream $EvidenceDirectory "$LogName.stderr.log" $stderr $stderrOverflow $complete
     [ordered]@{ logs = $logs; stdout = $stdout; stderr = $stderr }
 }
 
-function Get-VerificationMeasurement($Plan, [string]$Version, [double[]]$Samples) {
+function Get-VerificationResourceSummary($Steps) {
+    $cpu = @($Steps | Where-Object { $_ -and $_['resources'] -and $null -ne $_.resources['cpuMs'] })
+    $memory = @($Steps | Where-Object { $_ -and $_['resources'] -and $null -ne $_.resources['peakMemoryBytes'] })
+    $summary = [ordered]@{ cpuSampleCount = $cpu.Count; memorySampleCount = $memory.Count }
+    if ($cpu.Count) {
+        $cpuStats = @($cpu | ForEach-Object { $_.resources.cpuMs }) | Measure-Object -Sum -Average -Maximum
+        $wall = ($cpu | ForEach-Object { $_.durationMs } | Measure-Object -Sum).Sum
+        $summary.totalCpuMs = [Math]::Round($cpuStats.Sum, 6)
+        $summary.meanCpuMs = [Math]::Round($cpuStats.Average, 6)
+        $summary.maxCpuMs = [Math]::Round($cpuStats.Maximum, 6)
+        if ($wall -gt 0) { $summary.cpuOneCorePercent = [Math]::Round(100.0 * $cpuStats.Sum / $wall, 6) }
+    }
+    $kinds = @($memory | ForEach-Object { $_.resources.memoryKind } | Select-Object -Unique)
+    if ($memory.Count -and $kinds.Count -eq 1) {
+        $memoryStats = @($memory | ForEach-Object { $_.resources.peakMemoryBytes }) | Measure-Object -Maximum -Average
+        $summary.peakMemoryBytes = [long]$memoryStats.Maximum
+        $summary.meanPeakMemoryBytes = [Math]::Round($memoryStats.Average)
+        $summary.memoryKind = $kinds[0]
+    }
+    $counters = [ordered]@{}
+    foreach ($key in @('userCpuMs', 'kernelCpuMs', 'minorPageFaults', 'majorPageFaults', 'inputBlocks', 'outputBlocks', 'voluntaryContextSwitches', 'involuntaryContextSwitches', 'pageFaults', 'processCount', 'ioReadOperations', 'ioWriteOperations', 'ioOtherOperations', 'ioReadBytes', 'ioWriteBytes', 'ioOtherBytes')) {
+        $values = @($Steps | Where-Object { $_ -and $_['resources'] -and $null -ne $_.resources[$key] } |
+            ForEach-Object { $_.resources[$key] })
+        if ($values.Count) {
+            $stats = $values | Measure-Object -Sum -Average -Maximum -Minimum
+            $counters[$key] = [ordered]@{ sampleCount = $values.Count; total = $stats.Sum; mean = $stats.Average; max = $stats.Maximum; min = $stats.Minimum }
+        }
+    }
+    if ($counters.Count) { $summary.counters = $counters }
+    $summary
+}
+
+function Get-VerificationMeasurement($Plan, [string]$Version, [double[]]$Samples, $MeasuredSteps = @()) {
     $method = $Plan.benchmark
     $sort = @($Samples | Sort-Object)
-    $stats = $Samples | Measure-Object -Average
-    $compatible = Get-ContinuityValueHash ([ordered]@{
-        methodology = $method; commands = $Plan.commands; compiler = $Plan.compiler; compilerVersion = $Version
-        fixture = $Plan.sources['tests/check_docs.rs'].sha256; environment = $Plan.environmentSha256; runner = $Plan.runner
-        os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
-        architecture = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-        machine = [Environment]::MachineName
-    })
-    [ordered]@{
+    if (!$Samples.Length -or @($Samples | Where-Object { ![double]::IsFinite($_) -or $_ -lt 0 }).Count) {
+        throw 'Benchmark samples must be finite nonnegative durations.'
+    }
+    $stats = $Samples | Measure-Object -Average -Sum
+    $variance = ($Samples | ForEach-Object { [Math]::Pow($_ - $stats.Average, 2) } | Measure-Object -Average).Average
+    $deviation = [Math]::Sqrt($variance)
+    $middle = [int][Math]::Floor($Samples.Length / 2)
+    $median = if ($Samples.Length % 2 -eq 0) { ($sort[$middle - 1] + $sort[$middle]) / 2.0 } else { $sort[$middle] }
+    $provenance = [ordered]@{ methodology = $method; commands = $Plan.commands }
+    if ($Plan.sourceMode -ceq 'product-committed-source') {
+        $provenance.toolchain = $Plan.toolchain
+        $provenance.dependencies = $Plan.dependencies
+    } else {
+        $provenance.compiler = $Plan.compiler
+        $provenance.compilerVersion = $Version
+        $provenance.fixture = $Plan.sources['tests/check_docs.rs'].sha256
+    }
+    $provenance.environment = $Plan.environmentSha256
+    $provenance.runner = $Plan.runner
+    $provenance.os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
+    $provenance.architecture = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    $provenance.machine = [Environment]::MachineName
+    $compatible = Get-ContinuityValueHash $provenance
+    $measurement = [ordered]@{
         workload = $method.workload; methodology = $method.methodology; unit = $method.unit
         warmupCount = $method.warmupCount; sampleCount = $Samples.Length; samplesMs = $Samples
-        minMs = $sort[0]; medianMs = $sort[[int][Math]::Floor($Samples.Length / 2)]; maxMs = $sort[-1]
-        meanMs = [Math]::Round($stats.Average, 3); measurementStatus = 'MEASURED'; compatibilityKey = $compatible
+        minMs = $sort[0]; medianMs = $median; maxMs = $sort[-1]
+        p90Ms = $sort[[int][Math]::Ceiling($Samples.Length * 0.90) - 1]
+        p95Ms = $sort[[int][Math]::Ceiling($Samples.Length * 0.95) - 1]
+        p99Ms = $sort[[int][Math]::Ceiling($Samples.Length * 0.99) - 1]
+        meanMs = [Math]::Round($stats.Average, 6)
+        totalMs = [Math]::Round($stats.Sum, 6)
+        rangeMs = [Math]::Round($sort[-1] - $sort[0], 6)
+        standardDeviationMs = [Math]::Round($deviation, 6)
+        varianceMs2 = [Math]::Round($variance, 6)
+        coefficientVariationPercent = if ($stats.Average -gt 0) { [Math]::Round(100.0 * $deviation / $stats.Average, 6) }
+        throughput = if ($stats.Sum -gt 0) { [Math]::Round(1000.0 * $Samples.Length / $stats.Sum, 6) }
+        throughputUnit = 'workload runs/s'
+        measurementStatus = 'MEASURED'; compatibilityKey = $compatible
     }
+    if ($MeasuredSteps.Count) {
+        $measurement.resources = Get-VerificationResourceSummary $MeasuredSteps
+        $measurement.sampleResources = @(foreach ($step in $MeasuredSteps) {
+            [ordered]@{ id = $step.id; durationMs = $step.durationMs; resources = $step.resources
+                stdout = if ($step['stdout']) { @{ bytes = $step.stdout.bytes } }
+                stderr = if ($step['stderr']) { @{ bytes = $step.stderr.bytes } } }
+        })
+    }
+    $measurement
 }
 
 function Get-VerificationComparison($Baseline, $Candidate) {
@@ -727,6 +913,56 @@ function Set-VerificationResult($Report, [string]$Status, [string]$State, [strin
     $Report.reason = $Reason
 }
 
+function Publish-VerificationOwnerArtifacts([string]$ExecutionDirectory, [string]$EvidenceDirectory,
+    [Threading.CancellationToken]$CancellationToken) {
+    # Owner deliverables stay in the verification record; dependency caches,
+    # native build intermediates and other execution scratch are not copied.
+    $summary = [ordered]@{ fileCount = 0L; bytes = 0L; groups = [ordered]@{} }
+    foreach ($name in @('artifacts', 'playwright-results')) {
+        $sourceRoot = Resolve-CirnetPath $ExecutionDirectory $name
+        if (![IO.Directory]::Exists($sourceRoot)) { continue }
+        $targetRoot = Resolve-CirnetPath $EvidenceDirectory $name
+        if ([IO.Directory]::Exists($targetRoot)) { throw 'Owner artifact publication would overwrite existing evidence.' }
+        [void][IO.Directory]::CreateDirectory($targetRoot)
+        $group = [ordered]@{ fileCount = 0L; bytes = 0L }
+        $pending = [Collections.Generic.Stack[string]]::new()
+        $pending.Push($sourceRoot)
+        while ($pending.Count) {
+            $CancellationToken.ThrowIfCancellationRequested()
+            foreach ($entry in [IO.DirectoryInfo]::new($pending.Pop()).EnumerateFileSystemInfos()) {
+                $CancellationToken.ThrowIfCancellationRequested()
+                if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or $entry.Attributes -band [IO.FileAttributes]::Device) {
+                    throw 'Owner artifact publication encountered a symbolic, reparse or device path.'
+                }
+                $relative = [IO.Path]::GetRelativePath($sourceRoot, $entry.FullName).Replace('\', '/')
+                $target = Resolve-CirnetPath $targetRoot $relative
+                if ($entry -is [IO.DirectoryInfo]) {
+                    [void][IO.Directory]::CreateDirectory($target)
+                    $pending.Push($entry.FullName)
+                } else {
+                    if (!$IsWindows) {
+                        $observed = Get-Item -LiteralPath $entry.FullName -Force
+                        $unixMode = $observed.PSObject.Properties['UnixMode']
+                        if ($unixMode -and $unixMode.Value -and [string]$unixMode.Value -notmatch '^-') {
+                            throw 'Owner artifact publication encountered a non-regular Unix file.'
+                        }
+                    }
+                    Copy-CirnetVerificationFile $entry.FullName $target $CancellationToken
+                    if ((Get-CirnetHash $target) -cne (Get-CirnetHash $entry.FullName)) {
+                        throw 'Owner artifact publication failed its SHA-256 verification.'
+                    }
+                    $group.fileCount++
+                    $group.bytes += $entry.Length
+                }
+            }
+        }
+        $summary.groups[$name] = $group
+        $summary.fileCount += $group.fileCount
+        $summary.bytes += $group.bytes
+    }
+    $summary
+}
+
 function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage, [string]$RunId, $Product) {
     [void][IO.Directory]::CreateDirectory($Storage)
     $directory = Resolve-CirnetPath -Root $Storage -Relative $RunId
@@ -743,27 +979,45 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
             repository = $Plan.repository; revision = $Plan.revision; startedAt = $started.ToString('o')
             ownerPid = $self.Id; ownerIdentity = Get-VerificationOwnerIdentity $self
             step = 'prepare'; completedSteps = 0; totalSteps = ($Plan.commands.repetitions | Measure-Object -Sum).Sum
+            logPath = Join-Path $directory 'run-events.jsonl'
         }
     }
     finally { $self.Dispose() }
 
+    if ($Plan.benchmark -and $Plan.benchmark['sampleCount']) {
+        $active.benchmarkProgress = [ordered]@{ plannedSamples = $Plan.benchmark.sampleCount; completedSamples = 0 }
+    }
     $report = [ordered]@{
         schemaVersion = 1; runId = $RunId; checkId = $Plan.checkId; kind = $Plan.kind; repository = $Plan.repository; revision = $Plan.revision
         status = 'BLOCKED'; state = 'Interrupted'; reason = 'The operation did not complete.'
         startedAt = $active.startedAt; completedAt = $null; durationMs = $null
         provenance = $Plan; compilerVersion = $null; counts = $null; benchmark = $null
         steps = [Collections.Generic.List[object]]::new(); reportPath = Join-Path $directory 'report.json'
+        logPath = $active.logPath; benchmarkProgress = $active['benchmarkProgress']
     }
     $statusPath = Join-Path $directory 'status.json'
     $marker = Join-Path $directory 'cancel.requested'
-    $work = Join-Path $directory 'work'
+    $executionDirectory = $null
+    $work = $null
     $cancellation = $null
     Write-VerificationJson $statusPath $active
+    Write-VerificationEvent $report.logPath 'run-start' @{ checkId = $Plan.checkId; revision = $Plan.revision; totalSteps = $active.totalSteps; benchmark = $Plan.benchmark }
     try {
         $cancellation = New-VerificationCancellation $marker
-        $null = Resolve-CirnetPath -Root $directory -Relative 'work'
+        $executionRoot = Get-CirnetVerificationExecutionRoot $Plan.repository
+        if ($executionRoot -cne $Plan.executionRoot) { throw 'Local execution storage changed after preview.' }
+        [void][IO.Directory]::CreateDirectory($executionRoot)
+        $executionDirectory = Resolve-CirnetPath $executionRoot "cirnet-$RunId-$([guid]::NewGuid().ToString('N'))"
+        if ([IO.Directory]::Exists($executionDirectory)) { throw 'The local execution directory already exists.' }
+        [void][IO.Directory]::CreateDirectory($executionDirectory)
+        if (!$IsWindows -and $null -ne [IO.File].GetMethod('SetUnixFileMode', [type[]]@([string], [IO.UnixFileMode]))) {
+            [IO.File]::SetUnixFileMode($executionDirectory, [IO.UnixFileMode]448)
+        }
+        $report.executionDirectory = $executionDirectory
+        $work = Resolve-CirnetPath $executionDirectory 'work'
         [void][IO.Directory]::CreateDirectory($work)
-        if ($Product) { Initialize-CirnetProductRun $Product $directory $cancellation.Token }
+        Write-VerificationEvent $report.logPath 'staging-start' @{ executionDirectory = $executionDirectory; source = $Plan['source']; dependencies = $Plan['dependencies'] }
+        if ($Product) { Initialize-CirnetProductRun $Product $executionDirectory $cancellation.Token }
         else {
             foreach ($name in $script:sourcePaths) {
                 $target = Resolve-CirnetPath -Root $work -Relative $name
@@ -771,7 +1025,10 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                 Write-ContinuityNewFile $target $Sources[$name].bytes
             }
         }
+        Write-VerificationEvent $report.logPath 'staging-completed' @{ executionDirectory = $executionDirectory }
         $samples = [Collections.Generic.List[double]]::new()
+        $measuredSteps = [Collections.Generic.List[object]]::new()
+        $measuredBinaryHash = $null
         $completed = $true
         :commands foreach ($command in $Plan.commands) {
             for ($index = 0; $index -lt $command.repetitions; $index++) {
@@ -780,7 +1037,9 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                     $completed = $false
                     break commands
                 }
-                $active.step = $command.id
+                $name = $command.id
+                if ($command.repetitions -gt 1) { $name += "-$index" }
+                $active.step = $name
                 Write-VerificationJson $statusPath $active -Replace
                 if (!$Product -and $command.executable -ceq $Plan.compiler.path -and
                     (Get-CirnetHash -Path $Plan.compiler.path) -cne $Plan.compiler.sha256) {
@@ -790,12 +1049,25 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                     (Get-CirnetHash -Path $Plan.compiler.linker.path) -cne $Plan.compiler.linker.sha256) {
                     throw 'The selected linker changed after authorization.'
                 }
-                $name = $command.id
-                if ($command.repetitions -gt 1) { $name += "-$index" }
-                $outcome = Invoke-VerificationCommand $command $work $directory $Environment $cancellation.Token $name -Product:([bool]$Product)
+                if ($command.id -ceq 'measure-cli-help') {
+                    $built = Resolve-CirnetPath -Root $executionDirectory -Relative $command.executable.Substring('<run-directory>/'.Length)
+                    $digest = Get-CirnetHash -Path $built
+                    if ($measuredBinaryHash -and $digest -cne $measuredBinaryHash) { throw 'The measured CLI binary changed during execution.' }
+                    $measuredBinaryHash = $digest
+                }
+                Write-VerificationEvent $report.logPath 'command-start' @{
+                    id = $name; index = $index; repetitions = $command.repetitions; executable = $command.executable; arguments = $command.arguments
+                    stdout = "$name.stdout.log"; stderr = "$name.stderr.log"
+                }
+                $outcome = Invoke-VerificationCommand $command $work $executionDirectory $directory $Environment $cancellation.Token $name -Product:([bool]$Product)
                 $step = $outcome.logs
                 $report.steps.Add($step)
                 $active.completedSteps++
+                Write-VerificationEvent $report.logPath 'command-end' @{
+                    id = $name; state = $step.state; exitCode = $step.exitCode; durationMs = $step.durationMs
+                    resources = $step.resources; stdout = $step.stdout.path; stderr = $step.stderr.path
+                }
+                Write-VerificationJson $statusPath $active -Replace
                 if ($step.state -ne 'Finished') {
                     $status = if ($step.state -eq 'Cancelled') { 'CANCELLED' } else { 'BLOCKED' }
                     Set-VerificationResult $report $status $step.state "The $name step ended with process state $($step.state)."
@@ -813,6 +1085,27 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                         Set-VerificationResult $report $result.status $result.state $result.reason
                         $completed = $false
                         break commands
+                    }
+                    if ($Plan.benchmark -and $Plan.benchmark['measurementMode'] -ceq 'timed-command' -and $index -ge $Plan.benchmark.warmupCount) {
+                        $samples.Add($step.durationMs)
+                        $measuredSteps.Add($step)
+                        $report.benchmarkProgress.completedSamples = $samples.Count
+                        Write-VerificationEvent $report.logPath 'sample-recorded' @{ index = $samples.Count; durationMs = $step.durationMs }
+                        Write-VerificationJson $statusPath $active -Replace
+                    }
+                    if ($command.id -ceq 'measure-cli-help') {
+                        if ($script:encoding.GetString($outcome.stdout) -cnotmatch '(?m)^Usage:\s+cnl\b') {
+                            Set-VerificationResult $report 'FAIL' 'Finished' 'The CLI did not print its expected help.'
+                            $completed = $false
+                            break commands
+                        }
+                        if ($index -ge $Plan.benchmark.warmupCount) {
+                            $samples.Add($step.durationMs)
+                            $measuredSteps.Add($step)
+                            $report.benchmarkProgress.completedSamples = $samples.Count
+                            Write-VerificationEvent $report.logPath 'sample-recorded' @{ index = $samples.Count; durationMs = $step.durationMs }
+                            Write-VerificationJson $statusPath $active -Replace
+                        }
                     }
                 }
                 elseif ($command.id -ceq 'compiler-version') {
@@ -832,7 +1125,10 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                 elseif ($command.id -ceq 'run-tests') {
                     try { $test = ConvertFrom-CirnetQualityResult -Tool 'cargo-test' -Bytes $outcome.stdout }
                     catch { $test = $null }
-                    if ($test) { $report.counts = $test.counts }
+                    if ($test) {
+                        $report.counts = $test.counts
+                        if ($test.details['suiteMetrics']) { $report.suiteMetrics = @($test.details.suiteMetrics | Select-Object -First 100) }
+                    }
                     if ($step.exitCode -ne 0 -or ($test -and $test.technicalVerdict -eq 'FAIL')) {
                         Set-VerificationResult $report 'FAIL' 'Finished' 'The native Rust test process reported a failure. See its captured diagnostics.'
                         $completed = $false
@@ -843,7 +1139,13 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                         $completed = $false
                         break commands
                     }
-                    if ($Plan.benchmark -and $index -gt 0) { $samples.Add($step.durationMs) }
+                    if ($Plan.benchmark -and $index -gt 0) {
+                        $samples.Add($step.durationMs)
+                        $measuredSteps.Add($step)
+                        $report.benchmarkProgress.completedSamples = $samples.Count
+                        Write-VerificationEvent $report.logPath 'sample-recorded' @{ index = $samples.Count; durationMs = $step.durationMs }
+                        Write-VerificationJson $statusPath $active -Replace
+                    }
                 }
                 elseif ($step.exitCode -ne 0) {
                     $missingLinker = $step.stderr.excerpt -match 'linker .+ not found|linker .+ was not found'
@@ -855,14 +1157,30 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                 }
             }
         }
+        if ($Product -and !$cancellation.Token.IsCancellationRequested -and $report.state -ne 'CleanupUnconfirmed') {
+            Write-VerificationEvent $report.logPath 'artifact-publication-start' @{}
+            try {
+                $report.artifactSummary = Publish-VerificationOwnerArtifacts $executionDirectory $directory $cancellation.Token
+                Write-VerificationEvent $report.logPath 'artifact-publication-end' $report.artifactSummary
+            }
+            catch {
+                $report.artifactPublicationReason = $_.Exception.Message
+                Write-VerificationEvent $report.logPath 'artifact-publication-error' @{ reason = $report.artifactPublicationReason }
+                if ($completed) { throw }
+            }
+        }
         if ($completed) {
             if ([IO.File]::Exists($marker) -or $cancellation.Token.IsCancellationRequested) {
                 Set-VerificationResult $report 'CANCELLED' 'Cancelled' 'Cancellation was requested before result publication.'
             }
             else {
                 if ($Plan.benchmark) {
-                    $report.benchmark = if ($Product) { Get-CirnetProductMeasurement $Plan $directory }
-                        else { Get-VerificationMeasurement $Plan $report.compilerVersion ($samples.ToArray()) }
+                    $report.benchmark = if ($Product -and ($Plan.commands[0].id -ceq 'cli-startup' -or $Plan.benchmark['measurementMode'] -ceq 'timed-command')) {
+                        if ($samples.Count -ne $Plan.benchmark.sampleCount) { throw 'The benchmark sample count is incomplete.' }
+                        Get-VerificationMeasurement $Plan '' ($samples.ToArray()) ($measuredSteps.ToArray())
+                    }
+                    elseif ($Product) { Get-CirnetProductMeasurement $Plan $directory }
+                        else { Get-VerificationMeasurement $Plan $report.compilerVersion ($samples.ToArray()) ($measuredSteps.ToArray()) }
                 }
                 Set-VerificationResult $report 'PASS' 'Finished' ''
             }
@@ -870,20 +1188,27 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
     }
     catch {
         Set-VerificationResult $report 'BLOCKED' 'Interrupted' $_.Exception.Message
+        Write-VerificationEvent $report.logPath 'runner-error' @{ reason = $_.Exception.Message }
     }
     finally {
         if ($cancellation) { $cancellation.Dispose() }
-        if ([IO.Directory]::Exists($work) -and $report.state -ne 'CleanupUnconfirmed') {
-            $scratchPaths = if ($Product) { @('work', 'temp', 'home', 'cargo-home', 'cargo-target', 'playwright-browsers') } else { @('work') }
-            foreach ($relative in $scratchPaths) {
+        if ($executionDirectory -and [IO.Directory]::Exists($executionDirectory)) {
+            if ($report.state -eq 'CleanupUnconfirmed') {
+                $report.cleanupReason = 'Process cleanup is unconfirmed; local execution scratch was retained.'
+            } else {
                 try {
-                    $scratch = Resolve-CirnetPath -Root $directory -Relative $relative
-                    if ([IO.Directory]::Exists($scratch)) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+                    $ownedScratch = Resolve-CirnetRoot $executionDirectory
+                    if ([IO.Path]::GetDirectoryName($ownedScratch) -cne $Plan.executionRoot -or
+                        [IO.Path]::GetFileName($ownedScratch) -cnotmatch "^cirnet-$RunId-[a-f0-9]{32}\z") {
+                        throw 'Unexpected local execution scratch path.'
+                    }
+                    Remove-Item -LiteralPath $ownedScratch -Recurse -Force
                 }
-                catch { $report['cleanupReason'] = 'The isolated build scratch directory could not be removed.' }
+                catch { $report.cleanupReason = 'The isolated local execution directory could not be removed.' }
             }
         }
     }
+    $report.resourceSummary = Get-VerificationResourceSummary $report.steps
     $report.completedAt = [datetime]::UtcNow.ToString('o')
     $report.durationMs = [Math]::Round(([datetime]::UtcNow - $started).TotalMilliseconds, 3)
     # Cancellation and report publication share one cutoff, even during cleanup.
@@ -893,6 +1218,7 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
             $report.benchmark = $null
             Set-VerificationResult $report 'CANCELLED' 'Cancelled' 'Cancellation was requested before result publication.'
         }
+        Write-VerificationEvent $report.logPath 'run-end' @{ status = $report.status; reason = $report.reason; state = $report.state; counts = $report.counts; durationMs = $report.durationMs; samples = if ($report.benchmark) { $report.benchmark.sampleCount } elseif ($report.benchmarkProgress) { $report.benchmarkProgress.completedSamples } else { 0 }; reportPath = $report.reportPath }
         Write-VerificationJson $report.reportPath $report
     }
     finally { $lock.Dispose() }
@@ -907,6 +1233,15 @@ function Get-ProductStepResult($Plan, $Outcome, $Report) {
         catch { $Report['normalizationReason'] = 'The native command did not provide recognized structured output.' }
         if ($parsed) {
             $Report.counts = $parsed.counts
+            if ($parsed.details['suiteMetrics']) { $Report.suiteMetrics = @($parsed.details.suiteMetrics | Select-Object -First 100) }
+            if ($Plan.parser -ceq 'playwright' -and $parsed.details['tests']) {
+                $Report.caseMetrics = @(foreach ($case in ($parsed.details.tests | Select-Object -First 100)) {
+                    $name = [string]$case.name
+                    [ordered]@{ name = $name.Substring(0, [Math]::Min(200, $name.Length)); outcome = $case.outcome
+                        durationMs = if ($case.attempts.Count) { ($case.attempts | ForEach-Object { $_['durationMs'] } | Measure-Object -Sum).Sum }
+                        attempts = $case.attempts.Count; retries = [Math]::Max(0, $case.attempts.Count - 1) }
+                })
+            }
             $diagnostics = @(foreach ($item in ($parsed.diagnostics | Select-Object -First 20)) {
                 $text = ConvertTo-Json $item -Depth 8 -Compress
                 if ($text.Length -le 4096) { $item }
@@ -921,7 +1256,7 @@ function Get-ProductStepResult($Plan, $Outcome, $Report) {
             }
         }
     }
-    if ($Plan.parser -cin @('cargo-test', 'clippy') -and
+    if (($Plan.parser -cin @('cargo-test', 'clippy') -or $Plan.commands[0].id -ceq 'cli-startup') -and
         $step.stderr.excerpt -match 'no matching package named|failed to download|offline mode|linker .+ not found|could not execute process|rustc .+ is not supported|requires rustc') {
         return @{ status = 'BLOCKED'; state = 'Unavailable'; reason = 'A locked local Cargo, compiler, or linker prerequisite is unavailable. See captured diagnostics.' }
     }
@@ -945,8 +1280,21 @@ function Invoke-CirnetIndependentVerification {
 
     $request = Read-VerificationRequest $Action $RequestFile
     $selected = Get-ContinuityRepository $Repository
+    if ($Action -ceq 'ConfigurationChoices') {
+        return New-VerificationResponse 'PASS' (Get-VerificationConfigurationChoices $selected $StorageRoot $request.profilePaths)
+    }
+    if ($Action -ceq 'GenerateProfile') {
+        return New-VerificationResponse 'PASS' (New-CirnetSoftwareProfile $selected $Revision)
+    }
     if ($ProductProfile -and $Action -cin @('Discover', 'Preview', 'Run')) {
         $profile = Read-CirnetProductProfile $selected $Revision $ProductProfile
+        $reviewedRelated = @($profile.companions | ForEach-Object { $_.repository })
+        if ($reviewedRelated.Count) {
+            if ($RelatedRepository -and (@($RelatedRepository | Sort-Object) -join '|') -cne (@($reviewedRelated | Sort-Object) -join '|')) {
+                throw 'The related repository selection does not match the reviewed profile.'
+            }
+            $RelatedRepository = $reviewedRelated
+        }
         $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
         if ($Action -ceq 'Discover') {
             $capabilities = @(Get-CirnetProductCapabilities $profile $storage { param($root) Get-VerificationEnvironment $root })

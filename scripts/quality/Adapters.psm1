@@ -250,16 +250,22 @@ function Read-CargoTestResult([string]$Text, $Result) {
     $names = @('passed', 'failed', 'skipped', 'measured', 'filtered')
     $summaries = @($Text -split '\r?\n' | Where-Object { $_.StartsWith('test result:') })
     if (-not $summaries.Count) { throw 'No finished libtest summary was recorded.' }
+    $suites = [Collections.Generic.List[object]]::new()
     foreach ($line in $summaries) {
-        $summary = [regex]::Match($line, '^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out; finished in [0-9.]+s\s*$')
+        $summary = [regex]::Match($line, '^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out; finished in ([0-9.]+)s\s*$')
         if (-not $summary.Success -or ($summary.Groups[1].Value -ceq 'ok') -ne ($summary.Groups[3].Value -eq '0')) {
             throw 'Invalid libtest summary.'
         }
-        for ($i = 0; $i -lt $names.Count; $i++) { $counts[$names[$i]] += [long]$summary.Groups[$i + 2].Value }
+        $suite = [ordered]@{ durationMs = 1000.0 * [double]::Parse($summary.Groups[7].Value, [Globalization.CultureInfo]::InvariantCulture) }
+        for ($i = 0; $i -lt $names.Count; $i++) {
+            $suite[$names[$i]] = [long]$summary.Groups[$i + 2].Value
+            $counts[$names[$i]] += $suite[$names[$i]]
+        }
+        $suites.Add($suite)
     }
     $counts['total'] = $counts['passed'] + $counts['failed'] + $counts['skipped'] + $counts['measured']
     $Result.counts = $counts
-    $Result.details = [ordered]@{ completedSuites = $summaries.Count }
+    $Result.details = [ordered]@{ completedSuites = $summaries.Count; suiteMetrics = $suites.ToArray() }
     if ($counts['failed']) { $Result.technicalVerdict = 'FAIL' }
     elseif ($counts['passed']) { $Result.technicalVerdict = 'PASS' }
 }
@@ -276,9 +282,41 @@ function Read-NodeTestResult([string]$Text, $Result) {
     }
     $Result.formatVersion = $parts.Groups[1].Value
     $Result.counts = $counts
-    $Result.details = [ordered]@{ durationMs = [double]::Parse($summary.Groups[8].Value, [Globalization.CultureInfo]::InvariantCulture) }
+    $duration = [double]::Parse($summary.Groups[8].Value, [Globalization.CultureInfo]::InvariantCulture)
+    $Result.details = [ordered]@{ durationMs = $duration; suiteMetrics = @([ordered]@{
+        durationMs = $duration; passed = $counts.passed; failed = $counts.failed; skipped = $counts.skipped; cancelled = $counts.cancelled; todo = $counts.todo
+    }) }
     if ($counts['failed'] -or $counts['cancelled']) { $Result.technicalVerdict = 'FAIL' }
     elseif ($counts['passed']) { $Result.technicalVerdict = 'PASS' }
+}
+
+function Read-InterfaceOwnerTestResult([string]$Text, $Result) {
+    $names = @('total','suites','passed','failed','cancelled','skipped','todo')
+    $counts = [ordered]@{}
+    foreach ($name in $names) { $counts[$name] = 0L }
+    $duration = 0.0
+    $suites = [Collections.Generic.List[object]]::new()
+    $summaries = [regex]::Matches($Text,
+        '(?m)^# tests (\d+)\r?\n# suites (\d+)\r?\n# pass (\d+)\r?\n# fail (\d+)\r?\n# cancelled (\d+)\r?\n# skipped (\d+)\r?\n# todo (\d+)\r?\n# duration_ms (\d+(?:\.\d+)?)\r?$')
+    if (!$summaries.Count) {
+        $summaries = [regex]::Matches($Text,
+            '(?m)^ℹ tests (\d+)\r?\nℹ suites (\d+)\r?\nℹ pass (\d+)\r?\nℹ fail (\d+)\r?\nℹ cancelled (\d+)\r?\nℹ skipped (\d+)\r?\nℹ todo (\d+)\r?\nℹ duration_ms (\d+(?:\.\d+)?)\r?$')
+    }
+    if (!$summaries.Count) { throw 'The owner harness did not report complete Node test summaries.' }
+    foreach ($summary in $summaries) {
+        $batch = @(1..7 | ForEach-Object { [long]$summary.Groups[$_].Value })
+        if ($batch[0] -ne ($batch[2] + $batch[3] + $batch[4] + $batch[5] + $batch[6])) {
+            throw 'Inconsistent Interface test summary.'
+        }
+        for ($i = 0; $i -lt $names.Count; $i++) { $counts[$names[$i]] += $batch[$i] }
+        $elapsed = [double]::Parse($summary.Groups[8].Value,[Globalization.CultureInfo]::InvariantCulture)
+        $duration += $elapsed
+        $suites.Add([ordered]@{ durationMs = $elapsed; passed = $batch[2]; failed = $batch[3]; cancelled = $batch[4]; skipped = $batch[5]; todo = $batch[6] })
+    }
+    $Result.counts = $counts
+    $Result.details = [ordered]@{ durationMs = $duration; completedSuites = $summaries.Count; suiteMetrics = $suites.ToArray() }
+    if ($counts.failed -or $counts.cancelled) { $Result.technicalVerdict = 'FAIL' }
+    elseif ($counts.passed) { $Result.technicalVerdict = 'PASS' }
 }
 
 function Read-LlvmCoverageResult($Report, $Result) {
@@ -697,14 +735,15 @@ function ConvertFrom-CirnetQualityResult {
         [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes
     )
 
-    if ($Tool -cnotin $script:toolDefinitions.Keys -or -not $script:toolDefinitions[$Tool]['format']) {
+    $definition = if ($Tool -ceq 'interface-owner-test') { $script:toolDefinitions['node-test'] } else { $script:toolDefinitions[$Tool] }
+    if (!$definition -or -not $definition['format']) {
         throw "Tool '$Tool' has no supported result format."
     }
     if (-not $Bytes.Length -or $Bytes.Length -gt 16MB) { throw 'Quality result must contain between 1 byte and 16 MiB.' }
     $text = $script:strictUtf8.GetString($Bytes)
     $result = [pscustomobject][ordered]@{
         toolId = $Tool
-        format = $script:toolDefinitions[$Tool]['format']
+        format = $definition['format']
         formatVersion = $null
         technicalVerdict = 'NOT_RUN'
         artifactSha256 = Get-CirnetPayloadHash -Bytes $Bytes
@@ -718,6 +757,7 @@ function ConvertFrom-CirnetQualityResult {
     switch -CaseSensitive ($Tool) {
         'cargo-test' { Read-CargoTestResult $text $result }
         'node-test' { Read-NodeTestResult $text $result }
+        'interface-owner-test' { Read-InterfaceOwnerTestResult $text $result }
         'clippy' { Read-ClippyResult $text $result }
         { $_ -cin @('cargo-llvm-cov', 'llvm-cov') } { Read-LlvmCoverageResult (ConvertFrom-QualityJson $text) $result }
         'rustsec' { Read-RustsecResult (ConvertFrom-QualityJson $text) $result }

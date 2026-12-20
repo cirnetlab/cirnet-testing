@@ -1007,8 +1007,9 @@ constexpr ToolDefinition definitions[] = {
      "Đồ thị do chủ sở hữu tạo và phạm vi trích xuất đã rà soát", "framework/graphify"},
 };
 
-QString directRustTool(const QString &program)
+QStringList directRustTools(const QString &program)
 {
+    QStringList paths;
     QString base = qEnvironmentVariable("RUSTUP_HOME");
     if (base.isEmpty())
         base = QDir::home().filePath(".rustup");
@@ -1020,16 +1021,16 @@ QString directRustTool(const QString &program)
 #endif
         const auto executable = localExecutable(toolchains.filePath(name + "/bin/" + program + suffix));
         if (!executable.isEmpty())
-            return executable;
+            paths.append(executable);
     }
-    return {};
+    return paths;
 }
 
 QString detectRegistryTool(const ToolDefinition &tool)
 {
     const auto program = QString::fromLatin1(tool.program);
     if (program == "cargo" || program == "cargo-clippy" || program == "rustc") {
-        const auto direct = directRustTool(program);
+        const auto direct = directRustTools(program).value(0);
         if (!direct.isEmpty()) return direct;
     }
     return installed(program);
@@ -1111,6 +1112,18 @@ QString profileStorage(const DashboardConnection &connection)
 }
 
 } // namespace
+
+QStringList dashboardRustCompilerChoices(const QStringList &preferred)
+{
+    QStringList paths;
+    for (const auto &path : preferred + directRustTools("rustc") + QStringList{installed("rustc")}) {
+        const auto executable = localExecutable(path);
+        if (!executable.isEmpty() && QFileInfo(executable).fileName() == QStringLiteral("rustc") + suffix)
+            paths.append(QDir::toNativeSeparators(executable));
+    }
+    paths.removeDuplicates();
+    return paths;
+}
 
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath)
 {

@@ -1185,7 +1185,7 @@ private:
         entry->setObjectName(name);
         entry->setAccessibleName(title);
         auto *browse = button(trText("Browse…", "Duyệt…"), "storageBrowse");
-        browse->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+        browse->setIcon(dashboardFeatureIcon(QStyle::SP_DirOpenIcon, this));
         connect(entry, &QLineEdit::textChanged, entry, &QWidget::setToolTip);
         line->addWidget(entry, 1);
         line->addWidget(browse);
@@ -1316,7 +1316,7 @@ private:
         repositoryPath_->setReadOnly(true);
         openPath_ = button(trText("Open folder", "Mở thư mục"), "storageOpenPath");
         openPath_->setEnabled(false);
-        openPath_->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+        openPath_->setIcon(dashboardFeatureIcon(QStyle::SP_DirOpenIcon, this));
         connect(repositoryPath_, &QLineEdit::textChanged, repositoryPath_, &QWidget::setToolTip);
         row->addWidget(repositoryPath_, 1);
         row->addWidget(openPath_);

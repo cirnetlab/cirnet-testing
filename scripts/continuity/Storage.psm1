@@ -175,6 +175,8 @@ function ConvertFrom-DashboardStorageDocument([byte[]]$Bytes) {
 function Get-DashboardStorageDocument($Paths) {
     $file = Get-StorageFile $Paths.storage 16384
     if ($file) { return ConvertFrom-DashboardStorageDocument $file.bytes }
+    $previous = Get-StorageFile (Resolve-CirnetPath $Paths.root 'cirnet-testing-storage/dashboard/storage.json') 16384
+    if ($previous) { return ConvertFrom-DashboardStorageDocument $previous.bytes }
     $legacy = Get-StorageFile (Get-CirnetStorageDiscoveryPath $Paths.root) 16384
     if ($legacy) { return ConvertFrom-DashboardStorageDocument $legacy.bytes }
     @{ schemaVersion = 1 }
@@ -186,6 +188,7 @@ function Get-DashboardLaunchPaths($Repository, $Paths, [string]$LegacySettings) 
     $parent = Split-Path -Parent $Repository.root
     $legacy = @(
         if ($LegacySettings) { $LegacySettings }
+        Join-Path $Paths.root 'cirnet-testing-storage/dashboard/dashboard.ini'
         foreach ($base in @($Paths.root, $parent, (Join-Path $parent 'Branch')) | Select-Object -Unique) {
             foreach ($name in @('cirnet-testing','cirnet-rules')) {
                 Join-Path $base ".cirnet-build-output/$name/dashboard/$buildKey/dashboard.ini"
