@@ -207,8 +207,9 @@ hoặc SHA đầy đủ.
 - Danh sách hồ sơ lọc theo kho và commit đã chọn. Bấm **Tạo hồ sơ kiểm thử
   phần mềm**, lưu và gắn hồ sơ đã rà soát trong **Công cụ & Môi trường**,
   hoặc dùng **Duyệt…** để thêm tệp JSON tương thích.
-- Danh sách trình biên dịch gồm toolchain Rust đã cài và đường dẫn thực thi
-  cục bộ chọn bằng **Duyệt…** hoặc liên kết trong **Công cụ & Môi trường**.
+- Ô trình biên dịch điền sẵn trình biên dịch Rust đã liên kết trong **Công cụ &
+  Môi trường** nếu có. Mở danh sách thả xuống để chọn toolchain đã cài hoặc
+  trình biên dịch dùng gần đây, hoặc bấm **Duyệt…** để chọn tệp thực thi cục bộ.
 
 Trong tab **Phiên AI** của Testing, gõ Task ID hoặc chọn ID đã dùng gần đây.
 Gõ ID rồi rời ô nhập để lưu vào danh sách gần đây.
@@ -690,4 +691,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 4e05a7fcd43158ecf0920a84c1cea992f0073044689309de541585cf7a7fcfe5 -->
+<!-- source-sha256: bbd1621f304079d513dad77b741fe00bedc7c50d5a3638c3e3376b54ecbb4b93 -->

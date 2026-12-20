@@ -2451,6 +2451,11 @@ void DashboardTest::popupAndSingleObservationTheme()
             auto *configuration = page->findChild<QToolButton *>("verificationConfiguration");
             QVERIFY(configuration);
             configuration->click();
+            auto *compiler = page->findChild<QComboBox *>("verificationEngineChoices");
+            auto *browseCompiler = page->findChild<QPushButton *>("verificationBrowseEngine");
+            QVERIFY(compiler && compiler->isVisible());
+            QVERIFY(browseCompiler && browseCompiler->isVisible());
+            QVERIFY(!page->findChild<QPushButton *>("verificationUseRegistry"));
             auto *commit = page->findChild<QComboBox *>("verificationRevisionChoices");
             QVERIFY(commit && commit->isVisible());
             QTRY_VERIFY(commit->count() >= 2);

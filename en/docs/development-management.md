@@ -211,8 +211,9 @@ changes again. Selecting an item fills the full path or SHA.
 - Profiles are listed for the selected checkout and exact commit. Use **Generate
   software profile**, save and associate a reviewed profile in **Tools &
   Environments**, or browse to an existing compatible JSON file.
-- Compiler options include installed Rust toolchains and local executable paths
-  selected with **Browse** or bound in **Tools & Environments**.
+- The compiler field starts with the Rust compiler bound in **Tools &
+  Environments**, if configured. Use the drop-down to select an installed
+  toolchain or a recent compiler, or use **Browse** to select a local executable.
 
 In the Testing **AI session** tab, type a Task ID or select a recent ID. Typing
 an ID and leaving the field adds it to the recent list.

@@ -2220,10 +2220,6 @@ public:
         addPicker(form, copy_("Checkout", "Kho mã"), repositoryChoices_, "verificationBrowseRepository", true);
         form->addRow(copy_("Exact commit", "Commit đã ghim"), revisionChoices_);
         addPicker(form, copy_("Reviewed Rust compiler", "Trình biên dịch Rust đã đối chiếu"), engineChoices_, "verificationBrowseEngine", false);
-        auto *registry = new QPushButton(copy_("Use compiler from Tool Registry", "Dùng trình biên dịch từ danh mục công cụ"));
-        registry->setObjectName("verificationUseRegistry");
-        form->addRow(registry);
-        connect(registry, &QPushButton::clicked, this, [this] { discoverCompiler(true); });
         profileChoices_ = editableChoices("verificationProductProfile", preferences_.value("verificationProductProfile").toString());
         productProfile_ = profileChoices_->lineEdit();
         productProfile_->setPlaceholderText(copy_("Optional reviewed product JSON", "Hồ sơ JSON sản phẩm đã duyệt, tùy chọn"));
@@ -2495,7 +2491,7 @@ public:
         loadCheckoutChoices();
         if (benchmark_) scheduleConfigurationChoices();
         invalidate();
-        if (engine_->text().isEmpty()) discoverCompiler(false);
+        if (engine_->text().isEmpty()) discoverCompiler();
     }
 
     bool isRunning() const override { return running_; }
@@ -3624,32 +3620,21 @@ private:
         }
     }
 
-    void discoverCompiler(bool foreground)
+    void discoverCompiler()
     {
-        if (compilerLookup_) {
-            if (foreground) compilerLookup_->setLoading(DashboardLoad::Foreground);
-            return;
-        }
-        const auto current = engine_->text();
         const auto compiler = std::make_shared<QString>();
         DashboardCommand command;
-        command.loading = foreground ? DashboardLoad::Foreground : DashboardLoad::Background;
+        command.loading = DashboardLoad::Background;
         command.timeoutMs = 8000;
         command.preflight = [compiler, configured = preferences_.value("workspace/tools/rustc").toString()] {
             *compiler = dashboardRegistryExecutable("rustc", configured);
             return QString{};
         };
-        compilerLookup_ = new DashboardProcess(std::move(command), this);
-        connect(compilerLookup_, &DashboardProcess::completed, this, [this, compiler, current, foreground](const auto &result) {
-            compilerLookup_->deleteLater();
-            compilerLookup_.clear();
-            if (engine_->text() != current || busy_ || running_) return;
+        auto *lookup = new DashboardProcess(std::move(command), this);
+        connect(lookup, &DashboardProcess::completed, this, [this, lookup, compiler](const auto &result) {
+            lookup->deleteLater();
+            if (!engine_->text().isEmpty() || busy_ || running_) return;
             if (result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
-            else if (foreground) {
-                status_->setText(copy_("Tool Registry has no valid Rust compiler binding.",
-                                       "Danh mục công cụ chưa có liên kết trình biên dịch Rust hợp lệ."));
-                showRecovery("Registry");
-            }
         });
     }
 
@@ -3912,7 +3897,7 @@ private:
         const bool editable = idle && !historyBusy_;
         for (auto *box : {repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
             box->setEnabled(editable);
-        for (const auto &name : {"verificationBrowseRepository", "verificationBrowseEngine", "verificationBrowseProfile", "verificationUseRegistry", "verificationGenerateProfile", "verificationRefreshChoices"})
+        for (const auto &name : {"verificationBrowseRepository", "verificationBrowseEngine", "verificationBrowseProfile", "verificationGenerateProfile", "verificationRefreshChoices"})
             findChild<QPushButton *>(name)->setEnabled(editable);
         discover_->setEnabled(idle);
         capabilities_->setEnabled(idle && capabilities_->count() > 0);
@@ -5132,7 +5117,6 @@ private:
     bool foregroundDiscovery_ = false;
     unsigned backgroundDiscoveryGeneration_ = 0;
     QPointer<DashboardProcess> backgroundDiscovery_;
-    QPointer<DashboardProcess> compilerLookup_;
     unsigned discoveryGeneration_ = 0;
     unsigned historyGeneration_ = 0;
     bool busy_ = false;
