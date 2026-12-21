@@ -6,6 +6,15 @@
 #include <QSet>
 #include <algorithm>
 
+void OverviewProgress::add(const OverviewProgress &progress)
+{
+    passed += progress.passed;
+    total += progress.total;
+    failed += progress.failed;
+    stale += progress.stale;
+    unverified += progress.unverified;
+}
+
 namespace {
 
 QJsonObject data(const QJsonObject &section)
@@ -75,8 +84,6 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
     overview.activePlans = 0;
     overview.verifiedPlans = 0;
     overview.progress = OverviewProgress{};
-    if (plans.value("ownerAcceptance").isBool() && sources.repository.isEmpty())
-        overview.ownerAccepted = plans.value("ownerAcceptance").toBool();
     QHash<QString, QJsonObject> groups;
     QHash<QString, OverviewProgress> groupTotals;
     const auto roadmapProgress = plans.value("roadmapProgress").toArray();
@@ -94,11 +101,13 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
         const int passed = plan.value("criteriaPassed").toInt();
         const int total = plan.value("criteriaTotal").toInt();
         const auto recent = plan.value("recent").toObject();
+        const int failed = plan.value("criteriaFailed").toInt();
+        const int stale = plan.value("criteriaStale").toInt();
+        const OverviewProgress metrics{{}, passed, total, failed, stale, qMax(0, total - passed - failed - stale)};
         const OverviewLink link{"Roadmap", id, {}};
         if (state == "in-progress") ++*overview.activePlans;
         if (state == "verified" && total > 0 && passed == total) ++*overview.verifiedPlans;
-        overview.progress->passed += passed;
-        overview.progress->total += total;
+        overview.progress->add(metrics);
         auto parent = plan.value("parentId").toString();
         // A plan contributes once to each of its containing roadmap groups.
         QSet<QString> parents;
@@ -108,8 +117,7 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
             if (group.value("kind") == "roadmap") {
                 auto &totalProgress = groupTotals[parent];
                 totalProgress.title = group.value("title").toString();
-                totalProgress.passed += passed;
-                totalProgress.total += total;
+                totalProgress.add(metrics);
             }
             parent = group.value("parentId").toString();
         }
@@ -117,15 +125,16 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
             const auto blockers = recent.value("blockers").toArray();
             const auto detail = blockers.isEmpty() ? recent.value("summary").toString() : blockers.first().toString();
             overview.issues.append({OverviewIssueKind::PlanBlocked, title, detail, link});
-        } else if (plan.value("criteriaFailed").toInt() > 0) {
-            overview.issues.append({OverviewIssueKind::CriteriaFailed, title, {}, link});
-        } else if (state == "verified" && total > 0 && passed == total && !overview.ownerAccepted.value_or(false)) {
+        } else if (failed > 0) {
+            overview.issues.append({OverviewIssueKind::CriteriaFailed, title, {}, link, failed});
+        } else if (state == "verified" && total > 0 && passed == total) {
             overview.issues.append({OverviewIssueKind::EvidenceReview, title, {}, link});
         }
         if (!recent.isEmpty()) {
             updates.append({recent.value("recordedAt").toString(),
                             {title, recent.value("status").toString(state), recent.value("summary").toString(),
-                             {"Progress", id, {}}, recent.value("currentPlanRevision").toBool(true)}});
+                             {"Progress", id, {}}, recent.value("currentPlanRevision").toBool(true),
+                             recent.value("recordedAt").toString()}});
         }
     }
     for (const auto &value : roadmapProgress) {
@@ -183,31 +192,64 @@ void projectVerification(DevelopmentOverview &overview, const OverviewSources &s
     const auto summary = sources.activity.value("summary").toObject();
     const bool partial = !sources.verificationScopeComplete || sources.activity.value("truncated").toBool()
         || sources.activity.value("unreadable").toInt() > 0;
-    overview.testsPassed = count(summary, "currentTestsPassed");
-    overview.testsFailed = count(summary, "currentTestFailures");
-    overview.benchmarks = count(summary, "currentBenchmarksMeasured");
-    overview.incomplete |= partial || !overview.testsPassed || !overview.testsFailed || !overview.benchmarks;
-    if (partial) {
-        if (overview.testsPassed == 0) overview.testsPassed.reset();
-        if (overview.testsFailed == 0) overview.testsFailed.reset();
-        if (overview.benchmarks == 0) overview.benchmarks.reset();
-    }
-    QSet<QString> workloads;
-    const auto rows = summary.value("workingIssues").toArray();
+    if (partial && (overview.verificationRead.state == OverviewReadState::Ready
+                    || overview.verificationRead.state == OverviewReadState::Empty))
+        overview.verificationRead.state = OverviewReadState::Incomplete;
+    const auto known = [&](const char *field) {
+        auto value = count(summary, field);
+        if (partial && value == 0) value.reset();
+        return value;
+    };
+    overview.testsPassed = known("currentTestsPassed");
+    overview.testsFailed = known("currentTestFailures");
+    overview.testsBlocked = known("currentTestBlocked");
+    overview.benchmarks = known("currentBenchmarksMeasured");
+    overview.benchmarkFailures = known("currentBenchmarkFailures");
+    overview.benchmarkBlocked = known("currentBenchmarkBlocked");
+    overview.benchmarkRegressions = known("currentBenchmarkRegressions");
+    overview.benchmarkMissingBaselines = known("currentBenchmarkMissingBaselines");
+    overview.benchmarkNeedsBaseline = overview.benchmarkMissingBaselines.value_or(0) > 0;
+
+    const auto evidence = [&](const char *field) {
+        const auto run = summary.value(field).toObject();
+        if (overview.verificationRead.state == OverviewReadState::Stale || !run.value("runId").isString()) return OverviewLink{};
+        return OverviewLink{"Evidence", run.value("runId").toString(), run.value("repository").toString()};
+    };
+    overview.testEvidence = evidence("currentTestRun");
+    overview.benchmarkEvidence = evidence("currentBenchmarkRun");
+
+    QSet<QString> reported;
+    const auto rows = summary.value("overviewIssues").toArray();
     for (const auto &value : rows) {
         const auto row = value.toObject();
         const auto repository = row.value("repository").toString();
         const auto run = row.value("runId").toString();
-        if (repository.isEmpty() || run.isEmpty()) continue;
-        workloads.insert(workloadKey(repository, row, "checkId"));
-        const auto kind = row.value("status") == "FAIL" ? OverviewIssueKind::VerificationFailed
-                                                        : OverviewIssueKind::VerificationBlocked;
-        const auto subject = row.value("checkId").toString();
-        const auto reason = row.value("reason").toString();
-        const auto context = QFileInfo(repository).fileName();
-        overview.issues.append({kind, subject, reason.isEmpty() ? context : context + " · " + reason, {"Evidence", run, repository}});
+        if (repository.isEmpty() || run.isEmpty() || (!sources.repository.isEmpty() && !sameRepository(repository, sources.repository))) continue;
+        const auto workload = workloadKey(repository, row, "checkId");
+        const auto type = row.value("kind").toString();
+        const auto profile = row.value("profile").toString();
+        const auto key = workload + QChar::Null + profile;
+        if (reported.contains(key)) continue;
+        reported.insert(key);
+        const auto status = row.value("status").toString();
+        const auto kind = status == "FAIL" ? OverviewIssueKind::VerificationFailed
+            : status == "REGRESSION" ? OverviewIssueKind::PerformanceRegression
+            : status == "BASELINE" ? OverviewIssueKind::Baseline : OverviewIssueKind::VerificationBlocked;
+        overview.issues.append({kind, row.value("checkId").toString(), row.value("reason").toString(),
+            {"Evidence", run, repository}, 1, type, profile, row.value("changePercent").toDouble()});
     }
-    overview.additionalIssues = qMax(0, summary.value("workingIssueCount").toInt() - int(rows.size()));
+    overview.additionalIssues += qMax(0, summary.value("overviewIssueCount").toInt() - int(rows.size()));
+
+}
+
+void projectCapabilities(DevelopmentOverview &overview, const OverviewSources &sources)
+{
+    QSet<QString> workloads;
+    for (const auto &issue : overview.issues) {
+        if (issue.link.route != "Evidence" || !issue.profile.isEmpty()) continue;
+        const QJsonObject workload{{"kind", issue.verificationType}, {"id", issue.subject}};
+        workloads.insert(workloadKey(issue.link.repository, workload, "id"));
+    }
     const auto capabilities = sources.capabilities.value("result").toObject().value("capabilities").toArray();
     QSet<QString> reasons;
     for (const auto &value : capabilities) {
@@ -216,23 +258,25 @@ void projectVerification(DevelopmentOverview &overview, const OverviewSources &s
             || workloads.contains(workloadKey(sources.capabilityRepository, capability, "id"))) continue;
         const auto reason = capability.value("reason").toString();
         const auto id = capability.value("id").toString();
-        const auto key = reason.isEmpty() ? id : reason;
+        const auto type = capability.value("kind").toString();
+        const auto key = type + QChar::Null + (reason.isEmpty() ? id : reason);
         if (reasons.contains(key)) continue;
         reasons.insert(key);
         overview.issues.append({OverviewIssueKind::Prerequisite, capability.value("label").toString(id), reason,
-            {capability.value("kind") == "software-benchmark" ? "Benchmark" : "Quality", id, sources.capabilityRepository}});
+            {type == "software-benchmark" ? "Benchmark" : "Quality", id, sources.capabilityRepository}, 1, type});
     }
-    if (!partial) {
-        QSet<QString> repos;
-        for (const auto &value : summary.value("currentMissingBaselines").toArray()) {
-            const auto baseline = value.toObject();
-            const auto repo = baseline.value("repository").toString();
-            if (repos.contains(repo)) continue;
-            repos.insert(repo);
-            overview.issues.append({OverviewIssueKind::Baseline, baseline.value("workload").toString(),
-                QFileInfo(repo).fileName(), {"Evidence", baseline.value("runId").toString(), repo}});
-        }
-        overview.benchmarkNeedsBaseline = !repos.isEmpty();
+}
+
+void projectAcceptance(DevelopmentOverview &overview, const OverviewSources &sources)
+{
+    // The working planning ledger has no owner decision. Use a matched committed evidence report only.
+    const auto report = data(sources.acceptance);
+    const auto repository = report.value("repository").toString();
+    const auto acceptance = report.value("acceptance").toObject();
+    if (!sources.repository.isEmpty() && sameRepository(repository, sources.repository)
+        && (acceptance.value("ownerAccepted").toBool() || acceptance.value("readyForOwnerAcceptance").toBool())) {
+        overview.ownerAccepted = acceptance.value("ownerAccepted").toBool();
+        overview.acceptanceEvidence = {"CommittedEvidence", {}, repository};
     }
 }
 
@@ -241,9 +285,35 @@ void projectVerification(DevelopmentOverview &overview, const OverviewSources &s
 DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
 {
     DevelopmentOverview overview;
-    projectPlans(overview, sources);
-    projectCheckpoints(overview, sources);
-    projectVerification(overview, sources);
+    overview.repository = sources.repository;
+    overview.planRead = sources.planRead;
+    overview.checkpointRead = sources.checkpointRead;
+    overview.verificationRead = sources.verificationRead;
+    overview.capabilityRead = sources.capabilityRead;
+    const auto project = [&](OverviewReadState state, auto operation) {
+        const auto first = overview.issues.size();
+        const int additional = overview.additionalIssues;
+        operation(overview, sources);
+        if (state == OverviewReadState::Stale) {
+            // Retain the last observed figures, while excluding obsolete actions from the live total.
+            overview.issues.resize(first);
+            overview.additionalIssues = additional;
+        }
+    };
+    project(overview.planRead.state, projectPlans);
+    project(overview.checkpointRead.state, projectCheckpoints);
+    project(overview.verificationRead.state, projectVerification);
+    project(overview.capabilityRead.state, projectCapabilities);
+    projectAcceptance(overview, sources);
+    if (!overview.checkpointsInScope) overview.checkpointRead.state = OverviewReadState::OutOfScope;
+    if (overview.checkpointRead.state == OverviewReadState::Ready && overview.checkpoints == 0)
+        overview.checkpointRead.state = OverviewReadState::Empty;
+    if (overview.planRead.state == OverviewReadState::Ready && overview.progress && overview.progress->total == 0)
+        overview.planRead.state = OverviewReadState::Empty;
+    for (const auto *source : {&overview.planRead, &overview.checkpointRead, &overview.verificationRead, &overview.capabilityRead}) {
+        overview.incomplete |= source->state != OverviewReadState::Ready && source->state != OverviewReadState::Empty
+            && source->state != OverviewReadState::OutOfScope;
+    }
     std::stable_sort(overview.issues.begin(), overview.issues.end(), [](const auto &left, const auto &right) {
         return left.kind < right.kind;
     });

@@ -7,6 +7,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QJsonArray>
@@ -16,6 +17,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QToolButton>
 #include <QResizeEvent>
 #include <QStringList>
 
@@ -316,19 +318,19 @@ QVBoxLayout *overviewPanel(QVBoxLayout *parent, const QString &title, DashboardG
                            const QString &meta = {})
 {
     auto *body = panel(parent);
-    body->setSpacing(8);
+    body->setSpacing(6);
+    body->setContentsMargins(14, 10, 14, 10);
     auto *header = new QHBoxLayout;
     header->setSpacing(10);
     header->addWidget(outline(glyph, ink, 23), 0, Qt::AlignVCenter);
     auto *caption = label(title, "overviewPanelTitle");
-    caption->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    header->addWidget(caption);
+    caption->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    header->addWidget(caption, 1);
     if (!meta.isEmpty()) {
         auto *detail = label(meta, "meta");
         detail->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         header->addWidget(detail);
     }
-    header->addStretch();
     body->addLayout(header);
     return body;
 }
@@ -357,9 +359,9 @@ void overviewRow(QVBoxLayout *layout, const QString &title, const QString &descr
     button->setAccessibleName(title);
     button->setAccessibleDescription(QStringList{description, command}.join(" · "));
     auto *row = new QHBoxLayout(button);
-    row->setContentsMargins(6, 4, 4, 4);
-    row->setSpacing(12);
-    row->addWidget(outline(glyph, ink, 26), 0, Qt::AlignVCenter);
+    row->setContentsMargins(4, 3, 4, 3);
+    row->setSpacing(9);
+    row->addWidget(outline(glyph, ink, 23), 0, Qt::AlignVCenter);
     auto *summary = new QVBoxLayout;
     summary->setSpacing(2);
     summary->addWidget(label(title, "overviewActionTitle"));
@@ -389,12 +391,12 @@ public:
         auto *card = new QFrame;
         card->setObjectName("panel");
         auto *row = new QHBoxLayout(card);
-        row->setContentsMargins(15, 12, 15, 12);
-        row->setSpacing(12);
-        row->addWidget(outline(glyph, color, 34), 0, Qt::AlignVCenter);
+        row->setContentsMargins(13, 9, 13, 9);
+        row->setSpacing(10);
+        row->addWidget(outline(glyph, color, 30), 0, Qt::AlignVCenter);
         auto *figures = new QVBoxLayout;
-        figures->setSpacing(1);
-        figures->addWidget(label(title, "overviewActionTitle"));
+        figures->setSpacing(0);
+        figures->addWidget(label(title, "overviewKpiTitle"));
         auto *metric = label(value, "overviewMetric");
         metric->setAccessibleName(title + " · " + value);
         figures->addWidget(metric);
@@ -526,6 +528,7 @@ QString issueTitle(const OverviewIssue &issue, const Copy &copy)
         ? copy("Working plans unavailable", "Kế hoạch đang làm không khả dụng") : copy("Plan blocked", "Kế hoạch bị chặn");
     case OverviewIssueKind::VerificationFailed: return copy("Verification failed", "Kiểm chứng thất bại");
     case OverviewIssueKind::CriteriaFailed: return copy("Plan criteria failed verification", "Tiêu chí kế hoạch chưa đạt kiểm chứng");
+    case OverviewIssueKind::PerformanceRegression: return copy("Compatible benchmark regression", "Hiệu năng giảm so với mốc tương thích");
     case OverviewIssueKind::Prerequisite: return copy("Verification prerequisites missing", "Thiếu điều kiện kiểm chứng");
     case OverviewIssueKind::VerificationBlocked: return copy("Verification blocked", "Kiểm chứng bị chặn");
     case OverviewIssueKind::Baseline: return copy("Compatible benchmark baseline needed", "Cần mốc đo kiểm tương thích");
@@ -539,25 +542,79 @@ QString issueTitle(const OverviewIssue &issue, const Copy &copy)
     return {};
 }
 
+QString overviewTime(const QString &instant, const Copy &copy)
+{
+    const auto time = QDateTime::fromString(instant, Qt::ISODateWithMs).toLocalTime();
+    if (!time.isValid()) return {};
+    const QLocale locale(copy.vietnamese ? QLocale::Vietnamese : QLocale::English);
+    return locale.toString(time.date(), QLocale::ShortFormat) + " " + time.toString("HH:mm:ss t");
+}
+
+QString observationText(const OverviewObservation &source, const Copy &copy)
+{
+    QString state;
+    switch (source.state) {
+    case OverviewReadState::Ready: state = copy("Observed", "Đã quan sát"); break;
+    case OverviewReadState::Loading: state = copy("Loading", "Đang tải"); break;
+    case OverviewReadState::Refreshing: state = copy("Refreshing", "Đang làm mới"); break;
+    case OverviewReadState::Stale: state = copy("Stale", "Dữ liệu đã cũ"); break;
+    case OverviewReadState::Incomplete: state = copy("Incomplete", "Chưa đầy đủ"); break;
+    case OverviewReadState::Empty: state = copy("No records", "Chưa có hồ sơ"); break;
+    case OverviewReadState::OutOfScope: state = copy("Outside selected scope", "Ngoài phạm vi đã chọn"); break;
+    case OverviewReadState::Unavailable: state = copy("Unavailable", "Không khả dụng"); break;
+    }
+    const auto time = overviewTime(source.observedAt, copy);
+    return time.isEmpty() ? state : state + " · " + time;
+}
+
+QString verificationName(const QString &type, const Copy &copy)
+{
+    if (type == "test") return copy("Testing", "Kiểm thử");
+    if (type == "software-benchmark") return copy("Benchmark", "Đo kiểm");
+    if (type == "analysis") return copy("Analysis", "Phân tích");
+    return type;
+}
+
 void overviewQualityRow(QVBoxLayout *layout, DashboardGlyph glyph, const QString &name, const QString &state,
-                        const QString &tone, const QColor &ink)
+                        const QString &tone, const QColor &ink, const QColor &accent, const OverviewLink &destination,
+                        const OverviewLink &evidence, const Copy &copy, const OpenOverview &open)
 {
     overviewRule(layout);
     auto *row = new QHBoxLayout;
-    row->setContentsMargins(3, 2, 3, 2);
-    row->setSpacing(10);
-    row->addWidget(outline(glyph, ink, 21));
-    row->addWidget(label(name, "overviewActionTitle"), 1);
+    row->setContentsMargins(3, 0, 3, 0);
+    row->setSpacing(8);
+    row->addWidget(outline(glyph, ink, 20));
+    if (destination.route.isEmpty()) {
+        row->addWidget(label(name, "overviewActionTitle"), 1);
+    } else {
+        auto *go = new QPushButton(name);
+        go->setObjectName("overviewQualityAction");
+        go->setProperty("textAction", true);
+        go->setProperty("route", destination.route);
+        QObject::connect(go, &QPushButton::clicked, go, [open, destination] { open(destination); });
+        row->addWidget(go);
+        row->addStretch();
+    }
     auto *badge = label(state, "overviewStatusBadge");
     badge->setProperty("severity", tone);
-    badge->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    badge->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     badge->setAlignment(Qt::AlignCenter);
-    row->addWidget(badge);
+    row->addWidget(badge, 1, Qt::AlignRight);
+    if (!evidence.route.isEmpty()) {
+        auto *report = new QPushButton;
+        report->setObjectName("overviewQualityEvidence");
+        report->setProperty("textAction", true);
+        report->setIcon(dashboardOutlineIcon(DashboardGlyph::Evidence, accent));
+        report->setAccessibleName(copy("Open evidence for %1", "Mở bằng chứng cho %1").arg(name));
+        report->setToolTip(report->accessibleName());
+        QObject::connect(report, &QPushButton::clicked, report, [open, evidence] { open(evidence); });
+        row->addWidget(report);
+    }
     layout->addLayout(row);
 }
 
 void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &model, const Copy &copy,
-                               const QColor &ink, const QColor &accent, bool light, const OpenOverview &open)
+                               const QColor &ink, const QColor &accent, bool light, bool attentionExpanded, const OpenOverview &open)
 {
     const QColor warning(light ? "#a55400" : "#ffd08a");
     const QColor greenInk(light ? "#087344" : "#81e0ac");
@@ -577,26 +634,62 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
     const auto issueCount = issues == 0 ? QString{} : issues == 1 && !model.incomplete
         ? copy("1 issue", "1 vấn đề") : copy("%1 issues", "%1 vấn đề").arg(knownIssues);
     auto *attention = overviewPanel(layout, copy("Needs Attention", "Cần xử lý"), DashboardGlyph::Warning, warning, issueCount);
-    for (const auto &issue : model.issues) {
-        const bool critical = issue.kind <= OverviewIssueKind::CriteriaFailed;
+    constexpr qsizetype visibleIssues = 4;
+    auto *moreIssues = new QWidget;
+    auto *overflow = stack(moreIssues, 6);
+    for (qsizetype i = 0; i < model.issues.size(); ++i) {
+        const auto &issue = model.issues.at(i);
+        const bool critical = issue.kind <= OverviewIssueKind::PerformanceRegression;
         auto glyph = DashboardGlyph::Information;
         if (issue.kind == OverviewIssueKind::UnfinishedCheckpoint || issue.kind == OverviewIssueKind::CheckpointReview)
             glyph = DashboardGlyph::History;
         else if (issue.kind == OverviewIssueKind::EvidenceReview) glyph = DashboardGlyph::Clock;
-        QString detail = issue.subject;
-        if (!issue.detail.isEmpty()) detail += (detail.isEmpty() ? QString{} : QStringLiteral(" · ")) + issue.detail;
+        QStringList detail{issue.subject, verificationName(issue.verificationType, copy), QFileInfo(issue.link.repository).fileName()};
+        detail.removeAll(QString{});
+        if (!issue.profile.isEmpty()) detail << copy("Profile %1", "Hồ sơ %1").arg(issue.profile.left(8));
+        if (issue.kind == OverviewIssueKind::PerformanceRegression)
+            detail << copy("Median %1% slower", "Trung vị chậm hơn %1%")
+                .arg(QLocale(copy.vietnamese ? QLocale::Vietnamese : QLocale::English).toString(issue.changePercent));
+        if (issue.kind == OverviewIssueKind::CriteriaFailed)
+            detail << copy("%1 failed", "%1 chưa đạt").arg(copy.number(issue.count));
+        if (!issue.detail.isEmpty()) detail << issue.detail;
         if (detail.isEmpty() && issue.kind == OverviewIssueKind::UnfinishedCheckpoint)
-            detail = copy("Review saved checkpoints for this workspace.", "Xem checkpoint đã lưu của không gian làm việc này.");
-        overviewRow(attention, issueTitle(issue, copy), detail, commandFor(issue.link, copy),
+            detail << copy("Review saved checkpoints for this workspace.", "Xem checkpoint đã lưu của không gian làm việc này.");
+        overviewRow(i < visibleIssues ? attention : overflow, issueTitle(issue, copy), detail.join(" · "), commandFor(issue.link, copy),
                     glyph, critical ? redInk : warning, accent, issue.link, open);
+    }
+    if (overflow->count()) {
+        attention->addWidget(moreIssues);
+        auto *more = new QToolButton;
+        more->setObjectName("overviewMoreIssues");
+        more->setCheckable(true);
+        more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        const auto toggle = [more, moreIssues, copy, remaining = model.issues.size() - visibleIssues](bool expanded) {
+            moreIssues->setVisible(expanded);
+            more->setText(expanded ? copy("Show fewer issues", "Thu gọn danh sách")
+                : copy("Show %1 more issues", "Hiện thêm %1 vấn đề").arg(copy.number(remaining)));
+            setDashboardDisclosureIcon(more, expanded);
+        };
+        QObject::connect(more, &QToolButton::toggled, more, toggle);
+        more->setChecked(attentionExpanded);
+        toggle(attentionExpanded);
+        attention->addWidget(more, 0, Qt::AlignLeft);
+    } else {
+        delete moreIssues;
     }
     if (model.additionalIssues)
         openPage(attention, copy("More verification issues in Reports && Evidence →", "Xem thêm lỗi trong Báo cáo && Bằng chứng →"),
             [open](const QString &) { open({"Evidence", {}, {}}); }, "Evidence");
-    if (model.incomplete)
-        note(attention, copy("Some observations are loading, unavailable, or incomplete.",
-                             "Một số dữ liệu đang tải, không khả dụng hoặc chưa đầy đủ."));
-    else if (model.issues.isEmpty())
+    if (model.incomplete) {
+        const bool loading = model.planRead.state == OverviewReadState::Loading || model.verificationRead.state == OverviewReadState::Loading
+            || model.checkpointRead.state == OverviewReadState::Loading;
+        const bool refreshing = model.planRead.state == OverviewReadState::Refreshing || model.verificationRead.state == OverviewReadState::Refreshing
+            || model.checkpointRead.state == OverviewReadState::Refreshing;
+        note(attention, loading ? copy("Loading observations…", "Đang tải dữ liệu…")
+            : refreshing ? copy("Refreshing observations…", "Đang làm mới dữ liệu…")
+            : copy("Attention count covers the available current sources. See source coverage below.",
+                   "Số vấn đề chỉ tính nguồn hiện hành khả dụng. Xem phạm vi nguồn bên dưới."));
+    } else if (model.issues.isEmpty())
         note(attention, copy("No open issues in the available sources.", "Không có vấn đề mở trong các nguồn hiện có."));
 
     auto *columns = new ResponsivePair(layout);
@@ -626,8 +719,16 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
         bar->addWidget(percentage, 0, Qt::AlignRight);
         progress->addLayout(bar);
     };
-    if (model.progress) progressLine(*model.progress, true);
-    else note(progress, copy("Working plan data unavailable.", "Dữ liệu kế hoạch đang làm không khả dụng."));
+    if (model.progress && model.progress->total > 0) {
+        progressLine(*model.progress, true);
+        const auto &counts = *model.progress;
+        note(progress, copy("%1 failed · %2 stale · %3 unverified", "%1 chưa đạt · %2 bằng chứng đã cũ · %3 chưa kiểm chứng")
+            .arg(copy.number(counts.failed), copy.number(counts.stale), copy.number(counts.unverified)));
+    } else if (model.progress) {
+        note(progress, copy("No approved criteria in this scope.", "Phạm vi này chưa có tiêu chí đã duyệt."));
+    } else {
+        note(progress, observationText(model.planRead, copy));
+    }
     for (qsizetype i = 0; i < qMin<qsizetype>(2, model.roadmaps.size()); ++i) {
         overviewRule(progress);
         progressLine(model.roadmaps.at(i), false);
@@ -639,22 +740,41 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
     auto *engineering = overviewPanel(columns->right(), copy("Engineering quality", "Chất lượng kỹ thuật"), DashboardGlyph::Shield, ink);
     const bool failure = model.testsFailed.value_or(0) > 0;
     const bool passing = model.testsPassed.value_or(0) > 0;
+    const bool stale = model.verificationRead.state == OverviewReadState::Stale;
     const auto unavailable = copy("Unavailable", "Không khả dụng");
-    const auto testState = failure ? copy("%1 failed", "%1 thất bại").arg(metric(copy, model.testsFailed))
-        : passing ? copy("%1 passing", "%1 đạt").arg(metric(copy, model.testsPassed))
-        : model.testsPassed && model.testsFailed ? copy("No result", "Chưa có kết quả") : unavailable;
-    overviewQualityRow(engineering, DashboardGlyph::Testing, copy("Testing", "Kiểm thử"), testState,
-                      failure ? "critical" : passing ? "positive" : "", ink);
-    const auto benchmarkState = !model.benchmarks ? unavailable
-        : *model.benchmarks == 0 ? copy("Insufficient data", "Chưa đủ dữ liệu")
-        : model.benchmarkNeedsBaseline ? copy("Needs baseline", "Cần mốc so sánh")
-        : copy("Measured", "Đã đo");
-    overviewQualityRow(engineering, DashboardGlyph::Benchmark, copy("Benchmark", "Đo kiểm"), benchmarkState,
-                      model.benchmarkNeedsBaseline ? "warning" : "", ink);
+    QStringList testingResults;
+    if (failure) testingResults << copy("%1 failed", "%1 thất bại").arg(metric(copy, model.testsFailed));
+    if (model.testsBlocked.value_or(0) > 0)
+        testingResults << copy("%1 blocked", "%1 bị chặn").arg(metric(copy, model.testsBlocked));
+    if (passing) testingResults << copy("%1 passing", "%1 đạt").arg(metric(copy, model.testsPassed));
+    const auto noVerification = model.verificationRead.state == OverviewReadState::Empty ? unavailable
+        : observationText(model.verificationRead, copy);
+    const auto testState = !testingResults.isEmpty() ? testingResults.join(" · ")
+        : model.testsPassed && model.testsFailed ? copy("No result", "Chưa có kết quả") : noVerification;
+    const auto last = copy("Last observed · ", "Lần quan sát trước · ");
+    overviewQualityRow(engineering, DashboardGlyph::Testing, copy("Testing", "Kiểm thử"), stale ? last + testState : testState,
+                      failure ? "critical" : model.testsBlocked.value_or(0) ? "warning" : passing ? "positive" : "", ink, accent,
+                      {"Quality", {}, model.repository}, model.testEvidence, copy, open);
+    QStringList benchmarkResults;
+    const auto addResult = [&](const std::optional<int> &amount, const QString &caption) {
+        if (amount.value_or(0) > 0) benchmarkResults << caption.arg(metric(copy, amount));
+    };
+    addResult(model.benchmarkFailures, copy("%1 failed", "%1 thất bại"));
+    addResult(model.benchmarkBlocked, copy("%1 blocked", "%1 bị chặn"));
+    addResult(model.benchmarkRegressions, copy("%1 slower", "%1 chậm hơn"));
+    addResult(model.benchmarkMissingBaselines, copy("%1 need baseline", "%1 thiếu mốc"));
+    addResult(model.benchmarks, copy("%1 measured", "%1 đã đo"));
+    const auto benchmarkState = !benchmarkResults.isEmpty() ? benchmarkResults.join(" · ")
+        : model.benchmarks ? copy("No measurement", "Chưa có phép đo") : noVerification;
+    overviewQualityRow(engineering, DashboardGlyph::Benchmark, copy("Benchmark", "Đo kiểm"),
+        stale ? last + benchmarkState : benchmarkState,
+        model.benchmarkFailures.value_or(0) ? "critical"
+            : model.benchmarkRegressions.value_or(0) || model.benchmarkBlocked.value_or(0) || model.benchmarkNeedsBaseline ? "warning" : "",
+        ink, accent, {"Benchmark", {}, model.repository}, model.benchmarkEvidence, copy, open);
     overviewQualityRow(engineering, DashboardGlyph::Person, copy("Owner acceptance", "Chủ sở hữu nghiệm thu"),
         model.ownerAccepted ? *model.ownerAccepted ? copy("Accepted", "Đã nghiệm thu") : copy("Pending", "Đang chờ")
                             : unavailable,
-        model.ownerAccepted.value_or(false) ? "positive" : "", ink);
+        model.ownerAccepted.value_or(false) ? "positive" : "", ink, accent, {}, model.acceptanceEvidence, copy, open);
     overviewRule(engineering);
     openPage(engineering, copy("Reports && Evidence →", "Báo cáo && Bằng chứng →"),
         [open](const QString &) { open({"Evidence", {}, {}}); }, "Evidence");
@@ -666,12 +786,29 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
     for (const auto &event : model.activity) {
         const bool verified = event.currentPlanRevision && event.status == "verified";
         auto detail = event.summary.isEmpty() ? statusText(copy, event.status) : event.summary;
+        const auto time = overviewTime(event.recordedAt, copy);
+        if (!time.isEmpty()) detail = time + " · " + detail;
         if (!event.currentPlanRevision)
             detail = copy("Previous plan revision", "Phiên bản kế hoạch trước") + " · " + detail;
         overviewRow(recent, event.title, detail, copy("View progress", "Xem tiến độ"),
                     verified ? DashboardGlyph::Verified : DashboardGlyph::Progress, verified ? greenInk : accent,
                     accent, event.link, open);
     }
+    auto *coverage = overviewPanel(layout, copy("Source coverage", "Phạm vi nguồn dữ liệu"), DashboardGlyph::Information, ink);
+    const auto sourceLine = [&](const QString &name, const OverviewObservation &source, const QString &scope) {
+        auto *line = label(name + " · " + scope + " · " + observationText(source, copy), "meta");
+        line->setToolTip(source.reason);
+        coverage->addWidget(line);
+    };
+    sourceLine(copy("Planning ledger", "Sổ kế hoạch"), model.planRead, model.repository.isEmpty()
+        ? copy("All ledger repositories", "Mọi kho mã trong sổ") : QFileInfo(model.repository).fileName());
+    sourceLine(copy("Verification", "Kiểm chứng"), model.verificationRead, model.repository.isEmpty()
+        ? copy("Validated repository revisions", "Revision kho mã đã xác minh") : QFileInfo(model.repository).fileName());
+    sourceLine(copy("Prerequisites", "Điều kiện kiểm chứng"), model.capabilityRead,
+        copy("Active verification binding", "Liên kết kiểm chứng đang dùng") + " · " + QFileInfo(model.capabilityRead.repository).fileName());
+    sourceLine(copy("Checkpoints", "Checkpoint"), model.checkpointRead,
+        copy("Testing workspace", "Không gian Testing") + " · " + QFileInfo(model.checkpointRead.repository).fileName());
+
 }
 QString savedTime(const QJsonValue &value, const Copy &copy)
 {
@@ -1549,14 +1686,14 @@ QWidget *makeDashboardPage(
 }
 
 QWidget *makeDevelopmentOverview(const DevelopmentOverview &model, bool vietnamese, const QColor &ink,
-                                 const QColor &accent, bool light, const OpenOverview &open)
+                                 const QColor &accent, bool light, bool attentionExpanded, const OpenOverview &open)
 {
     const Copy copy{vietnamese};
     auto *page = new QWidget;
     page->setAccessibleName(copy("Development Overview", "Tổng quan phát triển"));
     auto *layout = stack(page, 14);
     layout->setContentsMargins(1, 1, 3, 12);
-    renderDevelopmentOverview(layout, model, copy, ink, accent, light, open);
+    renderDevelopmentOverview(layout, model, copy, ink, accent, light, attentionExpanded, open);
     layout->addStretch();
     return page;
 }

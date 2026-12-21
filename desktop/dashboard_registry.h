@@ -28,6 +28,7 @@ public:
     WorkspaceRepository selection() const;
     QList<WorkspaceRepository> registeredRepositories() const;
     void observeRepositories(const QString &scope);
+    bool focusRepository(const QString &path);
     QStringList registeredPaths() const;
     void setProfile(const QString &repository, const QString &profile);
     void retranslate(bool vietnamese);

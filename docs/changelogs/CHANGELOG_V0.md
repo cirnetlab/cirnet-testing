@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Refine Development Overview with source timestamps and scope, separate
+  criterion evidence states, compatible benchmark comparisons, expandable
+  attention rows, and links to verification workspaces and reports.
+
 - Unify Development Overview with outline-icon navigation and status cards.
   Project prioritized working issues from validated repository revisions and
   applicable plan evidence. Open historical tasks and committed reports from

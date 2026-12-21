@@ -132,10 +132,19 @@ its report.
 to scope the overview and follow **Needs Attention** to the affected working
 plan, saved checkpoint, check, or evidence. **All repositories** includes the
 working planning ledger and verification for validated repository bindings.
-Verification issues use the exact selected revisions and keep separate check
-profiles separate. Checkpoint discovery covers the Testing workspace.
-**Working state** shows source provenance on hover. **History** opens the
-existing read-only historical tasks, committed evidence, and document archive.
+Verification issues use exact selected revisions and keep separate workload
+types and profiles distinct. **Source coverage** shows the state and observation
+time for each source. Checkpoint discovery covers the Testing workspace.
+Prerequisite discovery covers the active verification binding.
+
+Development progress shows applicable PASS evidence, failed criteria, stale
+evidence, and unverified criteria separately. Engineering quality opens Testing,
+Benchmark, and the available supporting reports. Benchmark trends compare the
+latest successful measurement at the selected revision with its closest earlier
+compatible measurement. A positive median change rounded to two decimal places
+is shown as a slowdown. Owner acceptance is shown when a matching authoritative
+evidence report provides it. **History** opens the existing read-only historical
+tasks, committed evidence, and document archive.
 
 Open **Reports & Evidence → Run monitoring** to view run activity and use
 **Customize cards** to show, hide or reorder monitoring cards. Open a card's

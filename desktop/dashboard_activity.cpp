@@ -714,6 +714,7 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     setRepositoryChoices(registeredRepositories_);
     aggregate_ = {};
     observation_ = {};
+    observationError_.clear();
     filtersChanged();
     runs_ = {};
     drawRuns(runs_);
@@ -731,6 +732,7 @@ void DashboardActivity::setOverviewRevisions(const QJsonObject &revisions)
     overviewRevisions_ = revisions;
     cancelActivityRead();
     observation_ = {};
+    observationError_.clear();
     filtersChanged();
 }
 
@@ -830,6 +832,7 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
     runs_ = other.runs_;
     aggregate_ = other.aggregate_;
     observation_ = other.observation_;
+    observationError_.clear();
     nextOffset_ = other.nextOffset_;
     observedAt_ = other.observedAt_;
     stale_ = false;
@@ -844,6 +847,7 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
 void DashboardActivity::expireObservation()
 {
     observedAt_ = 0;
+    stale_ = true;
     ++observationGeneration_;
     if (readingActivity_) cancelActivityRead();
     if (isVisible()) refresh(DashboardLoad::Background);
@@ -935,6 +939,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
                 runs_ = result.value("runs").toArray();
                 aggregate_ = result.value("summary").toObject();
                 observation_ = result;
+                observationError_.clear();
                 nextOffset_ = result.value("nextOffset").toInt(-1);
                 if (!exactRun_.isEmpty()) {
                     QJsonArray matches;
@@ -966,6 +971,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
             } else {
                 stale_ = true;
                 const auto reason = error.isEmpty() ? response.value("reason").toString(response.value("status").toString()) : error;
+                observationError_ = reason;
                 state_->setStatus(runs_.isEmpty() ? DashboardStatus::State::Error : DashboardStatus::State::Stale,
                     (runs_.isEmpty() ? text("Unavailable · ", "Không khả dụng · ")
                                     : text("Previous observation · ", "Quan sát trước · ")) + reason);
@@ -978,6 +984,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
         if (inspect && generation == observationGeneration_) command("Status");
         if (std::exchange(queued_, false)) refresh();
     }, loading);
+    if (observationChanged) observationChanged();
 
 }
 

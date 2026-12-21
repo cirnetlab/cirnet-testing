@@ -965,6 +965,17 @@ void RepositoryWorkspace::observeRepositories(const QString &scope)
             && !entry.observed && entry.error.isEmpty()) state_->enqueue(entry.binding.path);
 }
 
+bool RepositoryWorkspace::focusRepository(const QString &path)
+{
+    const int index = state_->find(path);
+    if (index < 0 || state_->entries.at(index).binding.revision.isEmpty()) return false;
+    state_->selectedPath = state_->entries.at(index).binding.path;
+    state_->refill();
+    state_->showSelection();
+    state_->publishSelection();
+    return true;
+}
+
 QStringList RepositoryWorkspace::registeredPaths() const
 {
     QStringList paths;

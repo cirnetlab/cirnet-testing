@@ -20,5 +20,5 @@ QWidget *makeDashboardPage(
     const std::function<void(const QString &query, const QString &record)> &details);
 
 QWidget *makeDevelopmentOverview(
-    const DevelopmentOverview &model, bool vietnamese, const QColor &ink, const QColor &accent, bool light,
+    const DevelopmentOverview &model, bool vietnamese, const QColor &ink, const QColor &accent, bool light, bool attentionExpanded,
     const std::function<void(const OverviewLink &link)> &open);

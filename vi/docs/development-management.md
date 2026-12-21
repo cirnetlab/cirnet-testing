@@ -129,10 +129,19 @@ sát thấy hoàn tất trong phiên. Chọn thông báo của lượt chạy đ
 để đặt phạm vi, rồi mở kế hoạch đang làm, checkpoint, phép kiểm hoặc bằng
 chứng liên quan từ **Cần xử lý**. **Mọi kho mã** bao gồm sổ kế hoạch đang làm
 và kết quả kiểm chứng của các liên kết kho mã đã xác minh. Các vấn đề kiểm
-chứng dựa trên revision chính xác đã chọn và được theo dõi riêng theo hồ sơ
-phép kiểm. Checkpoint được tìm trong không gian làm việc Testing. Di chuột
-lên **Trạng thái hiện hành** để xem nguồn dữ liệu. **Lịch sử** mở nhiệm vụ
-lịch sử, bằng chứng đã commit và tài liệu lưu trữ ở chế độ chỉ đọc.
+chứng dựa trên revision chính xác đã chọn và được theo dõi riêng theo loại
+và hồ sơ phép kiểm. **Phạm vi nguồn dữ liệu** hiển thị trạng thái và thời
+điểm quan sát của từng nguồn. Checkpoint được tìm trong không gian làm việc
+Testing. Điều kiện kiểm chứng được dò cho liên kết kiểm chứng đang dùng.
+
+Tiến độ phát triển hiển thị riêng bằng chứng PASS còn áp dụng, tiêu chí chưa
+đạt, bằng chứng đã cũ và tiêu chí chưa kiểm chứng. Từ Chất lượng kỹ thuật có
+thể mở Kiểm thử, Đo kiểm và báo cáo liên quan. Xu hướng đo kiểm so sánh phép
+đo thành công mới nhất tại revision đã chọn với phép đo tương thích gần nhất
+trước đó. Mức tăng trung vị sau khi làm tròn đến hai chữ số thập phân được
+hiển thị là chậm hơn. Trạng thái nghiệm thu của chủ sở hữu chỉ xuất hiện khi
+có báo cáo có thẩm quyền khớp với phạm vi. **Lịch sử** mở nhiệm vụ lịch sử,
+bằng chứng đã commit và tài liệu lưu trữ ở chế độ chỉ đọc.
 
 Mở **Báo cáo & Bằng chứng → Theo dõi lượt chạy** để xem hoạt động và dùng
 **Tùy chỉnh thẻ** để hiện, ẩn hoặc đổi thứ tự thẻ. Mở lộ trình hoặc báo cáo
@@ -703,4 +712,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 71b6c40edc14e162667e51b6e1e16216ce04f273c3bd65fae5c1aa5bd8e82350 -->
+<!-- source-sha256: 2971a0e9f8ee7912c771ff645c039eee96e409d7f6c03446d821f698d5f492c6 -->

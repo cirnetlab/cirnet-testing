@@ -11,8 +11,8 @@ struct OverviewLink {
 };
 
 enum class OverviewIssueKind {
-    PlanBlocked, VerificationFailed, CriteriaFailed, Prerequisite, VerificationBlocked,
-    Baseline, CheckpointDiscovery, CheckpointReview, UnfinishedCheckpoint, EvidenceReview
+    PlanBlocked, VerificationFailed, CriteriaFailed, PerformanceRegression, Prerequisite, VerificationBlocked,
+    CheckpointDiscovery, CheckpointReview, UnfinishedCheckpoint, Baseline, EvidenceReview
 };
 
 struct OverviewIssue {
@@ -20,12 +20,15 @@ struct OverviewIssue {
     QString subject, detail;
     OverviewLink link;
     int count = 1;
+    QString verificationType, profile;
+    double changePercent = 0;
     bool operator==(const OverviewIssue &) const = default;
 };
 
 struct OverviewProgress {
     QString title;
-    int passed = 0, total = 0;
+    int passed = 0, total = 0, failed = 0, stale = 0, unverified = 0;
+    void add(const OverviewProgress &progress);
     bool operator==(const OverviewProgress &) const = default;
 };
 
@@ -33,7 +36,16 @@ struct OverviewUpdate {
     QString title, status, summary;
     OverviewLink link;
     bool currentPlanRevision = true;
+    QString recordedAt;
     bool operator==(const OverviewUpdate &) const = default;
+};
+
+enum class OverviewReadState { Unavailable, Loading, Refreshing, Stale, Incomplete, Empty, Ready, OutOfScope };
+
+struct OverviewObservation {
+    OverviewReadState state = OverviewReadState::Unavailable;
+    QString observedAt, reason, repository;
+    bool operator==(const OverviewObservation &) const = default;
 };
 
 struct OverviewSources {
@@ -41,17 +53,24 @@ struct OverviewSources {
     QString repository, workspace, capabilityRepository;
     bool verificationScopeComplete = false;
     QString repositoryIdentity;
+    OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead;
+    QJsonObject acceptance;
 };
 
 struct DevelopmentOverview {
     std::optional<int> activePlans, verifiedPlans, checkpoints, testsPassed, testsFailed, benchmarks;
+    std::optional<int> testsBlocked, benchmarkFailures, benchmarkBlocked, benchmarkRegressions, benchmarkMissingBaselines;
+    OverviewLink testEvidence, benchmarkEvidence;
     std::optional<bool> ownerAccepted;
+    OverviewLink acceptanceEvidence;
     std::optional<OverviewProgress> progress;
     QList<OverviewProgress> roadmaps;
     QList<OverviewIssue> issues;
     QList<OverviewUpdate> activity;
     int additionalIssues = 0;
     bool incomplete = false, checkpointsInScope = false, benchmarkNeedsBaseline = false;
+    QString repository;
+    OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead;
     bool operator==(const DevelopmentOverview &) const = default;
 };
 

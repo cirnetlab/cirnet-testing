@@ -295,11 +295,18 @@ int main(int argc, char **argv)
                 }
                 if (pair.size() != 2 || overview) pair = {};
                 const QJsonArray issues = overview ? QJsonArray{QJsonObject{
-                    {"runId", QString(32, 'e')}, {"checkId", "integration-test"}, {"repository", repo}, {"status", "FAIL"}}} : QJsonArray{};
+                    {"runId", QString(32, 'e')}, {"checkId", "integration-test"}, {"repository", repo}, {"kind", "test"}, {"status", "FAIL"}}} : QJsonArray{};
+                auto overviewIssues = issues;
+                if (overview) overviewIssues.append(QJsonObject{{"runId", QString(32, 'b')}, {"checkId", "software-workload"},
+                    {"repository", repo}, {"kind", "software-benchmark"}, {"status", "BASELINE"}});
                 result = {{"runs", filtered}, {"total", filtered.size()}, {"nextOffset", QJsonValue{}},
                           {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed},
                               {"benchmarkPair", pair}, {"currentBenchmarkNeedsBaseline", overview},
                               {"currentBenchmarksMeasured", overview ? 1 : 0}, {"currentTestFailures", issues.size()},
+                              {"currentBenchmarkFailures", 0}, {"currentBenchmarkRegressions", 0},
+                              {"currentBenchmarkMissingBaselines", overview ? 1 : 0},
+                              {"currentTestRun", overview ? issues.first().toObject() : QJsonObject{}},
+                              {"overviewIssues", overviewIssues}, {"overviewIssueCount", overviewIssues.size()},
                               {"workingIssues", issues}, {"workingIssueCount", issues.size()},
                               {"currentMissingBaselines", overview ? QJsonArray{QJsonObject{
                                   {"repository", repo}, {"runId", QString(32, 'b')}, {"workload", "software-workload"}}} : QJsonArray{}},

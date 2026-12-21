@@ -84,8 +84,11 @@ function Assert-WorkingPlanMetrics {
         )
     }
     $metrics = Get-WorkingPlanMetrics $snapshot
+    $stale = $metrics.planMetrics | Where-Object id -CEQ 'blocked'
+    $unverified = $metrics.planMetrics | Where-Object id -CEQ 'active'
     if ($metrics.activePlans -ne 1 -or $metrics.blockedPlans -ne 1 -or $metrics.technicallyVerifiedPlans -ne 1 -or
         $metrics.criteriaPassed -ne 1 -or $metrics.criteriaTotal -ne 3 -or $null -ne $metrics.ownerAcceptance -or
+        $stale.criteriaStale -ne 1 -or $stale.criteriaUnverified -ne 0 -or $unverified.criteriaUnverified -ne 1 -or
         $metrics.roadmapProgress.Count -ne 2 -or @($metrics.roadmapProgress | Where-Object {
             $_.approvedPlans -ne 2 -or $_.criteriaPassed -ne 1 -or $_.criteriaTotal -ne 2
         }).Count -ne 0) { throw 'Dashboard metrics misrepresented plan evidence, hierarchy, or owner acceptance.' }
@@ -136,6 +139,7 @@ try {
         $filtered.summary.testsDecided -ne 1 -or $filtered.summary.testsPassed -ne 0 -or $filtered.summary.active -ne 0) { throw 'Date, status or search filter misclassified an observed result.' }
     $completed = (Activity @{ state = 'completed' }).result
     if ($completed.runs.Count -ne 2) { throw 'Completed filter misclassified an active or interrupted record.' }
+    Remove-Item -LiteralPath (Join-Path $storage "$($corrupt.runId)/report.json") -ErrorAction Stop
     if ((Activity @{ limit = 0 } 2).status -cne 'BLOCKED' -or
         (Activity @{ from = '2025-02-01'; to = '2025-01-01' } 2).status -cne 'BLOCKED') {
         throw 'Invalid activity query was accepted.'
@@ -201,6 +205,27 @@ try {
     if ($aggregate.runs[0].runId -cne $otherRun.runId -or $aggregate.summary.currentTestsPassed -ne 4 -or
         $aggregate.summary.currentFailures -ne 1 -or $aggregate.summary.workingIssueCount -ne 2) {
         throw 'Registered repository bindings did not preserve revision scope across Activity pagination.'
+    }
+    foreach ($attempt in @(
+        @{ day='07'; median=10; revision='b'*40; status='PASS'; name='performance' },
+        @{ day='08'; median=15; revision=$revision; status='PASS'; name='performance' },
+        @{ day='09'; median=3; revision='b'*40; status='PASS'; name='performance' },
+        @{ day='10'; median=0; revision=$revision; status='FAIL'; name='failing-benchmark' }
+    )) {
+        $run = New-ActivityRecord $attempt.name "2025-02-$($attempt.day)T00:00:00Z" $attempt.status -Attempt $attempt.day
+        $run.kind = 'software-benchmark'
+        $run.revision = $attempt.revision
+        if ($attempt.median) {
+            $run.benchmark = @{ measurementStatus='MEASURED'; compatibilityKey='performance'; medianMs=$attempt.median }
+        }
+        $run | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($run.runId)/report.json")
+    }
+    $quality = (Activity @{ limit = 1 }).result.summary
+    $regressions = @($quality.overviewIssues | Where-Object status -CEQ 'REGRESSION')
+    if ($quality.currentBenchmarkFailures -ne 1 -or $quality.currentBenchmarkRegressions -ne 1 -or
+        $quality.currentBenchmarksMeasured -ne 4 -or $quality.currentBenchmarkMissingBaselines -ne 3 -or
+        $regressions.Count -ne 1 -or $regressions[0].changePercent -ne 50 -or $quality.overviewIssues[0].status -cne 'FAIL') {
+        throw 'Benchmark aggregation mixed failures with compatible measurements or chose a newer baseline.'
     }
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }

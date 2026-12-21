@@ -135,6 +135,7 @@ private:
     QTimer backgroundTimer_;
     QStringList backgroundReads_;
     QString discoveryKey_;
+    QString discoveryPendingKey_, discoveryError_;
     QJsonObject discoveryResponse_;
     bool backgroundReadPending_ = false;
     QPointer<DashboardProcess> backgroundHistory_;
@@ -169,6 +170,7 @@ private:
     QPushButton *overviewHistory_ = nullptr;
     QTimer overviewScopeTimer_;
     bool overviewScopeComplete_ = false;
+    bool overviewMultipleRepositories_ = false;
     std::optional<DevelopmentOverview> renderedOverview_;
     DashboardCards *cards_ = nullptr;
     DashboardSearch *search_ = nullptr;

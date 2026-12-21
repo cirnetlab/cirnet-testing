@@ -53,6 +53,7 @@
 #include <QAbstractTableModel>
 #include <QSortFilterProxyModel>
 #include <QTabWidget>
+#include <QToolButton>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QTextBlock>
@@ -1291,6 +1292,8 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     backgroundReads_.clear();
     backgroundReadPending_ = false;
     discoveryKey_.clear();
+    discoveryPendingKey_.clear();
+    discoveryError_.clear();
     for (auto *page : std::as_const(workspaces_)) {
         surface_->removeWidget(page);
         delete page;
@@ -1443,10 +1446,10 @@ void Dashboard::refresh(bool force, DashboardLoad loading)
         && (repository.isEmpty() || repository == target_.path)) {
         auto *workspace = static_cast<VerificationWorkspace *>(workspaceFor("Quality"));
         const auto key = workspace->discoveryKey();
-        workspace->preloadCapabilities([this, workspace, key](const auto &reply, const auto &error) {
+        if (workspace->preloadCapabilities([this, workspace, key](const auto &reply, const auto &error) {
             cacheCapabilities(key, reply, error);
             if (!reply.isEmpty() || !error.isEmpty()) workspace->applyCachedCapabilities(key, reply, error);
-        });
+        })) discoveryPendingKey_ = key;
     }
     if (auto *view = showsCurrentDevelopment() ? overviewActivity_ : visibleActivity())
         refreshActivity(view, force, loading);
@@ -1460,6 +1463,7 @@ void Dashboard::refresh(bool force, DashboardLoad loading)
         enqueueQuery(query, force, loading);
     }
     requestNext();
+    if (showsCurrentDevelopment()) renderPage();
 }
 
 void Dashboard::stopRefresh()
@@ -1474,8 +1478,8 @@ void Dashboard::stopRefresh()
             activeCheckpoint_.clear();
         }
     }
-    queryErrors_.insert(visibleQuery(), label("Refresh cancelled", "Đã hủy làm mới"));
     requestNext();
+    if (showsCurrentDevelopment()) renderPage();
 }
 
 void Dashboard::requestNext()
@@ -1554,7 +1558,8 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
         if (activity_) activity_->setPlanObservation(plans);
         search_->observePlans(plans);
     }
-    if ((query == visibleQuery() || support) && (changed || beforeFailure != error))
+    if ((showsCurrentDevelopment() && query == visibleQuery()) || support
+        || (query == visibleQuery() && (changed || beforeFailure != error)))
         renderPage();
     requestNext();
 }
@@ -1570,12 +1575,19 @@ void Dashboard::startBackgroundRefresh()
 void Dashboard::cacheCapabilities(const QString &key, const QJsonObject &reply, const QString &error)
 {
     if (key.isEmpty()) return;
+    if (discoveryPendingKey_ == key) discoveryPendingKey_.clear();
     if (reply.value("status") == "PASS" && error.isEmpty()) {
         discoveryKey_ = key;
         discoveryResponse_ = reply;
         discoveryObservedAt_ = QDateTime::currentMSecsSinceEpoch();
-    } else if (key == discoveryKey_ && (!reply.isEmpty() || !error.isEmpty())) {
-        discoveryObservedAt_ = 0;
+        discoveryError_.clear();
+    } else if (!reply.isEmpty() || !error.isEmpty()) {
+        if (discoveryKey_ != key) {
+            discoveryResponse_ = {};
+            discoveryObservedAt_ = 0;
+        }
+        discoveryKey_ = key;
+        discoveryError_ = error.isEmpty() ? reply.value("reason").toString(reply.value("status").toString()) : error;
     }
     if (showsCurrentDevelopment()) renderPage();
 }
@@ -1623,7 +1635,7 @@ void Dashboard::nextBackgroundRead()
     if (next == "Quality" || next == "Benchmark") {
         auto *workspace = static_cast<VerificationWorkspace *>(workspaceFor(next));
         const auto key = workspace->discoveryKey();
-        if (!key.isEmpty() && key == discoveryKey_ &&
+        if (!key.isEmpty() && key == discoveryKey_ && discoveryError_.isEmpty() &&
             QDateTime::currentMSecsSinceEpoch() - discoveryObservedAt_ < 60000) {
             workspace->applyCachedCapabilities(key, discoveryResponse_, {});
         } else {
@@ -1632,11 +1644,18 @@ void Dashboard::nextBackgroundRead()
             if (workspace->preloadCapabilities([this, workspace, key, generation](const auto &reply, const auto &error) {
                     if (generation != workspaceGeneration_) return;
                     backgroundReadPending_ = false;
-                    if (!refreshTimer_.isActive()) return;
+                    if (!refreshTimer_.isActive()) {
+                        if (discoveryPendingKey_ == key) discoveryPendingKey_.clear();
+                        return;
+                    }
                     cacheCapabilities(key, reply, error);
                     if (!reply.isEmpty() || !error.isEmpty()) workspace->applyCachedCapabilities(key, reply, error);
                     if (!backgroundReads_.isEmpty()) backgroundTimer_.start();
-                })) return;
+                })) {
+                discoveryPendingKey_ = key;
+                if (showsCurrentDevelopment()) renderPage();
+                return;
+            }
             backgroundReadPending_ = false;
         }
     } else if (next == "Reports") {
@@ -1675,6 +1694,9 @@ void Dashboard::syncOverviewScope()
         return samePath(binding, target_.path);
     });
     if (selectedBinding == bindings.cend() && !target_.path.isEmpty()) bindings.append(target_);
+    if (std::none_of(bindings.cbegin(), bindings.cend(), [&](const auto &binding) {
+            return samePath(binding, connection_.repository);
+        })) bindings.append({connection_.repository, connection_.revision, {}});
     const auto prior = overviewRepository_->currentData().toString();
     {
         const QSignalBlocker scopeSignals(overviewRepository_);
@@ -1704,6 +1726,7 @@ void Dashboard::syncOverviewScope()
     QJsonObject revisions;
     WorkspaceRepository anchor;
     overviewScopeComplete_ = !bindings.isEmpty();
+    overviewMultipleRepositories_ = selected.isEmpty() && bindings.size() > 1;
     for (const auto &binding : bindings) {
         if (!selected.isEmpty() && !samePath(binding, selected)) continue;
         if (binding.revision.isEmpty()) {
@@ -1733,10 +1756,15 @@ void Dashboard::openOverviewLink(const OverviewLink &link)
         navigate(link.route);
         if (auto *page = workspaces_.value(link.route))
             if (auto *search = page->findChild<QLineEdit *>("progressSearch")) search->setText(link.record);
-    } else if ((link.route == "Quality" || link.route == "Benchmark") && !link.record.isEmpty()) {
+    } else if (link.route == "Quality" || link.route == "Benchmark") {
+        if (!link.repository.isEmpty() && link.repository != target_.path && repositories_) {
+            if (!repositories_->focusRepository(link.repository) && link.repository == connection_.repository)
+                selectRepository({connection_.repository, connection_.revision, {}});
+        }
         navigate(link.route);
         if (auto *page = workspaces_.value(link.route)) {
-            if (auto *tabs = page->findChild<QTabWidget *>("testingWorkspaceTabs")) tabs->setCurrentIndex(0);
+            const auto tabId = link.route == "Quality" ? "testingWorkspaceTabs" : "benchmarkWorkspaceTabs";
+            if (auto *tabs = page->findChild<QTabWidget *>(tabId)) tabs->setCurrentIndex(0);
             if (auto *checks = page->findChild<QComboBox *>("verificationCapability"))
                 if (const auto index = checks->findData(link.record); index >= 0) checks->setCurrentIndex(index);
         }
@@ -1869,7 +1897,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 if (overviewActivity_) overviewActivity_->reuseObservation(*reports_);
             };
             reports_->setRepository(target_.path, target_.revision);
-            reports_->setRepositoryChoices(repositories_ ? repositories_->registeredPaths() : QStringList{target_.path});
+            auto paths = repositories_ ? repositories_->registeredPaths() : QStringList{target_.path};
+            if (!paths.contains(connection_.repository)) paths.append(connection_.repository);
+            reports_->setRepositoryChoices(paths);
             activity_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, DashboardActivity::Mode::Monitor, tabs);
             cards_ = new DashboardCards(activity_, preferences_);
             cards_->retranslate(vietnamese_);
@@ -1937,7 +1967,8 @@ void Dashboard::selectRepository(const WorkspaceRepository &repository)
         : repository;
     updateSearchContext();
     if (tools_) tools_->setRepository(target_);
-    const auto paths = repositories_ ? repositories_->registeredPaths() : QStringList{target_.path};
+    auto paths = repositories_ ? repositories_->registeredPaths() : QStringList{target_.path};
+    if (!paths.contains(connection_.repository)) paths.append(connection_.repository);
     for (auto *panel : {activity_, reports_}) {
         if (!panel) continue;
         panel->setRepositoryChoices(paths);
@@ -2009,28 +2040,76 @@ void Dashboard::renderPage()
     if (hasConnection()) {
         const bool sameLanguage = renderedSnapshotLanguage_.value(scroller) == vietnamese_;
         if (current) {
-            const auto find = [this](const QString &query, const QString &id) {
-                if (queryErrors_.contains(query)) return QJsonObject{};
-                for (const auto &value : responses_.value(query).value("sections").toArray()) {
-                    const auto source = value.toObject();
-                    if (source.value("id") == id) return source;
+            const auto find = [this](const QString &query, const QString &id, OverviewObservation &read) {
+                const auto response = responses_.value(query);
+                const bool busy = activeQuery_ == query || requests_.contains(query);
+                auto sections = response.value("sections").toArray();
+                QJsonObject source;
+                for (const auto &value : sections) {
+                    const auto section = value.toObject();
+                    if (section.value("id") == id || (sections.size() == 1 && section.value("status") == "BLOCKED")) {
+                        source = section;
+                        break;
+                    }
                 }
-                return QJsonObject{};
+                const bool available = source.value("status") == "PASS";
+                read.observedAt = response.value("observedUtc").toString();
+                read.reason = queryErrors_.value(query, source.value("reason").toString());
+                read.state = busy ? (available ? OverviewReadState::Refreshing : OverviewReadState::Loading)
+                    : queryErrors_.contains(query) && available ? OverviewReadState::Stale
+                    : available ? OverviewReadState::Ready : OverviewReadState::Unavailable;
+                return source;
             };
-            const auto scope = overviewRepository_->currentData().toString();
-            OverviewSources sources{find("WorkingPlans", "Working plans"), find("Continuity", "Task Continuity"),
-                overviewActivity_->observation(), {}, scope, connection_.repository, target_.path, overviewScopeComplete_,
-                overviewRepository_->currentData(Qt::UserRole + 1).toString()};
+            OverviewSources sources;
+            sources.repository = overviewRepository_->currentData().toString();
+            sources.repositoryIdentity = overviewRepository_->currentData(Qt::UserRole + 1).toString();
+            sources.workspace = connection_.repository;
+            sources.capabilityRepository = target_.path;
+            sources.verificationScopeComplete = overviewScopeComplete_;
+            sources.plans = find("WorkingPlans", "Working plans", sources.planRead);
+            sources.checkpoints = find("Continuity", "Task Continuity", sources.checkpointRead);
+            sources.checkpointRead.repository = connection_.repository;
+            sources.activity = overviewActivity_->lastObservation();
+            const bool hasRuns = !sources.activity.isEmpty();
+            sources.verificationRead.observedAt = sources.activity.value("observedAt").toString();
+            sources.verificationRead.reason = overviewActivity_->observationError();
+            sources.verificationRead.state = overviewActivity_->loadingObservation()
+                ? hasRuns ? OverviewReadState::Refreshing : OverviewReadState::Loading
+                : !hasRuns ? OverviewReadState::Unavailable
+                : overviewActivity_->observationStale() ? OverviewReadState::Stale
+                : sources.activity.value("total").toInt(-1) == 0 ? OverviewReadState::Empty : OverviewReadState::Ready;
+            sources.verificationRead.repository = sources.repository;
+            sources.capabilityRead.repository = target_.path;
+            const bool capabilityScope = sources.repository.isEmpty() || QDir::cleanPath(sources.repository) == QDir::cleanPath(target_.path);
             const auto *testing = static_cast<VerificationWorkspace *>(workspaces_.value("Quality"));
-            if ((scope.isEmpty() || scope == target_.path) && testing && !discoveryKey_.isEmpty()
-                && testing->discoveryKey() == discoveryKey_
-                && QDateTime::currentMSecsSinceEpoch() - discoveryObservedAt_ < 60000)
-                sources.capabilities = discoveryResponse_;
+            if (!capabilityScope) sources.capabilityRead.state = OverviewReadState::OutOfScope;
+            else if (testing && !discoveryKey_.isEmpty() && testing->discoveryKey() == discoveryKey_) {
+                const auto time = QDateTime::fromMSecsSinceEpoch(discoveryObservedAt_).toUTC();
+                if (discoveryObservedAt_ > 0) sources.capabilityRead.observedAt = time.toString(Qt::ISODateWithMs);
+                sources.capabilityRead.reason = discoveryError_;
+                if (discoveryObservedAt_ > 0 && discoveryError_.isEmpty() && time.msecsTo(QDateTime::currentDateTimeUtc()) < 60000) {
+                    sources.capabilities = discoveryResponse_;
+                    sources.capabilityRead.state = overviewMultipleRepositories_ ? OverviewReadState::Incomplete : OverviewReadState::Ready;
+                } else if (discoveryObservedAt_ > 0) sources.capabilityRead.state = OverviewReadState::Stale;
+            }
+            if (capabilityScope && testing && !discoveryPendingKey_.isEmpty() && testing->discoveryKey() == discoveryPendingKey_)
+                sources.capabilityRead.state = sources.capabilityRead.observedAt.isEmpty()
+                    ? OverviewReadState::Loading : OverviewReadState::Refreshing;
+            if (!sources.repository.isEmpty() && !queryErrors_.contains("Evidence")) {
+                OverviewObservation evidenceRead;
+                const auto candidate = find("Evidence", "Evidence report", evidenceRead);
+                const auto report = candidate.value("data").toObject();
+                for (const auto &binding : {target_, WorkspaceRepository{connection_.repository, connection_.revision, {}}}) {
+                    if (QDir::cleanPath(binding.path) == QDir::cleanPath(sources.repository)
+                        && report.value("candidate").toString() == binding.revision) sources.acceptance = candidate;
+                }
+            }
             auto view = projectDevelopmentOverview(sources);
             if (sameLanguage && renderedOverview_ == view) return;
             renderedOverview_ = view;
+            const auto *more = scroller->widget() ? scroller->widget()->findChild<QToolButton *>("overviewMoreIssues") : nullptr;
             content = makeDevelopmentOverview(view, vietnamese_, appearance_.effectiveForeground(), appearance_.effectiveAccent(),
-                appearance_.effectiveBackground().lightness() >= 128,
+                appearance_.effectiveBackground().lightness() >= 128, more && more->isChecked(),
                 [this](const OverviewLink &link) { openOverviewLink(link); });
         } else {
             const QHash<QString, QJsonObject> observations{{key, responses_.value(key)}};
@@ -2924,6 +3003,8 @@ void Dashboard::applyAppearance()
         QFrame#panel { background: @panel@; border: 1px solid @line@; border-radius: 11px; }
         QLabel#overviewPanelTitle { color: @ink@; font-size: @panelTitleSize@; font-weight: 750; }
         QLabel#overviewActionTitle { color: @ink@; font-weight: 670; }
+        QLabel#overviewKpiTitle { color: @muted@; font-weight: 650; }
+        QPushButton#overviewQualityAction { font-weight: 650; }
         QLabel#overviewLink { color: @accent@; font-weight: 650; }
         QLabel#overviewWorkingState { background: @panel@; color: @muted@; border: 1px solid @line@;
             border-radius: 7px; padding: 5px 9px; }

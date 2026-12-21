@@ -129,14 +129,18 @@ function Read-Import {
 function Get-WorkingPlanMetrics($Snapshot) {
     $latest = @{}
     $evidenceByPlan = @{}
+    $staleByPlan = @{}
     foreach ($event in $Snapshot.progress) {
         $id = $event.planId
         if (!$latest.ContainsKey($id)) { $latest[$id] = $event }
         if (!$evidenceByPlan.ContainsKey($id)) { $evidenceByPlan[$id] = @{} }
+        if (!$staleByPlan.ContainsKey($id)) { $staleByPlan[$id] = @{} }
         $evidence = $evidenceByPlan[$id]
         foreach ($observation in $event.evidence) {
             if ($observation.applicable -eq $true -and !$evidence.ContainsKey($observation.criterionId)) {
                 $evidence[$observation.criterionId] = $observation.result
+            } elseif ($observation.applicable -ne $true -and $observation.result -cin @('PASS','FAIL')) {
+                $staleByPlan[$id][$observation.criterionId] = $true
             }
         }
     }
@@ -158,11 +162,13 @@ function Get-WorkingPlanMetrics($Snapshot) {
         if ($record.kind -cne 'plan' -or $record.status -cne 'approved') { continue }
         $total = $record.acceptanceCriteria.Count
         $results = $evidenceByPlan[$record.id]
-        $passed = $failed = 0
+        $passed = $failed = $stale = 0
+        $historical = $staleByPlan[$record.id]
         foreach ($criterion in $record.acceptanceCriteria) {
-            if (!$results) { break }
-            if ($results[$criterion.id] -ceq 'PASS') { $passed++ }
-            if ($results[$criterion.id] -ceq 'FAIL') { $failed++ }
+            $result = if ($results) { $results[$criterion.id] }
+            if ($result -ceq 'PASS') { $passed++ }
+            elseif ($result -ceq 'FAIL') { $failed++ }
+            elseif (!$result -and $historical -and $historical.ContainsKey($criterion.id)) { $stale++ }
         }
         $event = $latest[$record.id]
         $revisionNumber = if ($record['meta']) { $record['meta']['revisionNumber'] }
@@ -176,6 +182,7 @@ function Get-WorkingPlanMetrics($Snapshot) {
         $plans.Add([ordered]@{
             id = $record.id; title = $record.title; parentId = $record.parentId; repository = $record.repository
             state = $state; criteriaPassed = $passed; criteriaFailed = $failed; criteriaTotal = $total
+            criteriaStale = $stale; criteriaUnverified = $total - $passed - $failed - $stale
             recent = if ($event) { @{
                 recordedAt = $event['recordedAt']; summary = $event.entry['summary']
                 status = $event.entry.status; currentPlanRevision = [bool]$currentEvent

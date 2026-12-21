@@ -34,6 +34,9 @@ public:
     bool sharesObservation(const DashboardActivity &other) const;
     bool loadingObservation() const { return readingActivity_; }
     QJsonObject observation() const { return stale_ ? QJsonObject{} : observation_; }
+    const QJsonObject &lastObservation() const { return observation_; }
+    bool observationStale() const { return stale_; }
+    QString observationError() const { return observationError_; }
     void expireObservation();
     void setPlanObservation(const QJsonObject &observation);
     void focusRun(const QString &runId, const QString &repository = {});
@@ -79,6 +82,7 @@ private:
     QJsonObject aggregate_;
     QJsonObject overviewRevisions_;
     QJsonObject observation_;
+    QString observationError_;
     QVBoxLayout *contentLayout_;
     DashboardStatus *state_;
     QLabel *summary_, *plans_ = nullptr, *benchmarkTrend_ = nullptr;

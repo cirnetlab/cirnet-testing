@@ -544,20 +544,37 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $attempts = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $decisions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $currentIssues = [Collections.Generic.List[object]]::new()
-    $currentTestsPassed = $currentTestFailures = $currentFailures = $currentBlocked = 0
-    foreach ($row in $ordered) {
+    $currentTestsPassed = $currentTestFailures = $currentFailures = $currentBlocked = $currentBenchmarkFailures = 0
+    $successfulBenchmarks = @{}
+    $currentTestRun = $null
+    $currentBenchmarkRun = $null
+    $byResult = @($ordered | Sort-Object @{ Expression = { ConvertTo-VerificationActivityTime ($_.completedAt ?? $_.startedAt) }; Descending = $true }, runId)
+    foreach ($row in $byResult) {
         if (!$revisions.ContainsKey($row.repository) -or $row.revision -cne $revisions[$row.repository] -or
             $row.status -cnotin @('PASS', 'FAIL', 'BLOCKED')) { continue }
         $key = $row.repository + [char]0 + $row.kind + [char]0 + $row.checkId + [char]0 + $row.profile
         $latestAttempt = $attempts.Add($key)
         $latestDecision = $row.status -cne 'BLOCKED' -and $row.completed -and $decisions.Add($key)
-        if ($latestDecision -and $row.kind -ceq 'test' -and $row.status -ceq 'PASS') { $currentTestsPassed++ }
+        if ($latestDecision) {
+            if ($row.kind -ceq 'test') {
+                if (!$currentTestRun) { $currentTestRun = $row }
+                if ($row.status -ceq 'PASS') { $currentTestsPassed++ }
+            }
+            if ($row.kind -ceq 'software-benchmark') {
+                if (!$currentBenchmarkRun) { $currentBenchmarkRun = $row }
+                if ($row.status -ceq 'PASS' -and $row.benchmark -and
+                    $row.benchmark['measurementStatus'] -ceq 'MEASURED' -and $row.benchmark['medianMs'] -gt 0) {
+                    $successfulBenchmarks[$key] = $row
+                }
+            }
+        }
         $blocked = $latestAttempt -and $row.status -ceq 'BLOCKED'
         $failed = $latestDecision -and $row.status -ceq 'FAIL'
         if ($blocked) { $currentBlocked++ }
         if ($failed) {
             $currentFailures++
             if ($row.kind -ceq 'test') { $currentTestFailures++ }
+            if ($row.kind -ceq 'software-benchmark') { $currentBenchmarkFailures++ }
         }
         if ($blocked -or $failed) {
             $reason = [string]$row.reason
@@ -569,7 +586,6 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $oldestActive = ''
     $daily = [Collections.Generic.SortedDictionary[string,object]]::new([StringComparer]::Ordinal)
     $pairs = @{}
-    $currentSeries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($row in $rows) {
         if (!$row.completed -and $row.state -cin @('Running', 'Cancelling')) {
             $active++
@@ -590,9 +606,6 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($row.status -cne 'PASS' -or !$measurement -or $measurement.measurementStatus -cne 'MEASURED' -or
             !$measurement.compatibilityKey -or !$row.completedAt -or $measurement.medianMs -le 0) { continue }
         $key = $row.repository + [char]10 + $measurement.compatibilityKey
-        if ($revisions.ContainsKey($row.repository) -and $row.revision -ceq $revisions[$row.repository]) {
-            $null = $currentSeries.Add($key)
-        }
         $point = @{ completed = $row.completedAt; workload = $row.checkId; runId = $row.runId }
         foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p90Ms', 'p95Ms', 'p99Ms', 'totalMs', 'standardDeviationMs', 'sampleCount', 'unit')) {
             if ($measurement.Contains($metric)) { $point[$metric] = $measurement[$metric] }
@@ -611,26 +624,77 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($series.Count -eq 2 -and (!$latest -or
             ($series[0].completed + $series[0].runId) -cgt ($latest[0].completed + $latest[0].runId))) { $latest = $series }
     }
-    $missingBaselines = @($currentSeries | Where-Object { $pairs[$_].Count -lt 2 } | Sort-Object | ForEach-Object {
-        $repository = $_.Split([char]10, 2)[0]
-        @{ repository = $repository; workload = $pairs[$_][0].workload; runId = $pairs[$_][0].runId }
-    })
-    $dedup = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    # A blocked retry of a known failure belongs to the same outstanding workload.
-    $workingIssues = @(foreach ($status in 'FAIL','BLOCKED') {
-        foreach ($issue in $currentIssues) {
-            if ($issue.status -ceq $status -and $dedup.Add($issue.repository + [char]0 + $issue.kind + [char]0 + $issue.checkId + [char]0 + $issue.profile)) {
-                $issue
-            }
+    $issuesByWorkload = @{}
+    $baselineByWorkload = @{}
+    # Each candidate uses the closest earlier compatible measurement, never a newer or unrelated revision.
+    foreach ($row in $byResult) {
+        $measurement = $row.benchmark
+        if ($row.kind -cne 'software-benchmark' -or $row.status -cne 'PASS' -or !$row.completedAt -or
+            !$measurement -or $measurement['measurementStatus'] -cne 'MEASURED' -or
+            !$measurement['compatibilityKey'] -or $measurement['medianMs'] -le 0) { continue }
+        $key = $row.repository + [char]0 + $row.kind + [char]0 + $row.checkId + [char]0 + $row.profile
+        $candidate = $successfulBenchmarks[$key]
+        if (!$candidate -or $row.runId -ceq $candidate.runId -or $baselineByWorkload.ContainsKey($key) -or
+            $measurement['compatibilityKey'] -cne $candidate.benchmark['compatibilityKey'] -or
+            (ConvertTo-VerificationActivityTime $row.completedAt) -ge (ConvertTo-VerificationActivityTime $candidate.completedAt)) { continue }
+        $baselineByWorkload[$key] = $row
+    }
+    $workingIssues = @(foreach ($issue in $currentIssues | Sort-Object -Stable @{ Expression = { $_.status -cne 'FAIL' } }) {
+        $key = $issue.repository + [char]0 + $issue.kind + [char]0 + $issue.checkId + [char]0 + $issue.profile
+        if (!$issuesByWorkload.ContainsKey($key)) {
+            $issuesByWorkload[$key] = $true
+            $issue
         }
     })
+    $missingBaselines = $regressions = 0
+    $benchmarkIssues = @(foreach ($key in ($successfulBenchmarks.Keys | Sort-Object)) {
+        $candidate = $successfulBenchmarks[$key]
+        $baseline = $baselineByWorkload[$key]
+        $change = $null
+        $status = if (!$baseline) {
+                if (!$truncated -and $unreadable -eq 0) { $missingBaselines++; 'BASELINE' }
+            }
+            else {
+                $change = (Get-VerificationComparison $baseline $candidate).changePercent
+                if ($change -gt 0) { $regressions++; 'REGRESSION' }
+            }
+        if ($status -and !$issuesByWorkload.ContainsKey($key)) {
+            @{ runId = $candidate.runId; checkId = $candidate.checkId; kind = $candidate.kind
+               status = $status; repository = $candidate.repository; profile = $candidate.profile; changePercent = $change
+               baselineRunId = if ($baseline) { $baseline.runId } }
+        }
+    })
+    $overviewIssues = @($workingIssues + $benchmarkIssues | Sort-Object -Stable @{
+        Expression = { switch -CaseSensitive ($_.status) { 'FAIL' { 0 } 'REGRESSION' { 1 } 'BLOCKED' { 2 } default { 3 } } }
+    })
+    $testBlocked = 0
+    $benchmarkBlocked = 0
+    foreach ($issue in $workingIssues) {
+        if ($issue.status -cne 'BLOCKED') { continue }
+        if ($issue.kind -ceq 'test') { $testBlocked++ }
+        if ($issue.kind -ceq 'software-benchmark') { $benchmarkBlocked++ }
+    }
+    $testIssue = $overviewIssues | Where-Object kind -CEQ 'test' | Select-Object -First 1
+    $benchmarkIssue = $overviewIssues | Where-Object kind -CEQ 'software-benchmark' | Select-Object -First 1
+    $excerpt = { param($row) if ($row) { @{ runId = $row.runId; repository = $row.repository } } }
     [ordered]@{
         summary = @{
             active = $active; oldestActiveAt = $oldestActive; testsPassed = $passed; testsDecided = $decided
             daily = $daily; benchmarkPair = @($latest | Where-Object { $_ })
-            currentBenchmarkNeedsBaseline = $missingBaselines.Count -gt 0
-            currentBenchmarksMeasured = $currentSeries.Count
-            currentMissingBaselines = $missingBaselines
+            currentBenchmarkNeedsBaseline = $missingBaselines -gt 0
+            currentBenchmarksMeasured = $successfulBenchmarks.Count
+            currentMissingBaselines = @($benchmarkIssues | Where-Object status -CEQ 'BASELINE' | ForEach-Object {
+                @{ repository = $_.repository; workload = $_.checkId; runId = $_.runId }
+            })
+            currentBenchmarkFailures = $currentBenchmarkFailures
+            currentBenchmarkBlocked = $benchmarkBlocked
+            currentBenchmarkRegressions = $regressions
+            currentBenchmarkMissingBaselines = $missingBaselines
+            currentTestBlocked = $testBlocked
+            currentTestRun = & $excerpt ($testIssue ?? $currentTestRun)
+            currentBenchmarkRun = & $excerpt ($benchmarkIssue ?? $currentBenchmarkRun)
+            overviewIssues = @($overviewIssues | Select-Object -First 24)
+            overviewIssueCount = $overviewIssues.Count
             currentTestFailures = $currentTestFailures
             currentRevision = $Revision; currentTestsPassed = $currentTestsPassed
             currentFailures = $currentFailures; currentBlocked = $currentBlocked

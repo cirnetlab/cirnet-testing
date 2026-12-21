@@ -3682,8 +3682,15 @@ void DashboardTest::developmentOverview()
     const QString failedRun(32, 'e');
     QTRY_VERIFY(action("Evidence", failedRun));
     const auto checkpoint = QStringLiteral("codex@unfinished-task@") + QString(32, 'f');
-    QTRY_VERIFY(action("Continuity", checkpoint) && action("Roadmap", "active-plan") && action("Roadmap", "review-plan"));
+    QTRY_VERIFY(action("Continuity", checkpoint) && action("Roadmap", "active-plan"));
     QTRY_VERIFY(action("Evidence", QString(32, 'b')) && action("Progress", "review-plan"));
+    auto *more = scroll->widget()->findChild<QToolButton *>("overviewMoreIssues");
+    QVERIFY(more && !more->isChecked());
+    QVERIFY(!action("Roadmap", "review-plan"));
+    more->click();
+    QVERIFY(action("Roadmap", "review-plan"));
+    QVERIFY(action("Progress", "review-plan")->accessibleDescription().contains("02:00:00")
+        || action("Progress", "review-plan")->accessibleDescription().contains(QRegularExpression("\\d{2}:\\d{2}:\\d{2}")));
     QVERIFY(scroll->widget()->findChildren<QTableView *>().isEmpty());
     QVERIFY(scroll->widget()->findChildren<QComboBox *>().isEmpty());
     const auto sideBySide = [scroll] {
@@ -3707,6 +3714,15 @@ void DashboardTest::developmentOverview()
     QTRY_VERIFY(report->findChild<QPlainTextEdit *>("activityDetail")->toPlainText().contains(failedRun));
 
     nav->setCurrentRow(0);
+    for (const auto &[route, row] : QList<QPair<QString, int>>{{"Quality", 6}, {"Benchmark", 7}}) {
+        for (auto *button : scroll->widget()->findChildren<QPushButton *>("overviewQualityAction")) {
+            if (button->property("route") != route) continue;
+            button->click();
+            break;
+        }
+        QCOMPARE(nav->currentRow(), row);
+        nav->setCurrentRow(0);
+    }
     window.resize(780, 620);
     QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
     QTRY_VERIFY(!sideBySide());
@@ -3753,7 +3769,7 @@ void DashboardTest::developmentOverviewProjection()
         {{"status", "PASS"}, {"data", QJsonObject{{"discovery", QJsonObject{
             {"Status", "AMBIGUOUS"}, {"Candidates", QJsonArray{checkpoint, checkpoint}}}}}}},
         {{"summary", QJsonObject{{"currentTestsPassed", 0}, {"currentTestFailures", 1}, {"currentBenchmarksMeasured", 0},
-            {"workingIssueCount", 1}, {"workingIssues", QJsonArray{run}}}}},
+            {"overviewIssueCount", 1}, {"overviewIssues", QJsonArray{run}}}}},
         {{"result", QJsonObject{{"capabilities", QJsonArray{capability}}}}},
         repository, workspace, repository, true};
     const auto selected = projectDevelopmentOverview(sources);
@@ -3764,6 +3780,14 @@ void DashboardTest::developmentOverviewProjection()
     QVERIFY(!selected.checkpoints.has_value());
     QVERIFY(!selected.ownerAccepted.has_value());
     QCOMPARE(selected.progress->total, 1);
+    QCOMPARE(selected.progress->failed, 1);
+
+    sources.acceptance = {{"status", "PASS"}, {"data", QJsonObject{
+        {"repository", repository}, {"acceptance", QJsonObject{{"ownerAccepted", true}}}}}};
+    const auto accepted = projectDevelopmentOverview(sources);
+    QVERIFY(accepted.ownerAccepted.value_or(false));
+    QCOMPARE(accepted.acceptanceEvidence.route, "CommittedEvidence");
+    QCOMPARE(accepted.progress->passed, 0);
 
     sources.repository.clear();
     sources.activity.insert("truncated", true);
@@ -3772,6 +3796,12 @@ void DashboardTest::developmentOverviewProjection()
     QCOMPARE(all.verifiedPlans.value_or(-1), 1);
     QCOMPARE(all.progress->total, 2);
     QVERIFY(all.incomplete && !all.testsPassed.has_value());
+    QVERIFY(!all.ownerAccepted.has_value());
+    sources.verificationRead.state = OverviewReadState::Stale;
+    const auto stale = projectDevelopmentOverview(sources);
+    QVERIFY(std::none_of(stale.issues.cbegin(), stale.issues.cend(), [](const auto &issue) {
+        return issue.kind == OverviewIssueKind::VerificationFailed;
+    }));
 }
 
 void DashboardTest::shellAndMonitoring()
