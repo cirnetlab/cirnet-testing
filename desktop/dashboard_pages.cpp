@@ -7,6 +7,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
@@ -584,7 +585,12 @@ void overviewQualityRow(QVBoxLayout *layout, DashboardGlyph glyph, const QString
                         const OverviewLink &evidence, const Copy &copy, const OpenOverview &open)
 {
     overviewRule(layout);
-    auto *row = new DashboardControlRow;
+    auto *container = new QWidget;
+    container->setObjectName("overviewQualityRow");
+    auto policy = container->sizePolicy();
+    policy.setHeightForWidth(true);
+    container->setSizePolicy(policy);
+    auto *row = new DashboardControlRow(container);
     row->setContentsMargins(3, 0, 3, 0);
     row->setSpacing(8);
     row->addWidget(outline(glyph, ink, 20));
@@ -621,7 +627,7 @@ void overviewQualityRow(QVBoxLayout *layout, DashboardGlyph glyph, const QString
         QObject::connect(report, &QPushButton::clicked, report, [open, evidence] { open(evidence); });
         row->addWidget(report);
     }
-    layout->addLayout(row);
+    layout->addWidget(container);
 }
 
 void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &model, const Copy &copy,
@@ -1784,6 +1790,9 @@ QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnam
         line(copy("Owner evidence", "Bằng chứng nghiệm thu"), model.acceptanceRead,
             QFileInfo(model.acceptanceRead.repository).fileName(), owner)
     };
+    if (model.registryRead)
+        lines.prepend(line(copy("Repository discovery", "Dò tìm kho mã"), *model.registryRead,
+                           QDir::toNativeSeparators(model.registryRead->repository)));
     if (model.capabilityBindings.size() > 1)
         for (const auto &binding : model.capabilityBindings)
             lines.append(line(copy("Prerequisites", "Điều kiện kiểm chứng"), binding, QFileInfo(binding.repository).fileName()));

@@ -204,7 +204,9 @@ void projectCheckpoints(DevelopmentOverview &overview, const OverviewSources &so
 void projectVerification(DevelopmentOverview &overview, const OverviewSources &sources)
 {
     const auto summary = sources.activity.value("summary").toObject();
-    const bool partial = !sources.verificationScopeComplete || sources.activity.value("truncated").toBool()
+    const bool partial = !sources.verificationScopeComplete
+        || (sources.registryRead && sources.registryRead->state != OverviewReadState::Ready)
+        || sources.activity.value("truncated").toBool()
         || sources.activity.value("unreadable").toInt() > 0;
     if (partial && (overview.verificationRead.state == OverviewReadState::Ready
                     || overview.verificationRead.state == OverviewReadState::Empty))
@@ -361,6 +363,7 @@ DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
     overview.capabilityRead = sources.capabilityRead;
     overview.capabilityBindings = sources.capabilityBindings;
     overview.acceptanceRead = sources.acceptanceRead;
+    overview.registryRead = sources.registryRead;
     const auto project = [&](OverviewReadState state, auto operation) {
         const auto first = overview.issues.size();
         const int additional = overview.additionalIssues;
@@ -386,6 +389,7 @@ DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
         overview.incomplete |= source->state != OverviewReadState::Ready && source->state != OverviewReadState::Empty
             && source->state != OverviewReadState::OutOfScope;
     }
+    if (overview.registryRead) overview.incomplete |= overview.registryRead->state != OverviewReadState::Ready;
     std::stable_sort(overview.issues.begin(), overview.issues.end(), [](const auto &left, const auto &right) {
         return left.kind < right.kind;
     });

@@ -1723,11 +1723,19 @@ void Dashboard::syncOverviewScope()
     const auto selectedBinding = std::find_if(bindings.cbegin(), bindings.cend(), [&](const auto &binding) {
         return samePath(binding, target_.path);
     });
-    if (selectedBinding == bindings.cend() && !target_.path.isEmpty()) bindings.append(target_);
+    if (selectedBinding == bindings.cend() && !target_.path.isEmpty() && !samePath(target_, connection_.repository)) {
+        auto manual = target_;
+        manual.inDiscoveryRoot = false;
+        bindings.append(manual);
+    }
     if (std::none_of(bindings.cbegin(), bindings.cend(), [&](const auto &binding) {
             return samePath(binding, connection_.repository);
         })) bindings.append({connection_.repository, connection_.revision, {}});
     const auto prior = overviewRepository_->currentData().toString();
+    const auto displayName = [&](const WorkspaceRepository &binding) {
+        return QFileInfo(binding.path).fileName()
+            + (binding.inDiscoveryRoot ? QString{} : label(" · Outside root", " · Ngoài thư mục dò"));
+    };
     {
         const QSignalBlocker scopeSignals(overviewRepository_);
         const auto all = label("All repositories", "Mọi kho mã");
@@ -1735,6 +1743,7 @@ void Dashboard::syncOverviewScope()
         for (int i = 0; sameItems && i < bindings.size(); ++i) {
             const auto &binding = bindings.at(i);
             sameItems = overviewRepository_->itemData(i + 1) == binding.path
+                && overviewRepository_->itemText(i + 1) == displayName(binding)
                 && overviewRepository_->itemData(i + 1, Qt::UserRole + 1) == binding.identity
                 && overviewRepository_->itemData(i + 1, Qt::ToolTipRole) == binding.path + '\n' + binding.revision;
         }
@@ -1742,7 +1751,7 @@ void Dashboard::syncOverviewScope()
             overviewRepository_->clear();
             overviewRepository_->addItem(all, QString{});
             for (const auto &binding : bindings) {
-                overviewRepository_->addItem(QFileInfo(binding.path).fileName(), binding.path);
+                overviewRepository_->addItem(displayName(binding), binding.path);
                 overviewRepository_->setItemData(overviewRepository_->count() - 1, binding.identity, Qt::UserRole + 1);
                 overviewRepository_->setItemData(overviewRepository_->count() - 1,
                                                  binding.path + '\n' + binding.revision, Qt::ToolTipRole);
@@ -1756,10 +1765,10 @@ void Dashboard::syncOverviewScope()
     overviewBindings_.clear();
     overviewRevisions_ = {};
     WorkspaceRepository anchor;
-    overviewScopeComplete_ = !bindings.isEmpty();
-    overviewMultipleRepositories_ = selected.isEmpty() && bindings.size() > 1;
+    overviewScopeComplete_ = true;
     for (const auto &binding : bindings) {
         if (!selected.isEmpty() && !samePath(binding, selected)) continue;
+        if (selected.isEmpty() && !binding.inDiscoveryRoot && !samePath(binding, connection_.repository)) continue;
         overviewBindings_.append(binding);
         if (binding.revision.isEmpty()) {
             overviewScopeComplete_ = false;
@@ -1769,6 +1778,8 @@ void Dashboard::syncOverviewScope()
         overviewRevisions_.insert(path, binding.revision);
         if (anchor.path.isEmpty() || samePath(binding, target_.path)) anchor = binding;
     }
+    overviewScopeComplete_ &= !overviewBindings_.isEmpty();
+    overviewMultipleRepositories_ = overviewBindings_.size() > 1;
     overviewActivity_->setOverviewScope(anchor.path, anchor.revision,
         overviewRevisions_.size() > 1 ? overviewRevisions_ : QJsonObject{});
 }
@@ -1915,6 +1926,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             for (auto *view : {activity_, reports_})
                 if (view) view->setRepositoryChoices(paths);
             if (showsCurrentDevelopment()) overviewScopeTimer_.start();
+        });
+        connect(repositories_, &RepositoryWorkspace::discoveryChanged, this, [this] {
+            if (!showsCurrentDevelopment()) return;
+            syncOverviewScope();
+            renderPage();
         });
         connect(repositories_, &RepositoryWorkspace::discoverySettingsRequested, this, [this] {
             navigate("Settings");
@@ -2184,6 +2200,19 @@ void Dashboard::renderPage()
             sources.workspace = connection_.repository;
             sources.capabilityRepository = target_.path;
             sources.verificationScopeComplete = overviewScopeComplete_;
+            if (repositories_ && sources.repository.isEmpty()) {
+                const auto discovery = repositories_->discoveryObservation();
+                auto state = OverviewReadState::Unavailable;
+                switch (discovery.state) {
+                case RepositoryDiscovery::State::Loading: state = OverviewReadState::Loading; break;
+                case RepositoryDiscovery::State::Refreshing: state = OverviewReadState::Refreshing; break;
+                case RepositoryDiscovery::State::Ready: state = OverviewReadState::Ready; break;
+                case RepositoryDiscovery::State::Incomplete: state = OverviewReadState::Incomplete; break;
+                case RepositoryDiscovery::State::Unavailable: break;
+                }
+                sources.registryRead = OverviewObservation{state, discovery.observedAt.toString(Qt::ISODateWithMs),
+                                                          discovery.reason, discovery.root};
+            }
             sources.plans = find("WorkingPlans", "Working plans", sources.planRead);
             sources.checkpoints = find("Continuity", "Task Continuity", sources.checkpointRead);
             sources.checkpointRead.repository = connection_.repository;

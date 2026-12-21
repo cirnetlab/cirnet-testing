@@ -3997,6 +3997,12 @@ void DashboardTest::developmentOverviewProjection()
     const auto complete = projectDevelopmentOverview(sources);
     QVERIFY(complete.checkpointsLimitedScope && !complete.incomplete);
     QCOMPARE(complete.checkpointRead.state, OverviewReadState::Ready);
+    sources.registryRead = OverviewObservation{OverviewReadState::Incomplete, {}, "Discovery reached its folder limit."};
+    const auto partialRegistry = projectDevelopmentOverview(sources);
+    QVERIFY(partialRegistry.incomplete);
+    QCOMPARE(partialRegistry.verificationRead.state, OverviewReadState::Incomplete);
+    QCOMPARE(partialRegistry.testsFailed, complete.testsFailed);
+    sources.registryRead.reset();
     sources.activity.insert("truncated", true);
     const auto all = projectDevelopmentOverview(sources);
     QCOMPARE(all.checkpoints.value_or(-1), 1);
@@ -4153,7 +4159,10 @@ void DashboardTest::repositoryRegistry()
         return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
     };
     QVERIFY(save(toolkit + "/desktop/read-core.ps1", {}) && save(toolkit + "/scripts/run-verification.ps1", {}));
-    QVERIFY(save(storageSettings + "/storage.json", QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"directory", discovery}}).toJson()));
+    const auto setDiscoveryRoot = [&](const QString &root) {
+        return save(storageSettings + "/storage.json", QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"directory", root}}).toJson());
+    };
+    QVERIFY(setDiscoveryRoot(discovery));
     const auto git = [](const QString &path, const QStringList &args) {
         QProcess command;
         command.start("git", QStringList{"-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -4195,6 +4204,9 @@ void DashboardTest::repositoryRegistry()
     auto *refresh = registry->findChild<QPushButton *>("repositoryRefresh");
     auto *activate = registry->findChild<QPushButton *>("repositoryActivate");
     auto *head = registry->findChild<QLabel *>("repositoryHead");
+    auto *scope = registry->findChild<QLabel *>("repositoryScope");
+    auto *lastObserved = registry->findChild<QLabel *>("repositoryLastObserved");
+    auto *status = registry->findChild<QWidget *>("repositoryStatus");
     auto *reason = registry->findChild<QLabel *>("repositoryIssue");
     const auto choose = [&](const QString &path) {
         for (int i = 0; i < table->model()->rowCount(); ++i) {
@@ -4204,18 +4216,46 @@ void DashboardTest::repositoryRegistry()
         }
         return false;
     };
+    const auto removeEnabled = [&] {
+        int enabled = -1;
+        table->scrollTo(table->currentIndex());
+        const auto at = table->visualRect(table->currentIndex()).center();
+        if (table->indexAt(at) != table->currentIndex()) return enabled;
+        QTimer::singleShot(0, &window, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu) return;
+            for (const auto *action : menu->actions())
+                if (action->text().startsWith("Remove obsolete binding")) enabled = action->isEnabled();
+            menu->close();
+        });
+        table->customContextMenuRequested(at);
+        return enabled;
+    };
     const auto activeRevision = [&] { return registry->selection().revision; };
     QTRY_COMPARE(table->model()->rowCount(), 2);
     QVERIFY(!registry->registeredPaths().contains(outside));
     QVERIFY(choose(alpha));
     QTRY_COMPARE(head->text(), pinned);
     QTRY_VERIFY(activate->isEnabled());
+    QVERIFY(!lastObserved->text().isEmpty() && lastObserved->text() != "Not observed");
+    QCOMPARE(scope->text(), "Within current discovery root");
     const auto allObserved = [&] {
         const auto bindings = registry->registeredRepositories();
         return std::all_of(bindings.cbegin(), bindings.cend(), [](const auto &binding) { return !binding.revision.isEmpty(); });
     };
     QTRY_VERIFY(allObserved());
     QVERIFY(registry->selection().path.isEmpty());
+    QCOMPARE(removeEnabled(), 0);
+    QVERIFY(choose(beta));
+    const auto observedBeta = head->text();
+    git(beta, {"commit", "--allow-empty", "--quiet", "--no-verify", "-m", "Advance tracked HEAD"});
+    const auto newBeta = git(beta, {"rev-parse", "HEAD"});
+    QVERIFY(newBeta.size() == 40 && newBeta != observedBeta);
+    QCOMPARE(head->text(), observedBeta);
+    activate->click();
+    QTRY_COMPARE(activeRevision(), newBeta);
+    QCOMPARE(head->text(), newBeta);
+    QVERIFY(choose(alpha));
     activate->click();
     QTRY_COMPARE(activeRevision(), pinned);
     QVERIFY(choose(beta));
@@ -4262,9 +4302,63 @@ void DashboardTest::repositoryRegistry()
     auto *toolsBinding = tools->findChild<QLabel *>("profileRepositoryBinding");
     QVERIFY(toolsBinding && toolsBinding->text().contains(pinned));
     nav->setCurrentRow(0);
-    QTRY_VERIFY(window.findChild<QComboBox *>("overviewRepository")->findData(gamma) >= 0);
+    auto *overviewRepository = window.findChild<QComboBox *>("overviewRepository");
+    auto *coverage = window.findChild<QToolButton *>("overviewCoverage");
+    auto *sourceDetails = window.findChild<QLabel *>("overviewSourceDetails");
+    QTRY_VERIFY(overviewRepository->findData(gamma) >= 0);
     nav->setCurrentRow(1);
     QVERIFY(choose(alpha));
+
+    const auto newRoot = base.filePath("new-root");
+    QVERIFY(QDir().mkpath(newRoot));
+    for (int i = 0; i < 257; ++i) QVERIFY(QDir().mkdir(newRoot + "/folder-" + QString::number(i)));
+    QVERIFY(setDiscoveryRoot(newRoot));
+    refresh->click();
+    QTRY_COMPARE(registry->discoveryObservation().state, RepositoryDiscovery::State::Incomplete);
+    QTRY_VERIFY(allObserved());
+    QTRY_COMPARE(scope->text(), "Registered outside current discovery root");
+    QCOMPARE(removeEnabled(), 0);
+    QVERIFY(choose(beta));
+    QTRY_COMPARE(removeEnabled(), 1);
+    QCOMPARE(registry->selection().profile, profile);
+    if (!evidence.isEmpty()) QVERIFY(window.grab().save(QDir(evidence).filePath("repository-registry-outside-root.png")));
+    nav->setCurrentRow(0);
+    QTRY_VERIFY(sourceDetails->text().contains("Discovery reached its folder limit."));
+    QCOMPARE(coverage->text(), "Partial coverage");
+    QVERIFY(overviewRepository->itemText(overviewRepository->findData(beta)).contains("Outside root"));
+    coverage->setChecked(true);
+    const auto qualityFits = [&window] {
+        const auto rows = window.findChildren<QWidget *>("overviewQualityRow");
+        if (rows.size() != 2) return false;
+        for (const auto *row : rows) {
+            const auto *reportsLink = row->parentWidget()->findChild<QPushButton *>("textAction", Qt::FindDirectChildrenOnly);
+            if (!reportsLink || row->geometry().bottom() >= reportsLink->geometry().top()) return false;
+            for (const auto *badge : row->findChildren<QLabel *>("overviewStatusBadge"))
+                if (!row->rect().contains(badge->geometry())) return false;
+        }
+        return true;
+    };
+    QTRY_VERIFY(qualityFits());
+    if (!evidence.isEmpty()) QVERIFY(window.grab().save(QDir(evidence).filePath("repository-registry-partial-coverage.png")));
+    overviewRepository->setCurrentIndex(overviewRepository->findData(beta));
+    QTRY_VERIFY(!sourceDetails->text().contains("Repository discovery"));
+    overviewRepository->setCurrentIndex(0);
+
+    QVERIFY(setDiscoveryRoot(base.filePath("missing-root")));
+    refresh->click();
+    QTRY_COMPARE(registry->discoveryObservation().state, RepositoryDiscovery::State::Unavailable);
+    QTRY_VERIFY(sourceDetails->text().contains("The repository discovery root is unavailable."));
+    QCOMPARE(coverage->text(), "Partial coverage");
+    QVERIFY(registry->registeredPaths().contains(alpha));
+    QCOMPARE(registry->selection().revision, pinned);
+    QVERIFY(setDiscoveryRoot(discovery));
+    nav->setCurrentRow(1);
+    QVERIFY(choose(alpha));
+    refresh->click();
+    QTRY_COMPARE(registry->discoveryObservation().state, RepositoryDiscovery::State::Ready);
+    QTRY_COMPARE(scope->text(), "Within current discovery root");
+    QTRY_COMPARE(head->text(), newHead);
+    QTRY_VERIFY(status->isHidden());
 
     const auto parked = base.filePath("parked-alpha");
     QVERIFY(QDir().rename(alpha, parked));

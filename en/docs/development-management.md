@@ -176,13 +176,23 @@ filters are restored when reopening their views.
 Open **Repositories** to inspect the local registry. Startup and **Refresh**
 discover Git checkouts in the Storage discovery folder and observe existing
 bindings. Search or filter by Git status. Right-click the header to configure
-columns. Select a row to inspect the checkout, HEAD, manifests and local
-upstream. **Use for verification** sets the shared verification context.
+columns. Select a row to inspect the checkout, HEAD, manifests, local upstream
+and **Last observed** timestamp. **Use for verification** rechecks the checkout
+and revision before setting the shared verification context.
 
 Use **Edit binding** to track HEAD, pin an exact commit, or choose a product
 profile. The configured revision and profile stay saved when unavailable.
 The registry checks recorded identity and history before reusing a binding at
-a restored path. Use the row menu to remove obsolete bindings. Use **Tools &
+a restored path. Changing the discovery root keeps old bindings and labels
+those outside the new root. **All repositories** in the Development Overview
+uses in-root bindings and the Testing workspace for verification. The coverage
+details show when discovery is incomplete and why. Outside bindings remain
+available as individual selections.
+
+**Remove obsolete binding** is available for inactive bindings whose checkout
+is missing or outside the discovery root. Confirming removal clears the
+binding's saved revision and profile association. The checkout, profile file
+and verification evidence remain on disk. Use **Tools &
 Environments** to review the tools and workload prerequisites for the selected
 product profile.
 

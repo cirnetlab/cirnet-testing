@@ -20,7 +20,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -31,6 +30,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QMenu>
 #include <QPainter>
@@ -54,6 +54,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <filesystem>
 #include <functional>
 #include <utility>
 
@@ -410,11 +411,12 @@ struct RepositoryWorkspace::State : QObject {
         QString pinned, identity, anchor, branch, head, upstream;
         QString error, revisionError, profileError;
         QStringList manifests;
+        QDateTime observedAt;
         bool dirty = false;
         bool stale = false;
     };
     using Status = DashboardStatus::State;
-    enum Detail { Identity, LocalPath, Branch, Head, Upstream, Manifests, Verification, Profile, DetailCount };
+    enum Detail { Identity, LocalPath, Scope, Branch, Head, Upstream, Manifests, ObservedAt, Verification, Profile, DetailCount };
 
     State(RepositoryWorkspace *parent, const DashboardConnection &source, QSettings &preferences, bool vi)
         : page(parent), connection(source), settings(preferences), vietnamese(vi)
@@ -485,8 +487,9 @@ struct RepositoryWorkspace::State : QObject {
         details = new QFormLayout;
         details->setRowWrapPolicy(QFormLayout::WrapLongRows);
         details->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        const QList<const char *> ids{"repositoryIdentity", "repositoryLocalPath", "repositoryBranch", "repositoryHead",
-            "repositoryUpstream", "repositoryManifests", "repositoryVerificationRevision", "repositoryProductProfile"};
+        const QList<const char *> ids{"repositoryIdentity", "repositoryLocalPath", "repositoryScope", "repositoryBranch",
+            "repositoryHead", "repositoryUpstream", "repositoryManifests", "repositoryLastObserved",
+            "repositoryVerificationRevision", "repositoryProductProfile"};
         for (const auto *id : ids) {
             auto *label = note("meta");
             auto *value = note(id);
@@ -549,7 +552,10 @@ struct RepositoryWorkspace::State : QObject {
             table->setCurrentIndex(index);
             QMenu menu(table);
             menu.addAction(edit->text(), this, [this] { editBinding(); });
-            menu.addAction(txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"), this, [this] { removeBinding(); });
+            const auto path = viewedPath;
+            auto *remove = menu.addAction(txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"),
+                                          this, [this, path] { removeBinding(path); });
+            remove->setEnabled(canRemove(path));
             menu.exec(table->viewport()->mapToGlobal(at));
         });
         connect(configure, &QPushButton::clicked, this, [this] { emit page->discoverySettingsRequested(); });
@@ -559,7 +565,14 @@ struct RepositoryWorkspace::State : QObject {
             settings.setValue(splitKey(), splitter->saveState());
         });
         connect(edit, &QPushButton::clicked, this, [this] { editBinding(); });
-        connect(activate, &QPushButton::clicked, this, [this] { activatePath(viewedPath); });
+        connect(activate, &QPushButton::clicked, this, [this] {
+            const int row = find(viewedPath);
+            if (row < 0 || !canActivate(entries.at(row))) return;
+            // An explicit selection should use a fresh revision, even if HEAD moved just after the last read.
+            activationRequested = viewedPath;
+            enqueue(activationRequested);
+            showDetails();
+        });
         QTimer::singleShot(0, this, [this] { if (!connection.fixture) refreshAll(); });
     }
 
@@ -658,9 +671,15 @@ struct RepositoryWorkspace::State : QObject {
         return samePath(activePath.isEmpty() ? connection.repository : activePath, entry.binding.path);
     }
 
+    bool inDiscoveryRoot(const QString &path) const {
+        const auto &root = canonicalRoot.isEmpty() ? approvedRoot : canonicalRoot;
+        return root.isEmpty() || within(root, path);
+    }
+
     QStringList rowValues(const Entry &entry) const {
         const auto state = stateCode(entry);
-        return {name(entry) + (active(entry) ? txt(" · Active", " · Đang dùng") : QString{}),
+        const auto scope = inDiscoveryRoot(entry.binding.path) ? QString{} : txt(" · Outside root", " · Ngoài thư mục dò");
+        return {name(entry) + (active(entry) ? txt(" · Active", " · Đang dùng") : QString{}) + scope,
                 QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head, stateText(state),
                 entry.upstream, entry.manifests.join(", "), QDir::toNativeSeparators(entry.binding.profile), state};
     }
@@ -730,8 +749,14 @@ struct RepositoryWorkspace::State : QObject {
         const auto revision = entry.pinned.isEmpty()
             ? txt("Tracks HEAD", "Theo HEAD") + (entry.binding.revision.isEmpty() ? QString{} : "\n" + entry.binding.revision)
             : txt("Pinned", "Đã ghim") + "\n" + entry.pinned;
-        const QStringList data{entry.identity, QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head, entry.upstream,
-            entry.manifests.join(", "), revision, QDir::toNativeSeparators(entry.binding.profile)};
+        const auto scope = approvedRoot.isEmpty() ? txt("Unknown", "Chưa rõ")
+            : inDiscoveryRoot(entry.binding.path) ? txt("Within current discovery root", "Trong thư mục dò hiện tại")
+            : txt("Registered outside current discovery root", "Đã đăng ký ngoài thư mục dò hiện tại");
+        const auto observed = entry.observedAt.isValid()
+            ? QLocale(vietnamese ? QLocale::Vietnamese : QLocale::English).toString(entry.observedAt.toLocalTime(), QLocale::ShortFormat)
+            : txt("Not observed", "Chưa quan sát");
+        const QStringList data{entry.identity, QDir::toNativeSeparators(entry.binding.path), scope, entry.branch, entry.head,
+            entry.upstream, entry.manifests.join(", "), observed, revision, QDir::toNativeSeparators(entry.binding.profile)};
         for (int i = 0; i < DetailCount; ++i) {
             details->setRowVisible(i, true);
             values.at(i)->setText(data.at(i).isEmpty() ? QStringLiteral("—") : data.at(i));
@@ -872,21 +897,34 @@ struct RepositoryWorkspace::State : QObject {
         dialog.exec();
     }
 
-    void removeBinding() {
-        const int row = find(viewedPath);
-        if (row < 0 || QMessageBox::question(page, txt("Remove repository binding", "Gỡ liên kết kho mã"),
-            txt("Remove this binding? A checkout still in the discovery root will be discovered again.",
-                "Gỡ liên kết này? Checkout còn trong thư mục dò sẽ được phát hiện lại.")) != QMessageBox::Yes) return;
-        const auto path = entries.at(row).binding.path;
-        const bool wasActive = samePath(activePath, path);
-        if (wasActive) activePath.clear();
+    bool canRemove(const QString &path) const {
+        const int row = find(path);
+        if (row < 0 || active(entries.at(row)) || working(path) || discovery || canonicalRoot.isEmpty()) return false;
+        if (!samePath(localDirectory(discoveryRoot()), canonicalRoot)) return false;
+        const auto info = QFileInfo(path);
+        const auto checkout = info.canonicalFilePath();
+        if (!within(canonicalRoot, path) && (checkout.isEmpty() || !within(canonicalRoot, checkout))) return true;
+        // A failed Git observation or an unreadable checkout does not prove that a binding is obsolete.
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(info.filesystemFilePath(), error);
+        return status.type() == std::filesystem::file_type::not_found &&
+            (!error || error == std::errc::no_such_file_or_directory);
+    }
+
+    void removeBinding(const QString &path) {
+        if (!canRemove(path) || QMessageBox::question(page, txt("Remove repository binding", "Gỡ liên kết kho mã"),
+            txt("Remove the saved binding for %1? This clears its saved revision and profile association. The checkout, profile file and evidence are preserved.",
+                "Gỡ liên kết đã lưu cho %1? Thao tác này xóa revision và liên kết hồ sơ đã lưu. Checkout, tệp hồ sơ và bằng chứng được giữ lại.")
+                .arg(QDir::toNativeSeparators(path)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes
+            || !canRemove(path)) return;
+        const int row = find(path);
         pending.removeAll(path);
         if (samePath(path, probing)) cancelProbe();
         entries.removeAt(row);
-        viewedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size()) - 1)).binding.path;
+        if (samePath(viewedPath, path))
+            viewedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size()) - 1)).binding.path;
         persist();
         refill();
-        if (wasActive) emit page->selectionChanged({});
         emit page->repositoriesChanged();
         next();
     }
@@ -923,38 +961,59 @@ struct RepositoryWorkspace::State : QObject {
         cancelProbe();
         pending.clear();
         scanError.clear();
-        approvedRoot = discoveryRoot();
+        const auto root = discoveryRoot();
+        if (!samePath(approvedRoot, root)) {
+            canonicalRoot.clear();
+            scanObservedAt = {};
+            approvedRoot = root;
+        }
+        discoveryState = scanObservedAt.isValid() ? RepositoryDiscovery::State::Refreshing : RepositoryDiscovery::State::Loading;
         updateRootLabel();
-        struct Scan { QStringList paths; bool truncated = false; };
+        struct Scan { QString root; QStringList paths; bool truncated = false, unreadable = false; };
         const auto result = std::make_shared<Scan>();
         DashboardCommand request;
         request.loading = DashboardLoad::Background;
         request.timeoutMs = 15000;
-        const auto missing = txt("The repository discovery root is unavailable.", "Thư mục dò tìm kho mã không khả dụng.");
-        request.preflight = [root = approvedRoot, result, missing] {
+        request.preflight = [root, result] {
             const auto canonical = localDirectory(root);
-            if (canonical.isEmpty()) return missing;
+            if (canonical.isEmpty()) return QString{};
+            result->root = canonical;
             if (gitMarker(canonical)) result->paths.append(canonical);
-            QDirIterator folders(canonical, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+            std::error_code error;
+            std::filesystem::directory_iterator folder(QFileInfo(canonical).filesystemFilePath(), error), end;
             int inspected = 0;
-            while (folders.hasNext() && inspected++ < 256) {
-                const auto candidate = localDirectory(folders.next());
-                if (!candidate.isEmpty() && within(canonical, candidate) && gitMarker(candidate))
-                    result->paths.append(candidate);
+            for (; !error && folder != end; folder.increment(error)) {
+                const QFileInfo info(folder->path());
+                if (!info.isDir() || info.isSymLink() || info.isJunction()) continue;
+                if (inspected++ >= 256) {
+                    result->truncated = true;
+                    break;
+                }
+                const auto candidate = localDirectory(info.absoluteFilePath());
+                if (candidate.isEmpty() || !info.isReadable()) result->unreadable = true;
+                else if (within(canonical, candidate) && gitMarker(candidate)) result->paths.append(candidate);
             }
-            result->truncated = folders.hasNext();
+            result->unreadable |= bool(error);
             return QString{};
         };
         discovery = new DashboardProcess(std::move(request), this);
         connect(discovery, &DashboardProcess::completed, this, [this, result](const DashboardCommandResult &reply) {
             std::exchange(discovery, nullptr)->deleteLater();
-            if (reply.failure != DashboardCommandResult::Failure::None)
+            const bool completed = reply.failure == DashboardCommandResult::Failure::None;
+            const bool rootAvailable = completed && !result->root.isEmpty();
+            if (rootAvailable) canonicalRoot = result->root;
+            if (!completed)
                 scanError = reply.detail.isEmpty() ? txt("Repository discovery did not finish.", "Dò tìm kho mã chưa hoàn tất.") : reply.detail;
+            else if (!rootAvailable)
+                scanError = txt("The repository discovery root is unavailable.", "Thư mục dò tìm kho mã không khả dụng.");
+            else if (result->unreadable)
+                scanError = txt("Some discovery folders could not be read.", "Không đọc được một số thư mục dò tìm.");
             else if (result->truncated)
                 scanError = txt("Discovery reached its folder limit. Choose a narrower root in Storage settings.",
                                 "Đã đạt giới hạn thư mục dò tìm. Hãy chọn thư mục hẹp hơn trong cài đặt Storage.");
             bool added = false;
-            for (const auto &path : std::as_const(result->paths)) {
+            const auto paths = completed ? result->paths : QStringList{};
+            for (const auto &path : paths) {
                 if (find(path) >= 0) continue;
                 if (entries.size() >= 128) {
                     scanError = txt("Discovery reached the 128-binding limit.", "Đã đạt giới hạn 128 liên kết.");
@@ -965,15 +1024,23 @@ struct RepositoryWorkspace::State : QObject {
                 entries.append(entry);
                 added = true;
             }
+            discoveryState = !rootAvailable ? RepositoryDiscovery::State::Unavailable
+                : scanError.isEmpty() ? RepositoryDiscovery::State::Ready : RepositoryDiscovery::State::Incomplete;
+            if (completed) scanObservedAt = QDateTime::currentDateTimeUtc();
             if (find(viewedPath) < 0 && !entries.isEmpty()) viewedPath = entries.first().binding.path;
-            for (const auto &entry : std::as_const(entries)) pending.append(entry.binding.path);
+            for (const auto &entry : std::as_const(entries))
+                if (!pending.contains(entry.binding.path, pathCase)) pending.append(entry.binding.path);
             if (!activePath.isEmpty() && pending.removeAll(activePath)) pending.prepend(activePath);
+            if (pending.removeAll(activationRequested)) pending.prepend(activationRequested);
             if (added) persist();
             refill();
             emit page->repositoriesChanged();
+            emit page->discoveryChanged();
             next();
         });
+        refill();
         updateSummary();
+        emit page->discoveryChanged();
     }
 
     void enqueue(const QString &path) {
@@ -1010,8 +1077,11 @@ struct RepositoryWorkspace::State : QObject {
             }
             if (identityChanged) persist();
             if (samePath(viewedPath, entries.at(row).binding.path)) showDetails();
+            const bool activating = samePath(activationRequested, entries.at(row).binding.path);
+            if (activating) activationRequested.clear();
+            const bool activated = activating && activatePath(entries.at(row).binding.path);
             if (bindingChanged) {
-                if (samePath(activePath, entries.at(row).binding.path)) emit page->selectionChanged(selection());
+                if (!activated && samePath(activePath, entries.at(row).binding.path)) emit page->selectionChanged(selection());
                 emit page->repositoriesChanged();
             }
         }
@@ -1019,7 +1089,7 @@ struct RepositoryWorkspace::State : QObject {
     }
 
     void next() {
-        if (!probing.isEmpty()) return;
+        if (discovery || !probing.isEmpty()) return;
         if (pending.isEmpty()) { updateSummary(); return; }
         const auto candidate = pending.takeFirst();
         const int row = find(candidate);
@@ -1122,16 +1192,14 @@ struct RepositoryWorkspace::State : QObject {
                     complete(entry);
                     return;
                 }
-                QString counts, observedHead;
-                entry.branch.clear();
-                entry.upstream.clear();
-                entry.dirty = false;
+                QString counts, observedHead, branch, upstream;
+                bool dirty = false;
                 for (const auto &line : QString::fromUtf8(reply.output).split('\n', Qt::SkipEmptyParts)) {
-                    if (line.startsWith("# branch.head ")) entry.branch = line.mid(14).trimmed();
+                    if (line.startsWith("# branch.head ")) branch = line.mid(14).trimmed();
                     else if (line.startsWith("# branch.oid ")) observedHead = line.mid(13).trimmed();
-                    else if (line.startsWith("# branch.upstream ")) entry.upstream = line.mid(18).trimmed();
+                    else if (line.startsWith("# branch.upstream ")) upstream = line.mid(18).trimmed();
                     else if (line.startsWith("# branch.ab ")) counts = line.mid(12).trimmed();
-                    else if (!line.startsWith('#')) entry.dirty = true;
+                    else if (!line.startsWith('#')) dirty = true;
                 }
                 if (observedHead != head) {
                     entry.error = txt("HEAD changed during observation. Refresh to read the new state.",
@@ -1140,7 +1208,10 @@ struct RepositoryWorkspace::State : QObject {
                     complete(entry);
                     return;
                 }
-                if (!entry.upstream.isEmpty() && !counts.isEmpty()) entry.upstream += "  (" + counts + ')';
+                if (!upstream.isEmpty() && !counts.isEmpty()) upstream += "  (" + counts + ')';
+                entry.branch = branch;
+                entry.upstream = upstream;
+                entry.dirty = dirty;
                 entry.identity = origin;
                 if (entry.anchor.isEmpty()) entry.anchor = head;
                 entry.head = head;
@@ -1149,6 +1220,7 @@ struct RepositoryWorkspace::State : QObject {
                 entry.binding.identity = origin;
                 entry.profileError = profileProblem(entry);
                 entry.stale = false;
+                entry.observedAt = QDateTime::currentDateTimeUtc();
                 complete(entry);
             });
     }
@@ -1181,8 +1253,10 @@ struct RepositoryWorkspace::State : QObject {
         updateRootLabel();
         model->setHeaders({txt("Repository", "Kho mã"), txt("Local path", "Đường dẫn"), txt("Branch", "Nhánh"), "HEAD",
             txt("Git status", "Trạng thái Git"), txt("Local upstream", "Upstream cục bộ"), txt("Manifests", "Manifest"), txt("Profile", "Hồ sơ")});
-        const QStringList captions{txt("Identity", "Danh tính"), txt("Local checkout", "Checkout cục bộ"), txt("Branch", "Nhánh"),
+        const QStringList captions{txt("Identity", "Danh tính"), txt("Local checkout", "Checkout cục bộ"),
+            txt("Discovery scope", "Phạm vi dò tìm"), txt("Branch", "Nhánh"),
             txt("Current HEAD", "HEAD hiện tại"), txt("Local upstream", "Upstream cục bộ"), txt("Detected manifests", "Manifest đã phát hiện"),
+            txt("Last observed", "Quan sát lần cuối"),
             txt("Verification revision", "Revision kiểm chứng"), txt("Product profile", "Hồ sơ sản phẩm")};
         for (int i = 0; i < DetailCount; ++i) labels.at(i)->setText(captions.at(i));
         refill();
@@ -1194,7 +1268,9 @@ struct RepositoryWorkspace::State : QObject {
     QSettings &settings;
     bool vietnamese;
     bool customSplit = false;
-    QString approvedRoot, activePath, viewedPath, probing, gitTool, scanError;
+    QString approvedRoot, canonicalRoot, activePath, viewedPath, probing, gitTool, scanError, activationRequested;
+    RepositoryDiscovery::State discoveryState = RepositoryDiscovery::State::Loading;
+    QDateTime scanObservedAt;
     QStringList pending;
     QList<Entry> entries;
     RepositoryListModel *model = nullptr;
@@ -1227,13 +1303,24 @@ WorkspaceRepository RepositoryWorkspace::selection() const { return state_->sele
 QList<WorkspaceRepository> RepositoryWorkspace::registeredRepositories() const
 {
     QList<WorkspaceRepository> bindings;
-    for (const auto &entry : std::as_const(state_->entries)) bindings.append(entry.binding);
+    for (const auto &entry : std::as_const(state_->entries)) {
+        auto binding = entry.binding;
+        binding.inDiscoveryRoot = state_->inDiscoveryRoot(binding.path);
+        bindings.append(binding);
+    }
     return bindings;
+}
+
+RepositoryDiscovery RepositoryWorkspace::discoveryObservation() const
+{
+    return {state_->discoveryState, state_->approvedRoot, state_->scanError, state_->scanObservedAt};
 }
 
 bool RepositoryWorkspace::focusRepository(const QString &path)
 {
-    return state_->activatePath(path);
+    if (!state_->activatePath(path)) return false;
+    state_->activationRequested.clear();
+    return true;
 }
 
 QStringList RepositoryWorkspace::registeredPaths() const

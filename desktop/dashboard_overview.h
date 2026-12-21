@@ -63,6 +63,7 @@ struct OverviewSources {
     bool multipleRepositories = false;
     QList<QJsonObject> scopedCapabilities;
     QList<OverviewObservation> capabilityBindings;
+    std::optional<OverviewObservation> registryRead;
 };
 
 struct DevelopmentOverview {
@@ -80,6 +81,7 @@ struct DevelopmentOverview {
     QString repository;
     OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead, acceptanceRead;
     QList<OverviewObservation> capabilityBindings;
+    std::optional<OverviewObservation> registryRead;
     bool operator==(const DevelopmentOverview &) const = default;
 };
 

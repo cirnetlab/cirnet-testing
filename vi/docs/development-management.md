@@ -171,13 +171,23 @@ Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại mà
 Mở **Kho mã** để xem danh sách đăng ký cục bộ. Khi khởi động hoặc chọn **Làm
 mới**, Dashboard dò các checkout Git trong thư mục đã cấu hình ở Storage và
 đọc lại các liên kết đã lưu. Có thể tìm kiếm, lọc theo trạng thái Git hoặc
-nhấp phải tiêu đề để chọn cột. Chọn một dòng để xem checkout, HEAD, manifest
-và upstream cục bộ. **Dùng để kiểm chứng** đặt ngữ cảnh kiểm chứng dùng chung.
+nhấp phải tiêu đề để chọn cột. Chọn một dòng để xem checkout, HEAD, manifest,
+upstream cục bộ và thời điểm **Quan sát lần cuối**. **Dùng để kiểm chứng**
+kiểm tra lại checkout và revision trước khi đặt ngữ cảnh kiểm chứng dùng chung.
 
 Chọn **Sửa liên kết** để theo HEAD, ghim một commit chính xác hoặc chọn hồ sơ
 sản phẩm. Revision và hồ sơ vẫn được lưu khi không khả dụng. Registry kiểm
 tra danh tính và lịch sử đã ghi nhận trước khi dùng lại liên kết tại đường
-dẫn được khôi phục. Dùng menu của dòng để gỡ liên kết không còn dùng. Mở
+dẫn được khôi phục. Khi đổi thư mục dò, các liên kết cũ vẫn được giữ và đánh
+dấu nếu nằm ngoài thư mục mới. Phạm vi **Mọi kho mã** trong Tổng quan phát
+triển dùng các liên kết trong thư mục dò và không gian Testing để tổng hợp
+kiểm chứng. Chi tiết phạm vi nêu rõ khi việc dò tìm chưa đầy đủ và lý do.
+Vẫn có thể chọn từng liên kết nằm ngoài thư mục dò.
+
+Chỉ có thể **Gỡ liên kết không còn dùng** với liên kết không hoạt động có
+checkout bị mất hoặc nằm ngoài thư mục dò. Khi xác nhận, revision đã lưu và
+liên kết với hồ sơ sẽ bị xóa khỏi registry. Checkout, tệp hồ sơ và bằng chứng
+kiểm chứng vẫn được giữ trên đĩa. Mở
 **Công cụ & Môi trường** để xem công cụ và điều kiện của hồ sơ đã chọn.
 
 Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩm ở khung
@@ -741,4 +751,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 3442d0de252176ed83a168e9db1d031431e407c2d03b43350a2a14a9485218ec -->
+<!-- source-sha256: e61edc7b73c92a034e22ba98b49d6b2ec02e12c15f061865a6ab91773ed9b3c5 -->

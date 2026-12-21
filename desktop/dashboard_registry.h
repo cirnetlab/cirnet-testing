@@ -2,6 +2,7 @@
 
 #include "core_client.h"
 
+#include <QDateTime>
 #include <QStringList>
 #include <QWidget>
 #include <memory>
@@ -18,6 +19,14 @@ struct WorkspaceRepository {
     QString revision;
     QString profile;
     QString identity;
+    bool inDiscoveryRoot = true;
+};
+
+struct RepositoryDiscovery {
+    enum class State { Loading, Refreshing, Ready, Incomplete, Unavailable };
+    State state = State::Loading;
+    QString root, reason;
+    QDateTime observedAt;
 };
 
 class RepositoryWorkspace final : public QWidget {
@@ -29,6 +38,7 @@ public:
 
     WorkspaceRepository selection() const;
     QList<WorkspaceRepository> registeredRepositories() const;
+    RepositoryDiscovery discoveryObservation() const;
     bool focusRepository(const QString &path);
     QStringList registeredPaths() const;
     bool setProfile(const QString &repository, const QString &profile);
@@ -38,6 +48,7 @@ public:
 signals:
     void selectionChanged(const WorkspaceRepository &repository);
     void repositoriesChanged();
+    void discoveryChanged();
     void discoverySettingsRequested();
 
 private:
