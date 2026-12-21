@@ -1096,7 +1096,8 @@ void DashboardSupportTest::nativeProgressTimeline()
             QTest::keyClick(roadmapBack, Qt::Key_Space);
             QTRY_VERIFY(findPlan() && tree->isVisible());
             QCOMPARE(tree->currentItem(), findPlan());
-            QTRY_VERIFY(tree->hasFocus());
+            QCOMPARE(window.focusWidget(), tree);
+            if (window.isActiveWindow()) QVERIFY(tree->hasFocus());
             QVERIFY(window.close());
         }
     }

@@ -1999,7 +1999,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         } else if (key == "Roadmap" || key == "ArchivePlanning") {
             const bool recovery = key == "ArchivePlanning";
             auto *planningChanged = recovery ? "Roadmap" : "ArchivePlanning";
-            const auto changed = [this, planningChanged] {
+            const auto synchronizeSnapshot = [this] {
                 for (const auto *query : {"WorkingPlans", "Evidence"}) observations_.remove(query);
                 if (activeQuery_ == "WorkingPlans" || activeQuery_ == "Evidence") {
                     foregroundRequests_.remove(activeQuery_);
@@ -2008,8 +2008,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 }
                 enqueueQuery("WorkingPlans");
                 requestNext();
-                if (auto *progress = workspaces_.value("Progress"))
-                    refreshProgressView(progress, DashboardLoad::Background, true);
+            };
+            const auto changed = [this, planningChanged, synchronizeSnapshot] {
+                synchronizeSnapshot();
                 if (auto *target = workspaces_.value(planningChanged))
                     reloadPlanningWorkspace(target->findChild<QWidget *>(
                         archiveTabs_ == target ? "planningRecovery" : "planningWorkspace"));
@@ -2035,7 +2036,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 auto *layout = new QVBoxLayout(container);
                 layout->setContentsMargins(0, 0, 0, 0);
             }
-            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed, recovery);
+            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed, recovery, synchronizeSnapshot);
             if (repositories_) setPlanningRepositories(planning, repositories_->registeredRepositories());
             container->layout()->addWidget(planning);
             if (recovery)

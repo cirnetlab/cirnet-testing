@@ -41,7 +41,8 @@ DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection 
                                       bool vietnamese, const QString &action, const QJsonObject &request, WorkspaceReply reply,
                                       DashboardLoad loading = DashboardLoad::Foreground);
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
-                               QWidget *parent, std::function<void()> changed = {}, bool recovery = false);
+                               QWidget *parent, std::function<void()> changed = {}, bool recovery = false,
+                              std::function<void()> snapshotChanged = {});
 void focusPlanningRecord(QWidget *workspace, const QString &id);
 void showPlanningRecovery(QWidget *workspace, bool trash);
 void reloadPlanningWorkspace(QWidget *workspace, const QString &expectedBasis = {});

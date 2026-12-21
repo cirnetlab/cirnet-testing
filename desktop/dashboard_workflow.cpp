@@ -1009,8 +1009,9 @@ private:
 class PlanningWorkspace final : public QWidget {
 public:
     PlanningWorkspace(const DashboardConnection &source, Copy copy, QSettings &preferences, QWidget *parent,
-                      std::function<void()> changed, bool recovery)
-        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed)), recovery_(recovery)
+                      std::function<void()> changed, bool recovery, std::function<void()> snapshotChanged)
+        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed)),
+          snapshotChanged_(std::move(snapshotChanged)), recovery_(recovery)
     {
         copy_.translations = &translations_;
         setObjectName(recovery_ ? "planningRecovery" : "planningWorkspace");
@@ -2478,8 +2479,12 @@ QString synchronizationDetails(const QJsonObject &result) const {
                 const auto observedBasis = result.value("basis").toString();
                 const auto previousBasis = action == "Read"
                     ? detailResult_.value("basis").toString(catalogBasis_) : catalogBasis_;
-                if (changed_ && ((action != "List" && action != "Read")
-                    || (!recovery_ && !previousBasis.isEmpty() && !observedBasis.isEmpty() && previousBasis != observedBasis))) changed_();
+                if (action != "List" && action != "Read") {
+                    if (changed_) changed_();
+                } else if (snapshotChanged_ && !recovery_ && !previousBasis.isEmpty() &&
+                           !observedBasis.isEmpty() && previousBasis != observedBasis) {
+                    snapshotChanged_();
+                }
                 if (action != "List" || views_->currentWidget() == listPage_) basis_ = observedBasis;
                 status_->setToolTip(observedBasis);
                 status_->setText(notice);
@@ -2551,7 +2556,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
     DashboardConnection source_;
     Copy copy_;
     QSettings &preferences_;
-    std::function<void()> changed_;
+    std::function<void()> changed_, snapshotChanged_;
     bool recovery_ = false, trash_ = false, reloadPending_ = false;
     QByteArray displayZone_;
     QHash<QString, QString> translations_;
@@ -5964,9 +5969,10 @@ DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection 
 }
 
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
-                               QWidget *parent, std::function<void()> changed, bool recovery)
+                               QWidget *parent, std::function<void()> changed, bool recovery, std::function<void()> snapshotChanged)
 {
-    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed), recovery);
+    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed),
+                                 recovery, std::move(snapshotChanged));
 }
 
 void showPlanningRecovery(QWidget *workspace, bool trash)
