@@ -11,8 +11,8 @@ $fixture = New-Item -ItemType Directory -Path (Join-Path $tempRoot ('cirnet-acti
 $storage = Join-Path $fixture.FullName 'runs'
 $revision = 'a' * 40
 
-function New-ActivityRecord([string]$Name, [string]$Date, [string]$Status = 'PASS', [switch]$Active) {
-    $id = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($Name)))).Hash.ToLowerInvariant().Substring(0,32)
+function New-ActivityRecord([string]$Name, [string]$Date, [string]$Status = 'PASS', [switch]$Active, [string]$Attempt = '') {
+    $id = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($Name + $Attempt)))).Hash.ToLowerInvariant().Substring(0,32)
     $folder = New-Item -ItemType Directory -Path (Join-Path $storage $id) -Force
     $summary = @{
         schemaVersion = 1; runId = $id; checkId = $Name; repository = $repo; revision = $revision
@@ -47,7 +47,7 @@ function New-ActivityRecord([string]$Name, [string]$Date, [string]$Status = 'PAS
 function Activity($Request, [int]$ExpectedExit = 0) {
     $inputPath = Join-Path $fixture.FullName 'request.json'
     $Request | ConvertTo-Json -Depth 8 -Compress | Set-Content -LiteralPath $inputPath
-    $reply = & $hostExecutable -NoProfile -NonInteractive -File $entry -Action Activity -Repository $repo -StorageRoot $storage -RequestFile $inputPath
+    $reply = & $hostExecutable -NoProfile -NonInteractive -File $entry -Action Activity -Repository $repo -Revision $revision -StorageRoot $storage -RequestFile $inputPath
     if ($LASTEXITCODE -ne $ExpectedExit) { throw "Activity returned unexpected exit: $reply" }
     return (ConvertFrom-Json -InputObject $reply -AsHashtable)
 }
@@ -156,9 +156,23 @@ try {
     }
     $measurements = (Activity @{ kind = 'software-benchmark'; limit = 1 }).result
     $pair = $measurements.summary.benchmarkPair
-    if ($measurements.runs[0].checkId -cne 'benchmark-3' -or $pair.Count -ne 2 -or
+    if ($measurements.runs[0].checkId -cne 'benchmark-3' -or $pair.Count -ne 2 -or !$measurements.summary.currentBenchmarkNeedsBaseline -or
         $pair[0].workload -cne 'benchmark-2' -or $pair[1].workload -cne 'benchmark-1') {
         throw 'Benchmark comparison did not span pages or included an incompatible baseline.'
+    }
+    $null = New-ActivityRecord 'new-failure' '2025-02-03T00:00:00Z' 'BLOCKED' -Attempt '-blocked'
+    $foreign = New-ActivityRecord 'new-failure' '2025-02-04T00:00:00Z' -Attempt '-foreign'
+    $foreign.revision = 'b' * 40
+    $foreign | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($foreign.runId)/report.json")
+    $attention = (Activity @{ limit = 1 }).result.summary
+    if ($attention.currentFailures -ne 1 -or $attention.currentBlocked -ne 2 -or
+        $attention.currentTestsPassed -ne 2 -or $failed.runId -cnotin $attention.currentIssues.runId) {
+        throw "Current issues ignored pagination, revision binding, or an unresolved failed workload. Observed $($attention | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    $null = New-ActivityRecord 'new-failure' '2025-02-05T00:00:00Z' -Attempt '-passed'
+    $resolved = (Activity @{ limit = 1 }).result.summary
+    if ($resolved.currentFailures -ne 0 -or $resolved.currentBlocked -ne 1 -or $resolved.currentTestsPassed -ne 3) {
+        throw "The latest passing result did not resolve the previous failure and blocked retry. Observed $($resolved | ConvertTo-Json -Depth 5 -Compress)"
     }
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }

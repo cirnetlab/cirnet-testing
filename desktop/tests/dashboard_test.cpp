@@ -112,6 +112,7 @@ private slots:
     void verificationConfigurationChoices();
     void testingListAndDetail();
     void nativeTestingListAndDetail();
+    void developmentOverview();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -305,9 +306,9 @@ void DashboardTest::navigationAndFiltering()
     QVERIFY(navigation);
     QCOMPARE(navigation->count(), 13);
     QCOMPARE(navigation->item(4)->text(), "Progress & Changelog");
-    QCOMPARE(window.findChild<QLabel *>("heading")->text(), "Dashboard");
+    QCOMPARE(window.findChild<QLabel *>("heading")->text(), "Development Overview");
     auto *status = window.findChild<QLabel *>("availability");
-    QTRY_VERIFY(status->text().contains("No records available"));
+    QTRY_VERIFY(status->text().startsWith("Observed"));
 
     navigation->setCurrentRow(3);
     QVERIFY(status->text().contains("Loading"));
@@ -669,7 +670,10 @@ void DashboardTest::backgroundPreloadAndRefresh()
     QVERIFY(home);
     nav->setCurrentRow(11);
     QTRY_VERIFY_WITH_TIMEOUT(requests().contains("query:Continuity"), 12000);
-    QVERIFY(window.findChild<QWidget *>("reportLibrary"));
+    QTRY_VERIFY(requests().count("action:List\n") >= 2);
+    auto *preload = window.findChild<QTimer *>("workspacePreloadQueue");
+    QVERIFY(preload);
+    QTRY_VERIFY(!preload->isActive());
     auto *testing = window.findChild<QWidget *>("testingWorkspace");
     auto *benchmark = window.findChild<QWidget *>("benchmarkWorkspace");
     auto *reports = window.findChild<QWidget *>("reportLibrary");
@@ -754,9 +758,12 @@ void DashboardTest::loadingPolicyMeasurement()
     nav->setCurrentRow(3);
     QTRY_VERIFY_WITH_TIMEOUT(records->model()->rowCount() > 0, 6000);
     const auto ready = navigation.elapsed();
-    QTRY_VERIFY_WITH_TIMEOUT(requests().contains("query:Overview\n"), 6000);
+    QTRY_VERIFY(!requests().contains("query:Overview\n"));
+    QTRY_VERIFY(requests().count("action:List\n") >= 2);
+    const auto *preload = window.findChild<QTimer *>("workspacePreloadQueue");
+    QVERIFY(preload);
+    QTRY_VERIFY(!preload->isActive());
     const int originalLists = requests().count("action:List\n");
-    QVERIFY(originalLists > 0);
     QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
     QTest::qWait(2400);
     const int repeatedLists = requests().count("action:List\n") - originalLists;
@@ -1850,12 +1857,12 @@ void DashboardTest::nativeAppearance()
     QVERIFY(capture("settings-appearance-expanded.png"));
     advanced->click();
     navigation->setCurrentRow(0);
-    auto *runs = window.findChild<QLabel *>("activityState");
-    QTRY_VERIFY_WITH_TIMEOUT(runs && !runs->text().isEmpty() && !runs->text().startsWith("Reading"), 20000);
     QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith("Observed") && !status->text().contains("Refreshing"), 20000);
     QVERIFY(!window.findChild<QPushButton *>("workspaceRepository"));
     QCOMPARE(navigation->iconSize(), QSize(26, 26));
     QVERIFY(capture("01-dashboard-light.png"));
+    navigation->setCurrentRow(8);
+    window.findChild<QTabWidget *>("reportTabs")->setCurrentIndex(2);
     auto *cards = window.findChild<QPushButton *>("dashboardCardsConfigure");
     auto *cardsMenu = cards->findChild<QMenu *>("dashboardCardsMenu");
     QVERIFY(cardsMenu);
@@ -1863,6 +1870,7 @@ void DashboardTest::nativeAppearance()
     QTRY_VERIFY(cardsMenu->isVisible());
     QVERIFY(cardsMenu->grab().save(QDir(evidence).filePath("cards-menu-light.png")));
     cardsMenu->hide();
+    navigation->setCurrentRow(0);
     auto *collapse = window.findChild<QPushButton *>("collapse");
     collapse->click();
     QVERIFY(navigation->item(0)->text().isEmpty());
@@ -1881,7 +1889,7 @@ void DashboardTest::nativeAppearance()
     QVERIFY(capture("search-empty-light.png"));
     window.findChild<QPushButton *>("workspaceSearchClose")->click();
     QVERIFY(!query->isVisible());
-    auto *overview = qobject_cast<QTabWidget *>(window.findChild<QWidget *>("monitoringActivity")->parentWidget()->parentWidget());
+    auto *overview = window.findChild<QTabWidget *>("dashboardTabs");
     QVERIFY(overview);
     overview->setCurrentIndex(1);
     QVERIFY(refresh->isVisible());
@@ -2757,6 +2765,12 @@ void DashboardTest::localizedTextLayout()
     window.resize(1600, 900);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    QVERIFY(navigation);
+    navigation->setCurrentRow(8);
+    auto *reportTabs = window.findChild<QTabWidget *>("reportTabs");
+    QVERIFY(reportTabs);
+    reportTabs->setCurrentIndex(2);
     auto *activity = window.findChild<QWidget *>("monitoringActivity");
     QVERIFY(activity);
     auto *repository = activity->findChild<QComboBox *>("activityRepositoryFilter");
@@ -2797,8 +2811,6 @@ void DashboardTest::localizedTextLayout()
                                                           .arg(QTest::currentDataTag()).arg(width))));
     }
 
-    auto *navigation = window.findChild<QListWidget *>("navigation");
-    QVERIFY(navigation);
     for (const int page : {1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12}) {
         navigation->setCurrentRow(page);
         QCoreApplication::processEvents();
@@ -2827,6 +2839,7 @@ void DashboardTest::localizedTextLayout()
                                                           .arg(QTest::currentDataTag()))));
 
     navigation->setCurrentRow(8);
+    reportTabs->setCurrentIndex(0);
     QTRY_VERIFY(reports && reports->isVisible());
     const auto *reportKind = reports->findChild<QComboBox *>("activityKind");
     const auto *reportExport = reports->findChild<QPushButton *>("activityExport");
@@ -3626,6 +3639,94 @@ void DashboardTest::responsiveWhileBackendBusy()
     QVERIFY(notificationHistory->text().startsWith("4"));
 }
 
+void DashboardTest::developmentOverview()
+{
+    QTemporaryDir isolated(root_.filePath("overview-XXXXXX"));
+    QVERIFY(isolated.isValid());
+    auto connection = connection_;
+    connection.repository = isolated.path();
+    const QDir checkout(connection.repository);
+    QVERIFY(checkout.mkpath("desktop"));
+    QVERIFY(checkout.mkpath("scripts"));
+    const QStringList markers{"desktop/read-core.ps1", "scripts/run-verification.ps1", "large-catalog", "overview-fixture"};
+    for (const auto &path : markers) {
+        QFile marker(checkout.filePath(path));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+    }
+    QSettings preferences(root_.filePath("development-overview.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection, preferences);
+    window.resize(1180, 780);
+    window.show();
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    auto *tabs = window.findChild<QTabWidget *>("dashboardTabs");
+    QVERIFY(nav && tabs);
+    QCOMPARE(nav->item(0)->data(Qt::AccessibleTextRole).toString(), "Dashboard");
+    QCOMPARE(tabs->tabText(0), "Current development");
+    QCOMPARE(tabs->count(), 3);
+    const auto action = [&window](const QString &route, const QString &id = {}) -> QPushButton * {
+        for (auto *button : window.findChildren<QPushButton *>("overviewAction"))
+            if (button->isVisible() && button->property("route") == route && button->property("record") == id)
+                return button;
+        return nullptr;
+    };
+    const QString failedRun(32, 'e');
+    QTRY_VERIFY(action("Evidence", failedRun));
+    QTRY_VERIFY(action("Continuity") && action("Roadmap", "active-plan") && action("Roadmap", "review-plan"));
+    QTRY_VERIFY(action("Benchmark"));
+    QVERIFY(tabs->currentWidget()->findChildren<QTableView *>().isEmpty());
+    QVERIFY(tabs->currentWidget()->findChildren<QComboBox *>().isEmpty());
+    const auto sideBySide = [tabs] {
+        QPoint progress, quality;
+        for (const auto *title : tabs->currentWidget()->findChildren<QLabel *>("panelTitle")) {
+            if (title->text() == "Development progress") progress = title->mapTo(tabs, QPoint{});
+            if (title->text() == "Engineering quality") quality = title->mapTo(tabs, QPoint{});
+        }
+        return progress.x() < quality.x() && progress.y() == quality.y();
+    };
+    QTRY_VERIFY(sideBySide());
+    const auto output = qEnvironmentVariable("CIRNET_DESKTOP_CORRECTIVE_EVIDENCE");
+    if (!output.isEmpty())
+        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-wide.png")));
+
+    action("Evidence", failedRun)->setFocus();
+    QTest::keyClick(action("Evidence", failedRun), Qt::Key_Space);
+    QCOMPARE(nav->currentRow(), 8);
+    auto *report = window.findChild<QWidget *>("reportLibrary");
+    QVERIFY(report && report->isVisible());
+    QTRY_VERIFY(report->findChild<QPlainTextEdit *>("activityDetail")->toPlainText().contains(failedRun));
+
+    nav->setCurrentRow(0);
+    window.resize(780, 620);
+    auto *scroll = qobject_cast<QScrollArea *>(tabs->currentWidget());
+    QVERIFY(scroll);
+    QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+    QTRY_VERIFY(!sideBySide());
+    if (!output.isEmpty())
+        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-en.png")));
+    tabs->setCurrentIndex(1);
+    QCOMPARE(tabs->tabText(1), "Committed snapshot");
+    QVERIFY(window.findChild<QLabel *>("source")->text().contains("Pinned commit"));
+    QVERIFY(!action("Evidence", failedRun));
+    tabs->setCurrentIndex(2);
+    QVERIFY(window.findChild<QLabel *>("source")->text().contains("Read-only"));
+    QVERIFY(!window.findChild<QPushButton *>("refresh")->isVisible());
+    const auto buttons = tabs->currentWidget()->findChildren<QPushButton *>();
+    QCOMPARE(buttons.size(), 2);
+    buttons.first()->click();
+    QCOMPARE(nav->currentRow(), 3);
+    nav->setCurrentRow(11);
+    auto *vietnamese = window.findChild<QComboBox *>("settingsLanguage");
+    QVERIFY(vietnamese);
+    vietnamese->setCurrentIndex(1);
+    nav->setCurrentRow(0);
+    tabs->setCurrentIndex(0);
+    QTRY_VERIFY(action("Evidence", failedRun));
+    QCOMPARE(action("Evidence", failedRun)->accessibleName(), QString::fromUtf8("Kiểm chứng thất bại"));
+    if (!output.isEmpty())
+        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-vi.png")));
+}
+
 void DashboardTest::shellAndMonitoring()
 {
     QVERIFY(QDir(connection_.repository).mkpath("scripts"));
@@ -3660,6 +3761,11 @@ void DashboardTest::shellAndMonitoring()
         window.resize(1200, 760);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *nav = window.findChild<QListWidget *>("navigation");
+        nav->setCurrentRow(8);
+        auto *evidenceTabs = window.findChild<QTabWidget *>("reportTabs");
+        QVERIFY(evidenceTabs);
+        evidenceTabs->setCurrentIndex(2);
         auto *activity = window.findChild<QWidget *>("monitoringActivity");
         QVERIFY(activity);
         auto *status = activity->findChild<QLabel *>("activitySummary");
@@ -3699,7 +3805,7 @@ void DashboardTest::shellAndMonitoring()
         QTRY_VERIFY(detail->toPlainText().contains(QString(32, 'd')));
         QVERIFY(runs->currentIndex().isValid());
 
-        window.findChild<QListWidget *>("navigation")->setCurrentRow(0);
+        evidenceTabs->setCurrentWidget(activity);
         auto *scope = activity->findChild<QComboBox *>("activityRepositoryFilter");
         auto *search = activity->findChild<QLineEdit *>("activitySearch");
         auto *tableOnHome = activity->findChild<QTableView *>("activityRuns");
@@ -3761,6 +3867,8 @@ void DashboardTest::shellAndMonitoring()
 
     Dashboard reopened(connection_, preferences);
     reopened.show();
+    reopened.findChild<QListWidget *>("navigation")->setCurrentRow(8);
+    reopened.findChild<QTabWidget *>("reportTabs")->setCurrentIndex(2);
     QTRY_VERIFY(!reopened.findChild<QLabel *>("benchmarkTrend")->isVisible());
     reopened.findChild<QListWidget *>("navigation")->setCurrentRow(3);
     auto *table = reopened.findChild<QTableView *>("records");

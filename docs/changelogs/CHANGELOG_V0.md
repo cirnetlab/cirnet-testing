@@ -6,6 +6,9 @@
 
 ### Changed
 
+- Open Dashboard on Development Overview with direct actions for current
+  blockers, verification issues, checkpoints and evidence review. Keep committed
+  and historical views read-only, and move monitoring controls to Reports & Evidence.
 - Prioritize Dashboard content, share compatible read requests, and bound
   background work and conflicting writes. Batch committed catalog and document
   reads, and refresh views without discarding their current observations.

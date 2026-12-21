@@ -21,7 +21,8 @@ class QVBoxLayout;
 
 class DashboardActivity final : public QWidget {
 public:
-    DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, bool monitor, QWidget *parent);
+    enum class Mode { Reports, Monitor, Overview };
+    DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, Mode mode, QWidget *parent);
     QVBoxLayout *contentLayout() const { return contentLayout_; }
     void setRepository(const QString &path, const QString &revision);
     void setRepositoryChoices(const QStringList &paths);
@@ -31,6 +32,7 @@ public:
     bool reuseObservation(const DashboardActivity &other);
     bool sharesObservation(const DashboardActivity &other) const;
     bool loadingObservation() const { return readingActivity_; }
+    QJsonObject observation() const { return stale_ ? QJsonObject{} : observation_; }
     void expireObservation();
     void setPlanObservation(const QJsonObject &observation);
     void focusRun(const QString &runId, const QString &repository = {});
@@ -41,10 +43,12 @@ public:
 
     std::function<void(QJsonObject)> runActivated;
     std::function<void(QJsonObject)> runObservation;
+    std::function<void()> observationChanged;
 
 private:
     QString text(const char *en, const char *vi) const;
     QString preferencesKey(const char *key) const;
+    QVariantMap requestFilters() const;
     QJsonObject selected() const;
     QJsonArray selectedRuns() const;
     void drawRuns(const QJsonArray &runs);
@@ -61,7 +65,7 @@ private:
 
     DashboardConnection source_, target_;
     QSettings &preferences_;
-    bool vietnamese_, monitor_, busy_ = false, queued_ = false;
+    bool vietnamese_, monitor_, overview_, busy_ = false, queued_ = false;
     int offset_ = 0, nextOffset_ = -1;
     unsigned observationGeneration_ = 0;
     qint64 observedAt_ = 0;
@@ -72,6 +76,7 @@ private:
     QString exactRun_, displayedRun_;
     QJsonArray runs_;
     QJsonObject aggregate_;
+    QJsonObject observation_;
     QVBoxLayout *contentLayout_;
     DashboardStatus *state_;
     QLabel *summary_, *plans_ = nullptr, *benchmarkTrend_ = nullptr;

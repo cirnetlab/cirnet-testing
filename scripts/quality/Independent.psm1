@@ -444,7 +444,7 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
     }
 }
 
-function Get-VerificationActivity([string]$Storage, [string]$Repository, $Request, [switch]$DiscoverStorage) {
+function Get-VerificationActivity([string]$Storage, [string]$Repository, $Request, [switch]$DiscoverStorage, [string]$Revision) {
     $limit = $Request['limit'] ?? 30
     $offset = $Request['offset'] ?? 0
     if ($limit -isnot [long] -and $limit -isnot [int]) { throw 'Activity limit requires an integer.' }
@@ -517,10 +517,31 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         }
     }
     $ordered = @($rows | Sort-Object @{ Expression = { $_.startedAt }; Descending = $true }, @{ Expression = { $_.runId } })
+    # Resolve each workload before pagination. An interrupted or blocked retry does not clear a failed check.
+    $attempts = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $decisions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $currentIssues = [Collections.Generic.List[object]]::new()
+    $currentTestsPassed = $currentFailures = $currentBlocked = 0
+    foreach ($row in $ordered) {
+        if (!$Revision -or $row.repository -cne $Repository -or $row.revision -cne $Revision -or
+            $row.status -cnotin @('PASS', 'FAIL', 'BLOCKED')) { continue }
+        $key = $row.kind + [char]0 + $row.checkId
+        $latestAttempt = $attempts.Add($key)
+        $latestDecision = $row.status -cne 'BLOCKED' -and $row.completed -and $decisions.Add($key)
+        if ($latestDecision -and $row.kind -ceq 'test' -and $row.status -ceq 'PASS') { $currentTestsPassed++ }
+        $blocked = $latestAttempt -and $row.status -ceq 'BLOCKED'
+        $failed = $latestDecision -and $row.status -ceq 'FAIL'
+        if ($blocked) { $currentBlocked++ }
+        if ($failed) { $currentFailures++ }
+        if (($blocked -and $currentBlocked -le 3) -or ($failed -and $currentFailures -le 3)) {
+            $currentIssues.Add(@{ runId = $row.runId; checkId = $row.checkId; kind = $row.kind; status = $row.status })
+        }
+    }
     $active = $passed = $decided = 0
     $oldestActive = ''
     $daily = [Collections.Generic.SortedDictionary[string,object]]::new([StringComparer]::Ordinal)
     $pairs = @{}
+    $currentSeries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($row in $rows) {
         if (!$row.completed -and $row.state -cin @('Running', 'Cancelling')) {
             $active++
@@ -541,6 +562,7 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($row.status -cne 'PASS' -or !$measurement -or $measurement.measurementStatus -cne 'MEASURED' -or
             !$measurement.compatibilityKey -or !$row.completedAt -or $measurement.medianMs -le 0) { continue }
         $key = $row.repository + [char]10 + $measurement.compatibilityKey
+        if ($row.repository -ceq $Repository -and $row.revision -ceq $Revision) { $null = $currentSeries.Add($key) }
         $point = @{ completed = $row.completedAt; workload = $row.checkId; runId = $row.runId }
         foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p90Ms', 'p95Ms', 'p99Ms', 'totalMs', 'standardDeviationMs', 'sampleCount', 'unit')) {
             if ($measurement.Contains($metric)) { $point[$metric] = $measurement[$metric] }
@@ -559,10 +581,17 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($series.Count -eq 2 -and (!$latest -or
             ($series[0].completed + $series[0].runId) -cgt ($latest[0].completed + $latest[0].runId))) { $latest = $series }
     }
+    $needsBaseline = $false
+    foreach ($key in $currentSeries) {
+        if ($pairs[$key].Count -lt 2) { $needsBaseline = $true; break }
+    }
     [ordered]@{
         summary = @{
             active = $active; oldestActiveAt = $oldestActive; testsPassed = $passed; testsDecided = $decided
             daily = $daily; benchmarkPair = @($latest | Where-Object { $_ })
+            currentBenchmarkNeedsBaseline = $needsBaseline
+            currentRevision = $Revision; currentTestsPassed = $currentTestsPassed
+            currentFailures = $currentFailures; currentBlocked = $currentBlocked; currentIssues = @($currentIssues)
         }
         runs = @($ordered | Select-Object -Skip $offset -First $limit)
         offset = $offset; limit = $limit; total = $rows.Count
@@ -1371,7 +1400,7 @@ function Invoke-CirnetIndependentVerification {
     $stores = @($storage; if ($central -and $Action -cne 'Activity') { Get-VerificationReadStores $selected }) | Select-Object -Unique
     $stores = @($stores)
     switch -CaseSensitive ($Action) {
-        'Activity' { New-VerificationResponse 'PASS' (Get-VerificationActivity $storage $selected.root $request -DiscoverStorage:$central) }
+        'Activity' { New-VerificationResponse 'PASS' (Get-VerificationActivity $storage $selected.root $request -DiscoverStorage:$central -Revision $Revision) }
         'History' {
             $runs = @(foreach ($store in $stores) { Get-VerificationHistory $store $selected.root })
             $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

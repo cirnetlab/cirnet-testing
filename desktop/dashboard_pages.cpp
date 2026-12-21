@@ -286,6 +286,50 @@ void openDetails(QVBoxLayout *layout, const QString &caption, const Details &det
         action(layout, caption, [details, query, record] { details(query, record); });
 }
 
+class OverviewAction final : public QPushButton {
+public:
+    OverviewAction()
+    {
+        auto policy = sizePolicy();
+        policy.setHorizontalPolicy(QSizePolicy::Expanding);
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
+    }
+
+    QSize sizeHint() const override { return layout()->totalSizeHint(); }
+    QSize minimumSizeHint() const override { return layout()->totalMinimumSize(); }
+    int heightForWidth(int width) const override { return layout()->totalHeightForWidth(width); }
+};
+
+void attentionRow(QVBoxLayout *layout, const QString &title, const QString &description,
+                  const QString &severity, const QString &route, const QString &id, const Details &open)
+{
+    auto *button = new OverviewAction;
+    auto *row = new QHBoxLayout(button);
+    row->setContentsMargins(8, 6, 8, 6);
+    auto *summary = new QVBoxLayout;
+    summary->setSpacing(3);
+    auto *heading = label(title, "overviewActionTitle");
+    heading->setProperty("severity", severity);
+    summary->addWidget(heading);
+    if (!description.isEmpty()) note(summary, description);
+    row->addLayout(summary, 1);
+    auto *arrow = label(QStringLiteral("›"), "overviewActionArrow");
+    arrow->setFixedWidth(20);
+    arrow->setAlignment(Qt::AlignCenter);
+    row->addWidget(arrow);
+    for (auto *part : button->findChildren<QLabel *>()) part->setAttribute(Qt::WA_TransparentForMouseEvents);
+    button->setObjectName("overviewAction");
+    button->setProperty("textAction", true);
+    button->setProperty("route", route);
+    button->setProperty("record", id);
+    button->setAccessibleName(title);
+    button->setAccessibleDescription(description);
+    button->setMinimumHeight(32);
+    QObject::connect(button, &QPushButton::clicked, button, [open, route, id] { open(route, id); });
+    layout->addWidget(button);
+}
+
 class ResponsivePair final : public QWidget {
 public:
     explicit ResponsivePair(QVBoxLayout *parent, int leftWeight = 1)
@@ -365,6 +409,164 @@ const QColor green("#31a789");
 const QColor amber("#dba456");
 const QColor red("#cf6d71");
 const QColor slate("#7e91aa");
+
+void developmentOverview(QVBoxLayout *layout, const QHash<QString, QJsonObject> &observations,
+                         const Copy &copy, const Details &open)
+{
+    const auto planSource = section(observations.value("WorkingPlans"), "Working plans");
+    const auto plans = read(planSource).toObject();
+    const auto activity = observations.value("Activity");
+    const auto quality = activity.value("summary").toObject();
+    const auto checkpointSource = section(observations.value("Continuity"), "Task Continuity");
+    const auto checkpoints = read(checkpointSource).toObject();
+    const auto discovery = checkpoints.value("discovery").toObject();
+    const auto candidates = discovery.value("Candidates").toArray();
+    const auto planMetrics = plans.value("planMetrics").toArray();
+    const auto progress = plans.value("progress").toArray();
+    const auto issues = quality.value("currentIssues").toArray();
+    const bool partial = activity.value("truncated").toBool() || activity.value("unreadable").toInt() > 0;
+
+    auto *attention = panel(layout, copy("Needs Attention", "Cần xử lý"));
+    attention->parentWidget()->setProperty("overviewAttention", true);
+    const auto add = [&](const QString &title, const QString &description, const QString &severity,
+                         const QString &route, const QString &id = {}) {
+        attentionRow(attention, title, description, severity, route, id, open);
+    };
+
+    if (planSource.value("status") == "BLOCKED")
+        add(copy("Working plans unavailable", "Kế hoạch đang làm không khả dụng"),
+            text(planSource, "reason"), "critical", "Roadmap");
+    const auto blocked = std::find_if(planMetrics.cbegin(), planMetrics.cend(), [](const auto &item) {
+        return item.toObject().value("state") == "blocked";
+    });
+    if (blocked != planMetrics.cend()) {
+        const auto plan = (*blocked).toObject();
+        const auto id = text(plan, "id");
+        const auto event = std::find_if(progress.cbegin(), progress.cend(), [id](const auto &item) {
+            return item.toObject().value("planId") == id;
+        });
+        const auto reason = event == progress.cend() ? QString{} : list((*event).toObject().value("blockers"));
+        const auto title = text(plan, "title");
+        add(plans.value("blockedPlans").toInt() == 1 ? copy("Plan blocked", "Kế hoạch bị chặn")
+                : copy("%1 blocked plans", "%1 kế hoạch bị chặn").arg(number(copy, plans.value("blockedPlans"))),
+            reason.isEmpty() ? title : title + " · " + reason, "critical", "Roadmap", id);
+    }
+    const auto failedPlan = std::find_if(planMetrics.cbegin(), planMetrics.cend(), [](const auto &item) {
+        return item.toObject().value("criteriaFailed").toInt() > 0;
+    });
+    if (failedPlan != planMetrics.cend()) {
+        const auto plan = (*failedPlan).toObject();
+        add(copy("Plan criteria failed verification", "Tiêu chí kế hoạch chưa đạt kiểm chứng"),
+            text(plan, "title"), "critical", "Roadmap", text(plan, "id"));
+    }
+    for (const auto *status : {"FAIL", "BLOCKED"}) {
+        for (const auto &value : issues) {
+            const auto issue = value.toObject();
+            if (issue.value("status") != QLatin1String(status)) continue;
+            const bool failed = issue.value("status") == "FAIL";
+            add(failed ? copy("Verification failed", "Kiểm chứng thất bại")
+                       : copy("Verification blocked", "Kiểm chứng bị chặn"),
+                text(issue, "checkId"), failed ? "critical" : "warning", "Evidence", text(issue, "runId"));
+        }
+    }
+    const auto capabilities = observations.value("Capabilities").value("result").toObject().value("capabilities").toArray();
+    const auto unavailableCheck = std::find_if(capabilities.cbegin(), capabilities.cend(), [](const auto &item) {
+        const auto capability = item.toObject();
+        return capability.value("availability") == "BLOCKED" && capability.value("integration") == "native";
+    });
+    if (unavailableCheck != capabilities.cend()) {
+        const auto capability = (*unavailableCheck).toObject();
+        add(copy("Verification prerequisites missing", "Thiếu điều kiện kiểm chứng"), text(capability, "reason"),
+            "warning", capability.value("kind") == "software-benchmark" ? "Benchmark" : "Quality");
+    }
+    if (quality.value("currentBenchmarkNeedsBaseline").toBool() && !partial)
+        add(copy("Compatible benchmark baseline needed", "Cần mốc đo kiểm tương thích"),
+            copy("Record comparable measurements to evaluate performance.", "Ghi các phép đo tương thích để đánh giá hiệu năng."),
+            "warning", "Benchmark");
+    if (checkpointSource.value("status") == "BLOCKED" || discovery.value("Status") == "BLOCKED") {
+        const auto reason = discovery.isEmpty() ? text(checkpointSource, "reason") : list(discovery.value("Blockers"));
+        add(copy("Checkpoint discovery blocked", "Không thể tìm checkpoint"), reason, "warning", "Continuity");
+    }
+    if (!candidates.isEmpty()) {
+        add(candidates.size() == 1 ? copy("Unfinished checkpoint", "Checkpoint chưa hoàn tất")
+                : copy("%1 unfinished checkpoints", "%1 checkpoint chưa hoàn tất").arg(copy.number(candidates.size())),
+            copy("Review saved task continuity.", "Xem checkpoint công việc đã lưu."), "warning", "Continuity");
+    }
+    const auto verification = checkpoints.value("verification").toObject();
+    if (verification.value("AcceptanceReady").toBool())
+        add(copy("Checkpoint awaiting acceptance", "Checkpoint chờ nghiệm thu"), text(verification, "TaskId"),
+            "warning", "Continuity");
+    const auto review = std::find_if(planMetrics.cbegin(), planMetrics.cend(), [](const auto &item) {
+        const auto plan = item.toObject();
+        return plan.value("state") == "verified" && plan.value("criteriaTotal").toInt() > 0
+            && plan.value("criteriaPassed") == plan.value("criteriaTotal");
+    });
+    if (review != planMetrics.cend())
+        add(copy("Review technical evidence", "Rà soát bằng chứng kỹ thuật"), text((*review).toObject(), "title"),
+            "warning", "Roadmap", text((*review).toObject(), "id"));
+    if (quality.value("currentFailures").toInt() + quality.value("currentBlocked").toInt() > issues.size())
+        openPage(attention, copy("See more verification issues →", "Xem thêm vấn đề kiểm chứng →"),
+            [open](const QString &route) { open(route, {}); }, "Evidence");
+    if (plans.isEmpty() || quality.isEmpty() || discovery.isEmpty() || partial) {
+        note(attention, copy("Some sources are loading, unavailable, or incomplete.",
+                             "Một số nguồn đang tải, không khả dụng hoặc chưa đầy đủ."));
+    } else if (attention->count() == 1) {
+        note(attention, copy("No open issues in the current observations.", "Không có vấn đề mở trong dữ liệu hiện tại."));
+    }
+
+    auto *columns = new ResponsivePair(layout);
+    auto *development = panel(columns->left(), copy("Development progress", "Tiến độ phát triển"));
+    if (!plans.isEmpty()) {
+        field(development, copy("Plans in progress", "Kế hoạch đang thực hiện"), number(copy, plans.value("activePlans")));
+        field(development, copy("Technically verified", "Đã kiểm chứng kỹ thuật"), number(copy, plans.value("technicallyVerifiedPlans")));
+        const auto showProgress = [&](const QString &title, const QJsonObject &group) {
+            const auto total = group.value("criteriaTotal").toInt();
+            if (total <= 0) return;
+            const int passed = group.value("criteriaPassed").toInt();
+            const auto fraction = copy("%1 / %2 passed", "Đạt %1 / %2").arg(copy.number(passed), copy.number(total));
+            field(development, title, fraction);
+            development->addWidget(new MeasureBar({{double(passed), blue}}, total, title + " · " + fraction));
+        };
+        showProgress(copy("Approved plan criteria", "Tiêu chí của kế hoạch đã duyệt"), plans);
+        int groups = 0;
+        for (const auto &value : plans.value("roadmapProgress").toArray()) {
+            const auto group = value.toObject();
+            if (group.value("kind") != "roadmap" || group.value("criteriaTotal").toInt() <= 0) continue;
+            showProgress(text(group, "title"), group);
+            if (++groups == 2) break;
+        }
+    } else {
+        note(development, copy("Working plan data unavailable.", "Chưa có dữ liệu kế hoạch đang làm việc."));
+    }
+    openPage(development, copy("Open Roadmap && Plans →", "Mở Lộ trình && Kế hoạch →"),
+        [open](const QString &route) { open(route, {}); }, "Roadmap");
+
+    auto *engineering = panel(columns->right(), copy("Engineering quality", "Chất lượng kỹ thuật"));
+    field(engineering, copy("Passing test workloads · selected revision", "Phép kiểm thử đạt · revision đã chọn"),
+        number(copy, quality.value("currentTestsPassed")));
+    field(engineering, copy("Unresolved verification failures", "Lỗi kiểm chứng chưa xử lý"),
+        number(copy, quality.value("currentFailures")));
+    field(engineering, copy("Benchmark history · selected repository", "Lịch sử đo kiểm · kho mã đang chọn"),
+        quality.isEmpty() ? copy("Unavailable", "Không khả dụng")
+        : !quality.value("baselineAvailable").toBool() ? copy("Insufficient data", "Chưa đủ dữ liệu")
+        : copy("Comparable measurements available", "Có phép đo tương thích"));
+    openPage(engineering, copy("Open Reports && Evidence →", "Mở Báo cáo && Bằng chứng →"),
+        [open](const QString &route) { open(route, {}); }, "Evidence");
+    openPage(engineering, copy("Open Testing →", "Mở Kiểm thử →"),
+        [open](const QString &route) { open(route, {}); }, "Quality");
+
+    auto *recent = panel(layout, copy("Recent development activity", "Hoạt động phát triển gần đây"));
+    if (progress.isEmpty())
+        note(recent, plans.isEmpty() ? copy("Activity unavailable.", "Hoạt động không khả dụng.")
+                                    : copy("No development updates recorded.", "Chưa ghi nhận cập nhật phát triển."));
+    else {
+        const auto event = progress.first().toObject();
+        statusLine(recent, copy, text(event, "planId"), text(event, "status"));
+        note(recent, text(event, "summary"));
+    }
+    openPage(recent, copy("Open Progress && Changelog →", "Mở Tiến độ && Nhật ký →"),
+        [open](const QString &route) { open(route, {}); }, "Progress");
+}
 
 
 QString savedTime(const QJsonValue &value, const Copy &copy)
@@ -557,48 +759,7 @@ void briefBenchmark(QVBoxLayout *layout, const QJsonObject &source, const Copy &
     openPage(layout, copy("Open benchmarks →", "Mở đo kiểm →"), navigate, "Benchmark");
 }
 
-void checkpointBrief(QVBoxLayout *layout, const QJsonObject &source, const Copy &copy)
-{
-    const auto data = read(source).toObject();
-    if (data.isEmpty()) {
-        unavailable(layout, copy, source);
-        return;
-    }
-    const auto verification = data.value("verification").toObject();
-    if (!verification.isEmpty()) {
-        statusLine(layout, copy, text(verification, "TaskId"), text(verification, "Status"));
-        const auto time = savedTime(verification.value("SavedAtUnixMs"), copy);
-        if (!time.isEmpty())
-            note(layout, copy("Saved %1", "Đã lưu %1").arg(time));
-        const auto blockers = verification.value("Blockers").toArray();
-        if (!blockers.isEmpty())
-            note(layout, copy("%1 blockers · %2", "%1 trở ngại · %2").arg(copy.number(blockers.size()), blockers.first().toString()));
-        return;
-    }
-    const auto discovery = data.value("discovery").toObject();
-    if (!discovery.isEmpty()) {
-        badge(layout, copy, text(discovery, "Status"));
-        const auto candidates = discovery.value("Candidates");
-        if (candidates.isArray())
-            note(layout, copy("%1 eligible checkpoints", "%1 checkpoint đủ điều kiện")
-                .arg(copy.number(candidates.toArray().size())));
-        const auto blockers = discovery.value("Blockers").toArray();
-        if (!blockers.isEmpty())
-            note(layout, blockers.first().toString());
-    } else if (data.value("tasks").isArray()) {
-        const auto nextTask = text(data, "nextTask");
-        if (!nextTask.isEmpty())
-            field(layout, copy("Next fixture task", "Nhiệm vụ thử tiếp theo"), nextTask);
-        for (const auto &item : data.value("tasks").toArray()) {
-            const auto row = item.toObject();
-            statusLine(layout, copy, text(row, "taskId"), text(row, "state"));
-        }
-    } else {
-        unavailable(layout, copy, source);
-    }
-}
-
-void workingPlans(QVBoxLayout *layout, const QJsonObject &source, const Copy &copy, bool showEvidence)
+void workingPlans(QVBoxLayout *layout, const QJsonObject &source, const Copy &copy)
 {
     const auto data = read(source).toObject();
     if (data.isEmpty()) {
@@ -612,16 +773,13 @@ void workingPlans(QVBoxLayout *layout, const QJsonObject &source, const Copy &co
         note(layout, copy("No development updates recorded.", "Chưa ghi nhận cập nhật phát triển."));
         return;
     }
-    const auto n = showEvidence ? progress.size() : qMin<qsizetype>(3, progress.size());
-    for (qsizetype index = 0; index < n; ++index) {
-        const auto row = progress.at(index).toObject();
+    for (const auto &entry : progress) {
+        const auto row = entry.toObject();
         divider(layout);
         statusLine(layout, copy, text(row, "planId"), text(row, "status"));
         note(layout, text(row, "summary"));
         note(layout, text(row, "recordedAt"));
         field(layout, copy("Recorded blockers", "Vướng mắc đã ghi"), list(row.value("blockers")));
-        if (!showEvidence)
-            continue;
         for (const auto &observation : row.value("evidence").toArray()) {
             const auto item = observation.toObject();
             statusLine(layout, copy, text(item, "criterionId"), text(item, "result"));
@@ -716,17 +874,8 @@ void overview(QVBoxLayout *layout, const QHash<QString, QJsonObject> &responses,
     note(checks, copy("Quality history unavailable in the selected source.", "Nguồn đã chọn chưa có lịch sử chất lượng."));
     openPage(checks, copy("Open quality checks →", "Mở kiểm tra chất lượng →"), navigate, "Quality");
 
-    auto *secondary = new ResponsivePair(layout);
-    auto *benchmark = panel(secondary->left(), copy("Benchmark snapshot", "Kết quả đo kiểm"));
+    auto *benchmark = panel(layout, copy("Benchmark snapshot", "Kết quả đo kiểm"));
     briefBenchmark(benchmark, section(responses.value("Evidence"), "Evidence report"), copy, navigate);
-
-    auto *checkpoint = panel(secondary->right(), copy("Checkpoint activity", "Hoạt động checkpoint"));
-    const auto observed = responses.value("Continuity");
-    auto checkpointSource = section(observed, "Task Continuity");
-    if (observed.value("mode") == "fixture")
-        checkpointSource = section(observed, "Fixture progress");
-    checkpointBrief(checkpoint, checkpointSource, copy);
-    openPage(checkpoint, copy("Open continuity →", "Mở Continuity →"), navigate, "Continuity");
 
     const auto tracked = read(section(response, "Execution")).toObject().value("tasks");
     if (tracked.isArray()) {
@@ -746,10 +895,6 @@ void overview(QVBoxLayout *layout, const QHash<QString, QJsonObject> &responses,
         if (!blocked.isEmpty())
             openPage(blockers, copy("Inspect task blockers →", "Xem vướng mắc trong nhiệm vụ →"), navigate, "Tasks");
     }
-
-    auto *activity = panel(layout, copy("Development activity", "Hoạt động phát triển"));
-    workingPlans(activity, section(response, "Working plans"), copy, false);
-    openPage(activity, copy("Open progress and changelog →", "Mở tiến độ và nhật ký →"), navigate, "Progress");
 
     const auto project = read(section(response, "Project")).toObject();
     const auto legacy = project.value("legacyReference").toObject();
@@ -1386,7 +1531,7 @@ void benchmark(QVBoxLayout *layout, const QJsonObject &response, const Copy &cop
 void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy, const Navigate &navigate)
 {
     auto *observations = panel(layout, copy("Development evidence", "Bằng chứng phát triển"));
-    workingPlans(observations, section(response, "Working plans"), copy, true);
+    workingPlans(observations, section(response, "Working plans"), copy);
     openPage(observations, copy("Open progress and changelog →", "Mở tiến độ và nhật ký →"), navigate, "Progress");
 
     auto *summary = panel(layout, copy("Evidence coverage", "Phạm vi bằng chứng"));
@@ -1471,6 +1616,32 @@ QWidget *makeDashboardPage(
         benchmark(layout, response, copy, navigate);
     else if (key == "Evidence")
         evidence(layout, response, copy, navigate);
+    layout->addStretch();
+    return page;
+}
+
+QWidget *makeDevelopmentOverview(const QHash<QString, QJsonObject> &observations, bool vietnamese, const Details &open)
+{
+    auto *page = new QWidget;
+    page->setAccessibleName(Copy{vietnamese}("Development Overview", "Tổng quan phát triển"));
+    auto *layout = stack(page, 12);
+    layout->setContentsMargins(14, 12, 14, 12);
+    developmentOverview(layout, observations, Copy{vietnamese}, open);
+    layout->addStretch();
+    return page;
+}
+
+QWidget *makeDashboardHistory(bool vietnamese, const Navigate &navigate)
+{
+    const Copy copy{vietnamese};
+    auto *page = new QWidget;
+    auto *layout = stack(page, 12);
+    layout->setContentsMargins(14, 12, 14, 12);
+    auto *history = panel(layout, copy("Historical records", "Hồ sơ lịch sử"));
+    note(history, copy("Browse read-only tasks and archived project documents from the pinned commit.",
+                       "Xem nhiệm vụ và tài liệu dự án lưu trữ từ commit đã ghim ở chế độ chỉ đọc."));
+    openPage(history, copy("Open Historical Tasks →", "Mở Nhiệm vụ lịch sử →"), navigate, "Tasks");
+    openPage(history, copy("Open Archive →", "Mở Lưu trữ →"), navigate, "Archive");
     layout->addStretch();
     return page;
 }

@@ -158,9 +158,12 @@ function Get-WorkingPlanMetrics($Snapshot) {
         if ($record.kind -cne 'plan' -or $record.status -cne 'approved') { continue }
         $total = $record.acceptanceCriteria.Count
         $results = $evidenceByPlan[$record.id]
-        $passed = if ($results) {
-            @($record.acceptanceCriteria | Where-Object { $results[$_.id] -ceq 'PASS' }).Count
-        } else { 0 }
+        $passed = $failed = 0
+        foreach ($criterion in $record.acceptanceCriteria) {
+            if (!$results) { break }
+            if ($results[$criterion.id] -ceq 'PASS') { $passed++ }
+            if ($results[$criterion.id] -ceq 'FAIL') { $failed++ }
+        }
         $state = $latest[$record.id] ?? 'not-recorded'
         if ($state -ceq 'in-progress') { $active++ }
         if ($state -ceq 'blocked') { $blocked++ }
@@ -169,7 +172,7 @@ function Get-WorkingPlanMetrics($Snapshot) {
         $criteriaTotal += $total
         $plans.Add([ordered]@{
             id = $record.id; title = $record.title; parentId = $record.parentId; repository = $record.repository
-            state = $state; criteriaPassed = $passed; criteriaTotal = $total
+            state = $state; criteriaPassed = $passed; criteriaFailed = $failed; criteriaTotal = $total
         })
         for ($parent = $record.parentId; $parent; $parent = $group.parentId) {
             $group = $groups[$parent]

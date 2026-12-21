@@ -1043,7 +1043,7 @@ void DashboardSupportTest::nativeProductReportInspection()
     const DashboardConnection source{qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY"),
         qEnvironmentVariable("CIRNET_DASHBOARD_REVISION"), qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"),
         qEnvironmentVariable("CIRNET_DASHBOARD_SHELL"), {}, false, false, false, storage.absolutePath()};
-    DashboardActivity library(source, preferences, false, false, nullptr);
+    DashboardActivity library(source, preferences, false, DashboardActivity::Mode::Reports, nullptr);
     library.setRepository(repository, revision);
     library.resize(1130, 760);
     library.show();

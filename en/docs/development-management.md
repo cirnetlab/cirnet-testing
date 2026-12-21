@@ -128,9 +128,17 @@ inspect its exact record. **Notices** retains recent application messages
 and observed run completions for the session. Select a run notice to open
 its report.
 
-Use **Customize cards** on the Dashboard to show, hide or reorder
-monitoring cards. Open a card's supporting Roadmap or Reports view for
-detail. To choose visible table columns, use **Columns** or right-click a
+**Dashboard** opens **Development Overview**. Start with **Needs Attention**
+to open the relevant plan, verification result, benchmark, or checkpoint.
+**Current development** combines working plans and local checkpoint discovery
+with verification issues for the selected repository revision. **Committed
+snapshot** shows the pinned commit. **History** links to the read-only task and
+document archives.
+
+Open **Reports & Evidence → Run monitoring** to view run activity and use
+**Customize cards** to show, hide or reorder monitoring cards. Open a card's
+supporting Roadmap or Reports view for detail. To choose visible table columns,
+use **Columns** or right-click a
 table header. **Alt+C** opens the same menu when the table has focus.
 Column order, width and visibility are saved locally. Task and document
 filters are restored when reopening their views.
@@ -173,8 +181,8 @@ tooltips. Open **Reports & Evidence** to filter and inspect stored results or co
 compatible measurements. Select rows to export a summary as CSV, JSON,
 Excel-compatible XML, or PDF. A single completed run can also be exported
 as a full JSON report. Bulk selection applies to the displayed page.
-Desktop export uses local spreadsheet XML and PDF writers. Dashboard
-Activity and Reports keep independent saved views and column layouts.
+Desktop export uses local spreadsheet XML and PDF writers. **Run monitoring**
+and **Independent runs** keep their own saved views and column layouts.
 
 Use an absolute path to a reviewed native `rustc` executable obtained with
 `rustup which rustc` when using Rustup. This example previews and runs a

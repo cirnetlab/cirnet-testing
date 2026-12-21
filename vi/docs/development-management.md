@@ -125,9 +125,17 @@ Dùng **Tìm kiếm** hoặc **Ctrl+K** để tìm trang, ID kế hoạch đang 
 đúng hồ sơ. **Thông báo** lưu các thông điệp gần đây và các lượt chạy đã quan
 sát thấy hoàn tất trong phiên. Chọn thông báo của lượt chạy để mở báo cáo.
 
-Dùng **Tùy chỉnh thẻ** trên Dashboard để hiện, ẩn hoặc đổi thứ tự thẻ theo dõi.
-Mở lộ trình hoặc báo cáo liên quan từ thẻ để xem chi tiết. Để chọn cột hiển thị,
-dùng **Cột** hoặc nhấp phải vào tiêu đề bảng. **Alt+C** mở cùng menu khi bảng
+**Bảng điều khiển** mở **Tổng quan phát triển**. Bắt đầu từ **Cần xử lý**
+để mở kế hoạch, kết quả kiểm chứng, đo kiểm hoặc checkpoint liên quan.
+**Phát triển hiện hành** tổng hợp kế hoạch đang làm, checkpoint cục bộ
+và vấn đề kiểm chứng tại revision đã chọn của kho mã. **Bản đã commit**
+hiển thị commit đã ghim. **Lịch sử** dẫn đến nhiệm vụ và tài liệu lưu trữ ở
+chế độ chỉ đọc.
+
+Mở **Báo cáo & Bằng chứng → Theo dõi lượt chạy** để xem hoạt động và dùng
+**Tùy chỉnh thẻ** để hiện, ẩn hoặc đổi thứ tự thẻ. Mở lộ trình hoặc báo cáo
+liên quan từ thẻ để xem chi tiết. Để chọn cột hiển thị, dùng **Cột** hoặc
+nhấp phải vào tiêu đề bảng. **Alt+C** mở cùng menu khi bảng
 có tiêu điểm. Thứ tự, độ rộng và trạng thái hiển thị của cột được lưu cục bộ.
 Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại màn hình.
 
@@ -169,8 +177,8 @@ Bằng chứng** để lọc và xem kết quả đã lưu hoặc so sánh số 
 các hàng để xuất bản tóm tắt dưới dạng CSV, JSON, XML tương thích Excel hoặc
 PDF. Với một lượt đã hoàn tất, có thể xuất báo cáo JSON đầy đủ. Lựa chọn
 nhiều hàng áp dụng cho trang đang hiển thị. Ứng dụng dùng bộ xuất XML bảng
-tính và PDF cục bộ. Hoạt động trên Dashboard và Báo cáo lưu bộ lọc và
-bố cục cột độc lập.
+tính và PDF cục bộ. **Theo dõi lượt chạy** và **Lượt chạy độc lập** lưu
+bộ lọc và bố cục cột riêng.
 
 Dùng đường dẫn tuyệt đối tới `rustc` native đã duyệt. Khi dùng Rustup,
 lấy đường dẫn bằng `rustup which rustc`. Ví dụ sau xem trước và chạy kiểm
@@ -532,8 +540,9 @@ Dashboard lưu [tùy chọn trong vùng lưu trữ chung](distribution.md#cấu-
 
 ### Build và khởi chạy thủ công
 
-Bảng điều khiển đọc một snapshot Rules chính xác cùng bản nhập Context đang
-ở trạng thái chuẩn bị. Dùng checkout CIRNET Testing đáng tin cậy, bản build
+Bảng điều khiển đọc hồ sơ lịch sử từ commit Testing đã ghim và làm mới kế
+hoạch đang làm từ sổ Quản lý phát triển cục bộ. Dùng checkout CIRNET Testing
+đáng tin cậy, bản build
 cirnet-task hiện có và PowerShell 7.2 trở lên. Build với Qt 6.5+ Widgets và
 Concurrent, C++20 và CMake 3.22+. Bật kiểm thử khi có thành phần Qt Test.
 Áp dụng [môi trường của phiên đã cấp](distribution.md#dùng-lại-phiên-artifact-của-task)
@@ -691,4 +700,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: bbd1621f304079d513dad77b741fe00bedc7c50d5a3638c3e3376b54ecbb4b93 -->
+<!-- source-sha256: 894f09360613d484c080be6de56e0984937fa7d856cb467745049b96d0be6164 -->

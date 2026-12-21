@@ -241,6 +241,7 @@ int main(int argc, char **argv)
             const auto request = QJsonDocument::fromJson(input).object();
             const auto repo = get("-Repository");
             const auto revision = get("-Revision");
+            const bool overview = QFileInfo::exists(QDir(repo).filePath("overview-fixture"));
             const auto measurement = [](const QString &key, double median) {
                 return QJsonObject{{"compatibilityKey", key}, {"medianMs", median},
                                    {"measurementStatus", "MEASURED"}, {"unit", "ms"}};
@@ -266,6 +267,7 @@ int main(int argc, char **argv)
             add('c', "software-workload", "software-benchmark", "PASS", "2026-12-08T03:00:00Z", measurement("incompatible", 2));
             add('d', "live-test", "test", QFileInfo::exists(QDir(repo).filePath("finish-live-test")) ? "PASS" : "NOT_RUN",
                 "2026-12-08T04:00:00Z");
+            if (overview) add('e', "integration-test", "test", "FAIL", "2026-12-08T05:00:00Z");
             QJsonArray filtered;
             const auto search = request.value("search").toString();
             const auto kind = request.value("kind").toString();
@@ -291,9 +293,14 @@ int main(int argc, char **argv)
                         pair.append(QJsonObject{{"runId", row.value("runId")}, {"workload", row.value("checkId")},
                                                 {"medianMs", metric.value("medianMs")}});
                 }
-                if (pair.size() != 2) pair = {};
+                if (pair.size() != 2 || overview) pair = {};
+                const QJsonArray issues = overview ? QJsonArray{QJsonObject{
+                    {"runId", QString(32, 'e')}, {"checkId", "integration-test"}, {"status", "FAIL"}}} : QJsonArray{};
                 result = {{"runs", filtered}, {"total", filtered.size()}, {"nextOffset", QJsonValue{}},
-                          {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed}, {"benchmarkPair", pair}}},
+                          {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed},
+                              {"benchmarkPair", pair}, {"currentBenchmarkNeedsBaseline", overview},
+                              {"currentRevision", revision}, {"currentTestsPassed", passed},
+                              {"currentFailures", issues.size()}, {"currentIssues", issues}}},
                           {"observedAt", "2026-12-08T04:01:00Z"}};
             }
         }
@@ -340,7 +347,15 @@ int main(int argc, char **argv)
         entries.append(QJsonObject{{"id", "Working plans"}, {"status", "PASS"},
             {"data", QJsonObject{{"activePlans", 1}, {"blockedPlans", 1}, {"technicallyVerifiedPlans", 0},
                                  {"criteriaPassed", 2}, {"criteriaTotal", 4}, {"ownerAcceptance", QJsonValue{}},
-                                 {"planMetrics", QJsonArray{QJsonObject{{"id", "active-plan"}, {"title", "Active plan"}}}}}}});
+                                 {"planMetrics", QJsonArray{
+                                     QJsonObject{{"id", "active-plan"}, {"title", "Integration work"}, {"state", "blocked"}},
+                                     QJsonObject{{"id", "review-plan"}, {"title", "Review test evidence"}, {"state", "verified"},
+                                         {"criteriaPassed", 1}, {"criteriaTotal", 1}}}}}}});
+    }
+    if (query == "Continuity" && QFileInfo::exists(fixtureRoot.filePath("overview-fixture"))) {
+        const QJsonArray candidates{QJsonObject{{"TaskId", "unfinished-task"}, {"CheckpointId", "checkpoint-1"}, {"AgentFamily", "codex"}}};
+        entries.append(QJsonObject{{"id", "Task Continuity"}, {"status", "PASS"}, {"data", QJsonObject{
+            {"discovery", QJsonObject{{"Status", "SELECTED"}, {"Candidates", candidates}}}}}});
     }
     if (query == "Evidence" && QFileInfo::exists(profile))
         return 12;

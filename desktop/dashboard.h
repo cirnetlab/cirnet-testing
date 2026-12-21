@@ -75,7 +75,9 @@ private:
     void updateChrome();
     void adaptLayout();
     void applyAppearance();
-    bool showsIndependentRuns(const QString &key) const;
+    bool showsCurrentDevelopment() const;
+    DashboardActivity *visibleActivity() const;
+    void refreshActivity(DashboardActivity *view, bool force, DashboardLoad loading);
     void applyConnection(const DashboardConnection &connection);
     void applyPreferences(bool vietnamese, bool automatic);
     bool hasActiveVerification() const;
@@ -155,6 +157,8 @@ private:
     ToolsWorkspace *tools_ = nullptr;
     DashboardActivity *activity_ = nullptr;
     DashboardActivity *reports_ = nullptr;
+    DashboardActivity *overviewActivity_ = nullptr;
+    QScrollArea *overviewPage_ = nullptr, *historyPage_ = nullptr;
     DashboardCards *cards_ = nullptr;
     DashboardSearch *search_ = nullptr;
     struct Notification { QString message, route, detail, time; };

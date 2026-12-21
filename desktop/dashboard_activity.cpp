@@ -266,12 +266,19 @@ bool commitBytes(const QString &path, const QByteArray &content)
 }
 }
 
-DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, bool monitor,
+DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, Mode mode,
                                      QWidget *parent)
     : QWidget(parent), source_(std::move(source)), target_(source_), preferences_(preferences), vietnamese_(vietnamese),
-      monitor_(monitor)
+      monitor_(mode == Mode::Monitor), overview_(mode == Mode::Overview)
 {
-    setObjectName(monitor ? "monitoringActivity" : "reportLibrary");
+    if (overview_) {
+        state_ = new DashboardStatus("overviewRunStatus");
+        state_->setParent(this);
+        debounce_ = new QTimer(this);
+        hide();
+        return;
+    }
+    setObjectName(monitor_ ? "monitoringActivity" : "reportLibrary");
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto *scroll = new QScrollArea;
@@ -365,7 +372,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     table_->setObjectName("activityRuns");
     state_->attachPlaceholder(table_->viewport());
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setSelectionMode(monitor ? QAbstractItemView::SingleSelection : QAbstractItemView::ExtendedSelection);
+    table_->setSelectionMode(monitor_ ? QAbstractItemView::SingleSelection : QAbstractItemView::ExtendedSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSortingEnabled(true);
     table_->setAlternatingRowColors(true);
@@ -512,6 +519,7 @@ QString DashboardActivity::preferencesKey(const char *key) const
 void DashboardActivity::retranslate(bool vietnamese)
 {
     vietnamese_ = vietnamese;
+    if (overview_) return;
     const auto replace = [](QComboBox *field, const QList<QPair<QString, QString>> &options) {
         const QSignalBlocker block(field);
         const auto old = field->currentData();
@@ -546,7 +554,7 @@ void DashboardActivity::retranslate(bool vietnamese)
     model_->setHorizontalHeaderLabels({text("Workload", "Phép kiểm"), text("Result", "Kết quả"),
         text("State", "Trạng thái"), text("Started", "Bắt đầu"), text("Elapsed", "Thời lượng"),
         text("Repository", "Kho mã"), text("Run ID", "ID lượt chạy")});
-    if (back_) back_->setText(text("Back to Dashboard", "Về Bảng điều khiển"));
+    if (back_) back_->setText(text("Back to run monitoring", "Về Theo dõi lượt chạy"));
     from_->setAccessibleName(text("From date (UTC)", "Từ ngày (UTC)"));
     to_->setAccessibleName(text("Through date (UTC)", "Đến hết ngày (UTC)"));
     if (inspect_) {
@@ -595,9 +603,25 @@ void DashboardActivity::applySavedFilters()
 
 QVariantMap DashboardActivity::currentFilters() const
 {
+    if (overview_) return {};
     return {{"search", search_->text()}, {"kind", kind_->currentData()}, {"verdict", verdict_->currentData()},
             {"period", period_->currentData()}, {"repository", repositoryFilter_->currentData()},
             {"from", from_->date()}, {"to", to_->date()}};
+}
+
+QVariantMap DashboardActivity::requestFilters() const
+{
+    const auto current = currentFilters();
+    QVariantMap filters;
+    for (const auto *key : {"search", "kind", "verdict", "period", "repository"}) {
+        const auto value = current.value(key).toString().trimmed();
+        if (!value.isEmpty()) filters.insert(key, value);
+    }
+    if (filters.value("period") == "custom") {
+        filters.insert("from", current.value("from"));
+        filters.insert("to", current.value("to"));
+    }
+    return filters;
 }
 
 void DashboardActivity::applyFilters(const QVariantMap &filters)
@@ -625,7 +649,7 @@ void DashboardActivity::filtersChanged()
     ++observationGeneration_;
     observedAt_ = 0;
     stale_ = true;
-    table_->selectionModel()->clear();
+    if (!overview_) table_->selectionModel()->clear();
     updateActions();
 }
 
@@ -662,6 +686,7 @@ void DashboardActivity::setReturnToDashboard(bool enabled)
 
 void DashboardActivity::setRepositoryChoices(const QStringList &paths)
 {
+    if (overview_) return;
     const auto selected = repositoryFilter_->currentData();
     registeredRepositories_ = paths;
     repositories_.clear();
@@ -688,6 +713,7 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     target_.revision = revision;
     setRepositoryChoices(registeredRepositories_);
     aggregate_ = {};
+    observation_ = {};
     filtersChanged();
     runs_ = {};
     drawRuns(runs_);
@@ -743,6 +769,7 @@ void DashboardActivity::updateBaseline()
 
 void DashboardActivity::updateActions()
 {
+    if (overview_) return;
     const auto selection = selected();
     const auto id = selection.value("runId").toString();
     const bool completed = !selection.value("reportPath").toString().isEmpty();
@@ -777,9 +804,11 @@ void DashboardActivity::updateActions()
 
 bool DashboardActivity::sharesObservation(const DashboardActivity &other) const
 {
+    const auto filters = requestFilters();
     return offset_ == other.offset_ && exactRun_.isEmpty() && other.exactRun_.isEmpty()
         && target_.repository == other.target_.repository && target_.revision == other.target_.revision
-        && currentFilters() == other.currentFilters() && repositories_ == other.repositories_;
+        && filters == other.requestFilters()
+        && (filters.value("repository") != "*" || repositories_ == other.repositories_);
 }
 
 bool DashboardActivity::reuseObservation(const DashboardActivity &other)
@@ -790,6 +819,7 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
     const bool changed = stale_ || runs_ != other.runs_;
     runs_ = other.runs_;
     aggregate_ = other.aggregate_;
+    observation_ = other.observation_;
     nextOffset_ = other.nextOffset_;
     observedAt_ = other.observedAt_;
     stale_ = false;
@@ -797,6 +827,7 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
                       other.state_->text());
     if (changed) drawRuns(runs_);
     else updateActions();
+    if (observationChanged) observationChanged();
     return true;
 }
 
@@ -857,20 +888,22 @@ void DashboardActivity::refresh(DashboardLoad loading)
     state_->setStatus(showSkeleton ? DashboardStatus::State::Loading : DashboardStatus::State::Refreshing,
         text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"), showSkeleton);
     QJsonObject request{{"limit", PageSize}, {"offset", offset_}};
-    const auto kind = kind_->currentData().toString();
-    const auto status = verdict_->currentData().toString();
+    const auto filters = requestFilters();
+    const auto kind = filters.value("kind").toString();
+    const auto status = filters.value("verdict").toString();
     if (!kind.isEmpty()) request.insert("kind", kind);
     if (!status.isEmpty()) request.insert("status", status);
-    if (!search_->text().trimmed().isEmpty()) request.insert("search", search_->text().trimmed());
-    const auto period = period_->currentData();
+    const auto search = filters.value("search").toString();
+    if (!search.isEmpty()) request.insert("search", search);
+    const auto period = filters.value("period");
     if (period == "custom") {
-        request.insert("from", from_->date().toString(Qt::ISODate));
-        request.insert("to", to_->date().toString(Qt::ISODate));
+        request.insert("from", filters.value("from").toDate().toString(Qt::ISODate));
+        request.insert("to", filters.value("to").toDate().toString(Qt::ISODate));
     } else if (const int days = period.toInt(); days > 0) {
         request.insert("from", QDateTime::currentDateTimeUtc().date().addDays(1 - days).toString(Qt::ISODate));
         request.insert("to", QDateTime::currentDateTimeUtc().date().toString(Qt::ISODate));
     }
-    const auto repository = repositoryFilter_->currentData().toString();
+    const auto repository = filters.value("repository").toString();
     if (repository == "*") request.insert("repositories", QJsonArray::fromStringList(repositories_));
     else if (!repository.isEmpty()) request.insert("repositories", QJsonArray{repository});
     const auto generation = observationGeneration_;
@@ -887,6 +920,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
                 const auto previousAggregate = aggregate_;
                 runs_ = result.value("runs").toArray();
                 aggregate_ = result.value("summary").toObject();
+                observation_ = result;
                 nextOffset_ = result.value("nextOffset").toInt(-1);
                 if (!exactRun_.isEmpty()) {
                     QJsonArray matches;
@@ -922,6 +956,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
                     (runs_.isEmpty() ? text("Unavailable · ", "Không khả dụng · ")
                                     : text("Previous observation · ", "Quan sát trước · ")) + reason);
             }
+            if (observationChanged) observationChanged();
         } else {
             state_->setStatus(DashboardStatus::State::Idle, {});
         }
@@ -934,6 +969,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
 
 void DashboardActivity::drawRuns(const QJsonArray &runs)
 {
+    if (overview_) return;
     QSet<QString> keep;
     if (exactRun_.isEmpty()) {
         for (const auto &item : selectedRuns()) keep.insert(item.toObject().value("runId").toString());
