@@ -2434,6 +2434,7 @@ public:
             controls();
         });
         connect(capabilities_, &QComboBox::currentIndexChanged, this, [this] {
+            focusedCheck_.clear();
             if (explorer_) {
                 selectedCheck_ = capabilities_->currentData().toString();
                 updateExplorer();
@@ -2444,6 +2445,7 @@ public:
             connect(field, &QLineEdit::textChanged, this, [this] {
                 const QSignalBlocker block(capabilities_);
                 capabilities_->clear();
+                focusedCheck_.clear();
                 ++discoveryGeneration_;
                 if (explorer_) {
                     selectedCheck_.clear();
@@ -2579,7 +2581,7 @@ public:
     }
 
     void applyCachedCapabilities(const QString &key, const QJsonObject &response, const QString &error) override {
-        if (busy_ || running_ || !fingerprint_.isEmpty() || key != discoveryKey()) return;
+        if (busy_ || running_ || (benchmark_ && !focusedCheck_.isEmpty()) || !fingerprint_.isEmpty() || key != discoveryKey()) return;
         if (capabilities_->count() && (!error.isEmpty() || response.value("status") != "PASS")) return;
         const bool showDetails = output_->document()->isEmpty() || output_->toPlainText() == lastCapabilityOutput_
             || (benchmarkDetails_ && benchmarkDetails_->isHidden() && samples_->count() == 0);
@@ -2599,6 +2601,8 @@ public:
 
     void selectRepository(const QString &path, const QString &revision, const QString &profile) override {
         if (path.isEmpty()) return;
+        if (!pendingWorkload_.isEmpty() && discoveryKey({path, revision, profile}) != discoveryKey(pendingWorkloadBinding_))
+            pendingWorkload_.clear();
         if (target().repository == path && target().revision == revision && productProfile_->text() == profile) {
             deferredRepository_ = {};
             return;
@@ -2613,6 +2617,13 @@ public:
         productProfile_->setText(profile);
         configurationChoiceRevision_ = revision;
         scheduleConfigurationChoices();
+    }
+
+    void focusWorkload(const WorkspaceRepository &binding, const QString &id) override {
+        selectRepository(binding.path, binding.revision, binding.profile);
+        pendingWorkload_ = id;
+        pendingWorkloadBinding_ = binding;
+        startWorkloadDiscovery();
     }
 
 protected:
@@ -2833,6 +2844,7 @@ private:
             connect(filter, &QComboBox::currentIndexChanged, this, [this] { updateExplorer(); });
         connect(explorer_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
             if (!item || busy_ || running_) return;
+            focusedCheck_.clear();
             selectTestingCheck(item->data(Qt::UserRole).toString());
         });
         connect(resultReport_, &QPushButton::clicked, this, [this] {
@@ -2913,7 +2925,7 @@ private:
                 && (category.isEmpty() || (category == "test") == isTest(check))
                 && (integrationFilter.isEmpty() || integrationFilter == integration)
                 && (title + ' ' + id + ' ' + kind + ' ' + mode).contains(filter, Qt::CaseInsensitive);
-            if (!matches && !(keepActive && id == selectedCheck_)) continue;
+            if (!matches && !(id == selectedCheck_ && (keepActive || id == focusedCheck_))) continue;
             pinned |= !matches;
             const auto outcome = running_ && id == selectedCheck_ ? activeTestState_ : testResults_.value(id).verdict;
             QStringList details{mode, kind};
@@ -3661,6 +3673,7 @@ private:
             if (engine_->text().isEmpty() && !busy_ && !running_
                 && result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
             if (discoveryCompilerResolved) discoveryCompilerResolved();
+            startWorkloadDiscovery();
         });
     }
 
@@ -3919,6 +3932,8 @@ private:
             const auto next = std::exchange(deferredRepository_, WorkspaceRepository{});
             selectRepository(next.path, next.revision, next.profile);
         }
+        if (!pendingWorkload_.isEmpty() && !busy_ && !historyBusy_ && !running_ && !resolvingDiscoveryCompiler_)
+            QTimer::singleShot(0, this, &VerificationPage::startWorkloadDiscovery);
         const bool idle = !busy_ && !running_;
         const bool editable = idle && !historyBusy_;
         for (auto *box : {repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
@@ -4697,6 +4712,17 @@ private:
         controls();
     }
 
+    void startWorkloadDiscovery() {
+        if (pendingWorkload_.isEmpty() || busy_ || historyBusy_ || running_ || resolvingDiscoveryCompiler_) return;
+        if (!isVisible() || discoveryKey(pendingWorkloadBinding_) != discoveryKey()) {
+            pendingWorkload_.clear();
+            return;
+        }
+        discoveringWorkload_ = std::exchange(pendingWorkload_, {});
+        discoveringWorkloadKey_ = discoveryKey();
+        discover();
+    }
+
     void discover() {
         if (explorer_) {
             discoveryBusy_ = true;
@@ -4728,8 +4754,15 @@ private:
     void showCapabilities(const QJsonObject &response, const QString &error, bool showDetails) {
         const QSignalBlocker block(capabilities_);
         const auto previouslySelected = capabilities_->currentData();
+        const auto requested = std::exchange(discoveringWorkload_, {});
         capabilities_->clear();
         const auto result = response.value("result").toObject();
+        const bool success = error.isEmpty() && response.value("status") == "PASS";
+        const bool focusRequested = !requested.isEmpty() && discoveringWorkloadKey_ == discoveryKey()
+            && (QDir::cleanPath(QDir::fromNativeSeparators(result.value("repository").toString(target().repository)))
+                == QDir::cleanPath(QDir::fromNativeSeparators(target().repository)))
+            && (result.value("revision").toString(target().revision) == target().revision);
+        QJsonObject focused;
         QStringList choices;
         QString firstBlocker;
         QJsonArray checks;
@@ -4742,6 +4775,7 @@ private:
             if (supportedKind && capability.value("availability") == "AVAILABLE" && capability.value("integration") != "fixture")
                 capabilities_->addItem(title, id);
             if (!supportedKind) continue;
+            if (success && focusRequested && id == requested) focused = capability;
             if (explorer_) checks.append(capability);
             choices.append(title + "  ·  " + capability.value("availability").toVariant().toString());
             const auto reason = capability.value("reason").toString();
@@ -4751,14 +4785,19 @@ private:
                     firstBlocker = reason;
             }
         }
+        const auto missingWorkload = copy_("The requested workload is no longer available in this discovery.",
+                                           "Kết quả dò hiện tại không có tác vụ đã chọn.");
         if (explorer_) {
-            const bool success = error.isEmpty() && response.value("status") == "PASS";
             const bool explicitDiscovery = std::exchange(discoveryBusy_, false);
             const auto previous = selectedCheck_;
             discoveryError_ = success ? QString{} : responseMessage(response, error);
             if (success) {
                 discoveryObserved_ = true;
                 testingCapabilities_ = checks;
+                if (!focused.isEmpty()) {
+                    focusedCheck_ = selectedCheck_ = requested;
+                    testDetailTabs_->setCurrentIndex(0);
+                }
                 const auto selected = std::find_if(checks.constBegin(), checks.constEnd(), [this](const auto &entry) {
                     return entry.toObject().value("id") == selectedCheck_;
                 });
@@ -4770,16 +4809,19 @@ private:
             capabilities_->setCurrentIndex(capabilities_->findData(selectedCheck_));
             updateTestingContext();
             updateExplorer();
+            if (!focused.isEmpty() && explorer_->currentItem()) explorer_->scrollToItem(explorer_->currentItem());
             showTestingOverview();
             if (previous != selectedCheck_) showTestingResult();
             if (explicitDiscovery || showDetails) {
                 showRecovery(capabilities_->count() ? QString{} : recoveryRoute());
-                setOperationStatus(success ? State::Idle : State::Error, discoveryError_);
+                if (success && !requested.isEmpty() && focused.isEmpty()) setOperationStatus(State::Error, missingWorkload);
+                else setOperationStatus(success ? State::Idle : State::Error, discoveryError_);
             }
             controls();
             return;
         }
-        if (capabilities_->count()) capabilities_->setCurrentIndex(qMax(0, capabilities_->findData(previouslySelected)));
+        if (!requested.isEmpty()) capabilities_->setCurrentIndex(focused.isEmpty() ? -1 : capabilities_->findData(requested));
+        else if (capabilities_->count()) capabilities_->setCurrentIndex(qMax(0, capabilities_->findData(previouslySelected)));
         if (showDetails) {
             status_->setText(error.isEmpty() && response.value("status") == "PASS"
                 ? copy_("%1 runnable workloads found", "Tìm thấy %1 tác vụ có thể chạy").arg(capabilities_->count())
@@ -4790,6 +4832,19 @@ private:
             summary_->hide();
             setBenchmarkOutput({}, lastCapabilityOutput_);
             showRecovery(capabilities_->count() ? QString{} : recoveryRoute());
+            if (!focused.isEmpty()) {
+                focusedCheck_ = requested;
+                const auto title = focused.value("label").toString(requested);
+                const auto availability = focused.value("availability").toString();
+                const auto reason = focused.value("reason").toString();
+                const auto caption = title + " · " + availabilityLabel(availability);
+                status_->setText(caption);
+                setBenchmarkOutput(focused, reason.isEmpty() ? caption : caption + '\n' + reason);
+            } else if (!requested.isEmpty()) {
+                const auto message = success ? missingWorkload : responseMessage(response, error);
+                status_->setText(message);
+                setBenchmarkOutput({}, message);
+            }
         }
         controls();
     }
@@ -5134,6 +5189,8 @@ private:
     QHash<QString, TestingRun> testResults_;
     QJsonArray testingCapabilities_;
     QString selectedCheck_, discoveryError_, activeTestState_, previewBlocker_, historyError_;
+    WorkspaceRepository pendingWorkloadBinding_;
+    QString pendingWorkload_, discoveringWorkload_, discoveringWorkloadKey_, focusedCheck_;
     bool discoveryBusy_ = false;
     bool discoveryObserved_ = false;
     bool historyObserved_ = false;

@@ -1860,8 +1860,14 @@ void Dashboard::openOverviewLink(const OverviewLink &link)
         if (auto *page = workspaces_.value(link.route)) {
             const auto tabId = link.route == "Quality" ? "testingWorkspaceTabs" : "benchmarkWorkspaceTabs";
             if (auto *tabs = page->findChild<QTabWidget *>(tabId)) tabs->setCurrentIndex(0);
-            if (auto *checks = page->findChild<QComboBox *>("verificationCapability"))
-                if (const auto index = checks->findData(link.record); index >= 0) checks->setCurrentIndex(index);
+            if (!link.record.isEmpty()) {
+                if (QDir::cleanPath(link.repository) != QDir::cleanPath(target_.path) || link.revision != target_.revision) {
+                    showNotice(label("The workload binding changed. Refresh the Dashboard and try again.",
+                                     "Liên kết tác vụ đã thay đổi. Hãy làm mới Dashboard và thử lại."), NoticeKind::Warning);
+                    return;
+                }
+                static_cast<VerificationWorkspace *>(page)->focusWorkload(target_, link.record);
+            }
         }
     } else {
         openSearchResult(link.route, link.record);
@@ -2202,6 +2208,7 @@ void Dashboard::renderPage()
                             && (observedRepo.isEmpty() || QDir::cleanPath(observedRepo) == QDir::cleanPath(binding.path))
                             && (observedRevision.isEmpty() || observedRevision == binding.revision)) {
                             result.insert("repository", binding.path);
+                            result.insert("revision", binding.revision);
                             sources.scopedCapabilities.append(QJsonObject{{"result", result}});
                             reading.state = OverviewReadState::Ready;
                         } else {
@@ -2224,7 +2231,8 @@ void Dashboard::renderPage()
             if (connection_.profile.isEmpty()) sources.acceptanceRead.state = OverviewReadState::NotConfigured;
             auto view = projectDevelopmentOverview(sources);
             overviewCoverage_->setText(view.incomplete ? label("Partial coverage", "Phạm vi một phần")
-                                                       : label("Source coverage", "Phạm vi nguồn"));
+                : view.checkpointsLimitedScope ? label("Limited scope", "Phạm vi giới hạn")
+                                               : label("Source coverage", "Phạm vi nguồn"));
             overviewUpdated_->setText(overviewRefreshTime(overviewRefreshStarted_, vietnamese_));
             overviewDetails_->setText(overviewCoverageLines(view, vietnamese_).join(QChar(10)));
             if (sameLanguage && renderedOverview_ == view) return;

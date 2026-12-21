@@ -17,6 +17,7 @@ class VerificationWorkspace : public QWidget {
 public:
     using QWidget::QWidget;
     virtual void selectRepository(const QString &path, const QString &revision, const QString &profile) = 0;
+    virtual void focusWorkload(const WorkspaceRepository &binding, const QString &id) = 0;
     virtual bool isRunning() const = 0;
     virtual void retranslate(bool vietnamese) = 0;
     virtual QString discoveryKey() const = 0;

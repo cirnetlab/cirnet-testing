@@ -134,20 +134,23 @@ plan, saved checkpoint, check, or evidence. **All repositories** includes the
 working planning ledger and verification for validated repository bindings.
 Verification issues use exact selected revisions and keep workload types and
 profiles distinct. Related prerequisite warnings are grouped by repository
-and cause. The workload menu opens each affected check or report. The toolbar
+and cause. Open a prerequisite warning to inspect the exact repository,
+revision and workload after discovery, including blocked workloads. The toolbar
 shows when the overview refresh began. Expand it to see the scope and
 observation time of each source. Checkpoint discovery covers the Testing
 workspace. **All repositories** queues prerequisite discovery for each
 validated binding and reuses recent observations. Discovery reads capabilities
-without executing checks. Partial coverage reports how many issues have been
-observed from the available sources.
+without executing checks. **Partial coverage** indicates incomplete reads
+within the supported scope. **Limited scope** identifies sources designed for
+a subset of the selected repositories, such as Testing workspace checkpoints.
 
 The **Development verification** bar covers approved criteria recorded in the
 planning ledger. It shows applicable PASS and FAIL results, confirmed stale
 evidence, and unverified criteria. An applicable result survives a plan
 revision while the canonical criterion basis still matches. Needs Attention
-links stale criteria to their plans. Recent activity distinguishes historical
-verification from applicable evidence.
+links stale criteria to their plans. Verified plans count toward the verified
+KPI. Review requests follow their recorded workflow. Recent activity
+distinguishes historical verification from applicable evidence.
 Engineering quality opens Testing, Benchmark, and supporting reports.
 A slower median is shown as a measurement trend. The overview confirms a
 benchmark regression when independent measurements repeated on each revision

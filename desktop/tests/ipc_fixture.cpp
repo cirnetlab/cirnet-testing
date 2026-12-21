@@ -202,6 +202,14 @@ int main(int argc, char **argv)
             result = {{"capabilities", QJsonArray{
                 QJsonObject{{"id", "background-test"}, {"kind", "test"}, {"availability", "AVAILABLE"}},
                 QJsonObject{{"id", "background-benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
+        if (action == "Discover" && QFileInfo::exists(root.filePath("overview-blocked-workloads"))) {
+            auto checks = result.value("capabilities").toArray();
+            checks.append(QJsonObject{{"id", "blocked-test"}, {"label", "Blocked product test"}, {"kind", "test"},
+                {"availability", "BLOCKED"}, {"integration", "native"}, {"reason", "Product test prerequisite missing"}});
+            checks.append(QJsonObject{{"id", "blocked-benchmark"}, {"label", "Blocked product benchmark"}, {"kind", "software-benchmark"},
+                {"availability", "BLOCKED"}, {"integration", "native"}, {"reason", "Product benchmark prerequisite missing"}});
+            result.insert("capabilities", checks);
+        }
         const bool benchmarkLayout = QFileInfo::exists(root.filePath("benchmark-layout-fixture"));
         const bool singleObservation = QFileInfo::exists(root.filePath("benchmark-single-observation-fixture"));
         if (benchmarkLayout && action == "Discover")

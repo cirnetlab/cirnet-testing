@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Open a blocked verification workload from Dashboard after scoped discovery.
+  Distinguish checkpoint scope limits from partial reads and keep verified
+  plans out of Needs Attention unless they have actionable issues.
+
 - Discover prerequisites across validated Dashboard repositories, clarify
   verification coverage and stale criteria, and require a distinct benchmark
   baseline revision. Show owner acceptance when the scoped report records it.

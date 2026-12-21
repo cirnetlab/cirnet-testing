@@ -7,13 +7,13 @@
 #include <optional>
 
 struct OverviewLink {
-    QString route, record, repository;
+    QString route, record, repository, revision;
     bool operator==(const OverviewLink &) const = default;
 };
 
 enum class OverviewIssueKind {
     PlanBlocked, VerificationFailed, CriteriaFailed, PerformanceRegression, Prerequisite, VerificationBlocked,
-    CheckpointReview, UnfinishedCheckpoint, CriteriaStale, Baseline, EvidenceReview
+    CheckpointReview, UnfinishedCheckpoint, CriteriaStale, Baseline
 };
 
 struct OverviewIssue {
@@ -76,7 +76,7 @@ struct DevelopmentOverview {
     QList<OverviewIssue> issues;
     QList<OverviewUpdate> activity;
     int additionalIssues = 0;
-    bool incomplete = false, checkpointsInScope = false, benchmarkNeedsBaseline = false;
+    bool incomplete = false, checkpointsInScope = false, checkpointsLimitedScope = false, benchmarkNeedsBaseline = false;
     QString repository;
     OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead, acceptanceRead;
     QList<OverviewObservation> capabilityBindings;

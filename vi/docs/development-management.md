@@ -130,20 +130,23 @@ sát thấy hoàn tất trong phiên. Chọn thông báo của lượt chạy đ
 chứng liên quan từ **Cần xử lý**. **Mọi kho mã** bao gồm sổ kế hoạch đang làm
 và kết quả kiểm chứng của các liên kết kho mã đã xác minh. Các vấn đề kiểm chứng dựa trên revision chính xác đã chọn và được theo dõi
 riêng theo loại và hồ sơ phép kiểm. Cảnh báo điều kiện được nhóm theo kho mã
-và nguyên nhân. Menu phép kiểm mở từng phép kiểm hoặc báo cáo liên quan.
+và nguyên nhân. Mở cảnh báo điều kiện để xem đúng phép kiểm theo kho mã và
+revision sau khi dò, kể cả phép kiểm bị chặn.
 Thanh công cụ hiển thị thời điểm bắt đầu làm mới tổng quan. Mở rộng để xem
 phạm vi và thời điểm quan sát của từng nguồn. Checkpoint được tìm trong không
 gian làm việc Testing. Chế độ **Mọi kho mã** xếp hàng dò điều kiện kiểm chứng
 cho từng liên kết đã xác minh và dùng lại các quan sát gần đây. Bước dò chỉ
-đọc thông tin phép kiểm. Khi phạm vi còn một phần, số vấn đề phản ánh những
-gì đã ghi nhận từ các nguồn khả dụng.
+đọc thông tin phép kiểm. **Phạm vi một phần** cho biết dữ liệu trong phạm vi
+hỗ trợ chưa được đọc đầy đủ. **Phạm vi giới hạn** cho biết nguồn chỉ phục vụ
+một phần các kho đã chọn, như checkpoint của không gian Testing.
 
 Thanh **Kiểm chứng phát triển** bao gồm các tiêu chí đã duyệt trong sổ kế hoạch.
 Thanh hiển thị kết quả PASS và FAIL còn áp dụng, bằng chứng đã cũ và tiêu chí
 chưa kiểm chứng. Kết quả vẫn áp dụng qua các phiên bản kế hoạch nếu cơ sở
 tiêu chí có thẩm quyền vẫn khớp. Mục Cần xử lý dẫn đến các kế hoạch có tiêu
-chí cần kiểm chứng lại. Hoạt động gần đây phân biệt kiểm chứng lịch sử với
-bằng chứng còn áp dụng. Từ Chất lượng kỹ thuật có thể mở Kiểm thử, Đo kiểm và
+chí cần kiểm chứng lại. Kế hoạch đã kiểm chứng được tính vào KPI tương ứng.
+Yêu cầu rà soát theo quy trình được ghi nhận riêng. Hoạt động gần đây phân
+biệt kiểm chứng lịch sử với bằng chứng còn áp dụng. Từ Chất lượng kỹ thuật có thể mở Kiểm thử, Đo kiểm và
 báo cáo liên quan. Trung vị chậm hơn được hiển thị dưới dạng xu hướng đo. Màn
 hình xác nhận suy giảm hiệu năng khi các phép đo độc lập lặp lại trên từng
 revision có khoảng quan sát không chồng lấn và ứng viên luôn chậm hơn. Đo
@@ -725,4 +728,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 895c133fbfe6268a2c053ef6f18b70375e35c64f0a59d568d57271daa58e6ab0 -->
+<!-- source-sha256: be61960b76f74a85e9253b061f78d67dc2fd1a31f7a323ec6bdb1bf2e2ce26b1 -->

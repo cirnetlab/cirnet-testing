@@ -541,7 +541,6 @@ QString issueTitle(const OverviewIssue &issue, const Copy &copy)
     case OverviewIssueKind::UnfinishedCheckpoint: return issue.count == 1
         ? copy("Unfinished checkpoint", "Checkpoint chưa hoàn tất")
         : copy("%1 unfinished checkpoints", "%1 checkpoint chưa hoàn tất").arg(copy.number(issue.count));
-    case OverviewIssueKind::EvidenceReview: return copy("Review technical evidence", "Rà soát bằng chứng kỹ thuật");
     }
     return {};
 }
@@ -661,7 +660,6 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
         auto glyph = DashboardGlyph::Information;
         if (issue.kind == OverviewIssueKind::UnfinishedCheckpoint || issue.kind == OverviewIssueKind::CheckpointReview)
             glyph = DashboardGlyph::History;
-        else if (issue.kind == OverviewIssueKind::EvidenceReview) glyph = DashboardGlyph::Clock;
         const auto status = issueTitle(issue, copy);
         const bool failedWorkload = issue.kind == OverviewIssueKind::VerificationFailed && !issue.subject.isEmpty();
         QStringList detail{failedWorkload ? status : issue.subject,
@@ -1781,7 +1779,8 @@ QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnam
         line(copy("Prerequisites", "Điều kiện kiểm chứng"), model.capabilityRead, model.repository.isEmpty()
             ? copy("Observed bindings in scope", "Liên kết đã quan sát trong phạm vi") : selected),
         line(copy("Checkpoints", "Checkpoint"), model.checkpointRead,
-            copy("Testing workspace", "Không gian Testing") + " · " + QFileInfo(model.checkpointRead.repository).fileName()),
+            (model.checkpointsLimitedScope ? copy("Limited scope", "Phạm vi giới hạn") + " · " : QString{})
+                + copy("Testing workspace", "Không gian Testing") + " · " + QFileInfo(model.checkpointRead.repository).fileName()),
         line(copy("Owner evidence", "Bằng chứng nghiệm thu"), model.acceptanceRead,
             QFileInfo(model.acceptanceRead.repository).fileName(), owner)
     };

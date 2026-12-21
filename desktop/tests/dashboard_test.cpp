@@ -3722,11 +3722,7 @@ void DashboardTest::developmentOverview()
     const auto checkpoint = QStringLiteral("codex@unfinished-task@") + QString(32, 'f');
     QTRY_VERIFY(action("Continuity", checkpoint) && action("Roadmap", "active-plan"));
     QTRY_VERIFY(action("Evidence", QString(32, 'b')) && action("Progress", "review-plan"));
-    auto *more = scroll->widget()->findChild<QToolButton *>("overviewMoreIssues");
-    QVERIFY(more && !more->isChecked());
     QVERIFY(!action("Roadmap", "review-plan"));
-    more->click();
-    QVERIFY(action("Roadmap", "review-plan"));
     QVERIFY(action("Progress", "review-plan")->accessibleDescription().contains("02:00:00")
         || action("Progress", "review-plan")->accessibleDescription().contains(QRegularExpression("\\d{2}:\\d{2}:\\d{2}")));
     QVERIFY(scroll->widget()->findChildren<QTableView *>().isEmpty());
@@ -3886,6 +3882,12 @@ void DashboardTest::developmentOverviewProjection()
     QCOMPARE(group->related.last().second.route, "Benchmark");
 
     sources.repository.clear();
+    sources.multipleRepositories = true;
+    sources.planRead.state = sources.checkpointRead.state = sources.verificationRead.state =
+        sources.capabilityRead.state = OverviewReadState::Ready;
+    const auto complete = projectDevelopmentOverview(sources);
+    QVERIFY(complete.checkpointsLimitedScope && !complete.incomplete);
+    QCOMPARE(complete.checkpointRead.state, OverviewReadState::Ready);
     sources.activity.insert("truncated", true);
     const auto all = projectDevelopmentOverview(sources);
     QCOMPARE(all.checkpoints.value_or(-1), 1);
@@ -3930,6 +3932,9 @@ void DashboardTest::developmentOverviewRepositoryScope()
     QFile trace(target.filePath("trace-background"));
     QVERIFY(trace.open(QIODevice::WriteOnly));
     trace.close();
+    QFile blocked(target.filePath("overview-blocked-workloads"));
+    QVERIFY(blocked.open(QIODevice::WriteOnly));
+    blocked.close();
     QCOMPARE(QProcess::execute("git", {"-C", product.path(), "init", "--quiet", "--template="}), 0);
     QCOMPARE(QProcess::execute("git", {"-C", product.path(), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                                        "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "Fixture"}), 0);
@@ -3956,6 +3961,7 @@ void DashboardTest::developmentOverviewRepositoryScope()
     auto *coverage = window.findChild<QToolButton *>("overviewCoverage");
     coverage->click();
     QTRY_VERIFY(details->text().contains(QFileInfo(product.path()).fileName() + " · Observed"));
+    QTRY_COMPARE(coverage->text(), "Limited scope");
     QVERIFY(details->text().contains("Not configured"));
     QVERIFY(requests(source, "action:Run\n") == 0 && requests(target, "action:Run\n") == 0);
     scope->setCurrentIndex(workspaceIndex);
@@ -3990,6 +3996,35 @@ void DashboardTest::developmentOverviewRepositoryScope()
     QTRY_VERIFY(hasFailure());
     QTest::qWait(1250);
     QVERIFY(!QFileInfo::exists(target.filePath("delayed-discovery-finished")));
+    QCOMPARE(requests(target, "action:Run\n"), 0);
+
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    const auto workload = [&window](const QString &id) -> QPushButton * {
+        for (auto *button : window.findChildren<QPushButton *>("overviewAction"))
+            if (button->isVisible() && button->property("record") == id) return button;
+        return nullptr;
+    };
+    const auto visibleText = [&window](const QString &text) {
+        for (const auto *label : window.findChildren<QLabel *>())
+            if (label->isVisible() && label->text().contains(text)) return true;
+        return false;
+    };
+    scope->setCurrentIndex(productIndex);
+    QTRY_VERIFY(workload("blocked-test"));
+    workload("blocked-test")->click();
+    QTRY_VERIFY(visibleText("Product test prerequisite missing"));
+    auto *testing = window.findChild<QWidget *>("testingWorkspace");
+    QVERIFY(testing && testing->isVisible());
+    QVERIFY(!testing->findChild<QPushButton *>("verificationPreview")->isEnabled());
+    QCOMPARE(testing->findChild<QComboBox *>("verificationCapability")->findData("blocked-test"), -1);
+    navigation->setCurrentRow(0);
+    QTRY_VERIFY(workload("blocked-benchmark"));
+    workload("blocked-benchmark")->click();
+    QTRY_VERIFY(visibleText("Blocked product benchmark") && visibleText("Product benchmark prerequisite missing"));
+    auto *benchmark = window.findChild<QWidget *>("benchmarkWorkspace");
+    QVERIFY(benchmark && benchmark->isVisible());
+    QVERIFY(!benchmark->findChild<QPushButton *>("verificationPreview")->isEnabled());
+    QCOMPARE(requests(target, "action:Preview\n"), 0);
     QCOMPARE(requests(target, "action:Run\n"), 0);
 }
 

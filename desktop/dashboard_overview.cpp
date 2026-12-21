@@ -128,8 +128,6 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
             overview.issues.append({OverviewIssueKind::PlanBlocked, title, detail, link});
         } else if (failed > 0) {
             overview.issues.append({OverviewIssueKind::CriteriaFailed, title, {}, link, failed});
-        } else if (verified) {
-            overview.issues.append({OverviewIssueKind::EvidenceReview, title, {}, link});
         }
         if (stale > 0 && !id.isEmpty()) {
             reverify.count += stale;
@@ -164,6 +162,7 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
 void projectCheckpoints(DevelopmentOverview &overview, const OverviewSources &sources)
 {
     overview.checkpointsInScope = sources.repository.isEmpty() || sameRepository(sources.repository, sources.workspace);
+    overview.checkpointsLimitedScope = sources.multipleRepositories;
     if (!overview.checkpointsInScope) return;
     const auto checks = data(sources.checkpoints);
     const auto discovery = checks.value("discovery").toObject();
@@ -177,8 +176,6 @@ void projectCheckpoints(DevelopmentOverview &overview, const OverviewSources &so
             if (!value.toString().isEmpty() && !reasons.contains(value.toString())) reasons.append(value.toString());
         }
         if (!reasons.isEmpty()) overview.checkpointRead.reason = reasons.join(" · ");
-    } else if (sources.multipleRepositories && overview.checkpointRead.state == OverviewReadState::Ready) {
-        overview.checkpointRead.state = OverviewReadState::Incomplete;
     }
     QSet<QString> open;
     QSet<QString> ambiguous;
@@ -287,7 +284,7 @@ void projectCapabilities(DevelopmentOverview &overview, const OverviewSources &s
             const auto type = capability.value("kind").toString();
             overview.issues.append({OverviewIssueKind::Prerequisite, capability.value("label").toString(id),
                 capability.value("reason").toString(),
-                {type == "software-benchmark" ? "Benchmark" : "Quality", id, repository}, 1, type});
+                {type == "software-benchmark" ? "Benchmark" : "Quality", id, repository, result.value("revision").toString()}, 1, type});
         }
     }
 }
