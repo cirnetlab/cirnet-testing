@@ -21,6 +21,7 @@ QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, i
 
 DashboardComboBox::DashboardComboBox(QWidget *parent) : QComboBox(parent)
 {
+    setMaxVisibleItems(8);
     setSizeAdjustPolicy(AdjustToMinimumContentsLengthWithIcon);
     setMinimumContentsLength(6);
     connect(this, &QComboBox::currentTextChanged, this, &QWidget::updateGeometry);
@@ -97,6 +98,7 @@ void DashboardComboBox::showPopup()
 {
     auto *options = view();
     options->setTextElideMode(Qt::ElideRight);
+    options->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     const int chrome = options->frameWidth() * 2 + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, options);
     const int preferred = qMax(width(), options->sizeHintForColumn(modelColumn()) + chrome);
     options->setMinimumWidth(qMin(preferred, screen()->availableGeometry().width() - chrome));

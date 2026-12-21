@@ -2776,6 +2776,26 @@ void DashboardTest::localizedTextLayout()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *navigation = window.findChild<QListWidget *>("navigation");
     QVERIFY(navigation);
+    auto *overviewScope = window.findChild<QComboBox *>("overviewRepository");
+    QVERIFY(overviewScope);
+    for (int i = 0; i < 32; ++i) overviewScope->addItem(QString("Fixture repository %1").arg(i));
+    for (auto *combo : {overviewScope, window.findChild<QComboBox *>("settingsFont")}) {
+        QVERIFY(combo);
+        if (combo != overviewScope) {
+            navigation->setCurrentRow(11);
+            window.findChild<QToolButton *>("settingsAdvanced")->click();
+        }
+        QVERIFY(combo->isVisible());
+        combo->showPopup();
+        auto *view = combo->view();
+        QTRY_VERIFY(view->isVisible());
+        QVERIFY(view->height() <= window.height() / 2);
+        QTRY_VERIFY(view->verticalScrollBar()->isVisible());
+        QVERIFY(view->verticalScrollBar()->maximum() > 0);
+        view->scrollToBottom();
+        QCOMPARE(view->verticalScrollBar()->value(), view->verticalScrollBar()->maximum());
+        combo->hidePopup();
+    }
     navigation->setCurrentRow(8);
     auto *reportTabs = window.findChild<QTabWidget *>("reportTabs");
     QVERIFY(reportTabs);

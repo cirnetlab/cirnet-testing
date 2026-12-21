@@ -3151,7 +3151,7 @@ void Dashboard::applyAppearance()
         QToolButton#verificationConfiguration, QToolButton#benchmarkTechnicalDetails, QMenu {
             background: @panel@; border: 1px solid @line@; border-radius: 7px; padding: @controlPadding@;
         }
-        QComboBox { padding-right: 30px; min-height: 18px; }
+        QComboBox { padding-right: 30px; min-height: 18px; combobox-popup: 0; }
         QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right;
             width: 27px; border: 0; background: transparent; }
         QComboBox::down-arrow, QHeaderView::down-arrow {
@@ -3271,6 +3271,7 @@ void Dashboard::applyAppearance()
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
         QScrollBar:vertical { width: 11px; background: transparent; margin: 0; }
         QScrollBar::handle:vertical { background: @line@; min-height: 24px; border-radius: 5px; }
+        QComboBox QScrollBar::handle:vertical { background: @muted@; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
     )");
