@@ -636,8 +636,10 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QTRY_VERIFY_WITH_TIMEOUT(find("life-plan"), 30000);
     const auto invokeAction = [&](const QString &id, const char *action, QMessageBox::StandardButton answer,
                                   const QString &detail = {}) {
+        const auto *refresh = list->parentWidget()->findChild<QPushButton *>("planReload");
+        if (!refresh || !QTest::qWaitFor([&] { return list->isVisible() && refresh->isEnabled() && find(id); }, 30000))
+            return false;
         auto *item = find(id);
-        if (!item) return false;
         list->scrollToItem(item);
         const auto point = list->visualItemRect(item).center();
         bool acted = false, observed = false;
