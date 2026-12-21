@@ -120,6 +120,7 @@ private slots:
     void developmentOverview();
     void developmentOverviewProjection();
     void developmentOverviewRepositoryScope();
+    void planningTree();
     void repositoryRegistry();
     void shellAndMonitoring();
     void localizedTextLayout_data();
@@ -2167,8 +2168,16 @@ void DashboardTest::independentWorkflow()
     navigation->setCurrentRow(2);
     auto *editor = reopened.findChild<QWidget *>("planningWorkspace");
     QVERIFY(editor);
-    QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton *>("planRecord-headless-verification"), 30000);
-    editor->findChild<QPushButton *>("planRecord-headless-verification")->click();
+    auto *planTree = editor->findChild<QTreeWidget *>("planGroupedList");
+    const auto row = [planTree] {
+        for (QTreeWidgetItemIterator it(planTree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole) == "headless-verification") return *it;
+        return static_cast<QTreeWidgetItem *>(nullptr);
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(row(), 30000);
+    planTree->setCurrentItem(row());
+    planTree->setFocus();
+    QTest::keyClick(planTree, Qt::Key_Space);
     QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<QPushButton *>("planEdit")->isVisible(), 30000);
     editor->findChild<QPushButton *>("planEdit")->click();
     auto *planId = editor->findChild<QLineEdit *>("planId");
@@ -4151,6 +4160,77 @@ void DashboardTest::developmentOverviewRepositoryScope()
     QCOMPARE(navigation->currentRow(), 0);
     QCOMPARE(requests(target, "action:Preview\n"), 0);
     QCOMPARE(requests(target, "action:Run\n"), 0);
+}
+
+void DashboardTest::planningTree()
+{
+    QTemporaryDir fixture(root_.filePath("planning-XXXXXX"));
+    QVERIFY(fixture.isValid());
+    const QDir workspace(fixture.path());
+    QVERIFY(workspace.mkpath("desktop") && workspace.mkpath("scripts"));
+    for (const auto &path : {"desktop/read-core.ps1", "scripts/development-plan.ps1", "planning-tree-fixture"}) {
+        QFile file(workspace.filePath(path));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    auto connection = connection_;
+    connection.repository = fixture.path();
+    QSettings preferences(workspace.filePath("settings.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection, preferences);
+    window.resize(1100, 780);
+    window.show();
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
+    auto *tree = window.findChild<QTreeWidget *>("planGroupedList");
+    auto *search = window.findChild<QLineEdit *>("planSearch");
+    auto *filters = window.findChild<QComboBox *>("planRepositoryFilter");
+    auto *status = window.findChild<QComboBox *>("planStatusFilter");
+    auto *refresh = window.findChild<QPushButton *>("planReload");
+    const auto row = [tree](const QString &id) {
+        for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole) == id) return *it;
+        return static_cast<QTreeWidgetItem *>(nullptr);
+    };
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QTRY_VERIFY(row("plan-398") && refresh->isEnabled());
+    qInfo() << "400-plan IPC fixture loaded in" << elapsed.elapsed() << "ms";
+    QCOMPARE(row("plan-1")->text(2), "Verified");
+    QCOMPARE(row("plan-2")->text(2), "Reverification needed");
+    QCOMPARE(row("plan-3")->text(2), "Unverified");
+    QCOMPARE(row("milestone")->childCount(), 399);
+    const auto *tab = window.findChild<QTabBar *>("planListTabs");
+    QVERIFY(tab->tabText(3).endsWith("400"));
+    filters->setCurrentIndex(filters->findData("cirnetlab/cirnet-testing"));
+    QVERIFY(!row("plan-0")->isHidden() && !row("plan-1")->isHidden() && row("plan-399")->isHidden());
+    QVERIFY(tab->tabText(3).endsWith("399"));
+    filters->setCurrentIndex(filters->findData("organization"));
+    QVERIFY(!row("roadmap")->isHidden() && row("plan-1")->isHidden());
+    filters->setCurrentIndex(0);
+    status->setCurrentIndex(status->findData("verified"));
+    QVERIFY(!row("plan-1")->isHidden() && row("plan-2")->isHidden());
+    status->setCurrentIndex(0);
+    auto *roadmap = row("roadmap");
+    tree->setCurrentItem(roadmap);
+    roadmap->setExpanded(false);
+    refresh->click();
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(tree->currentItem(), roadmap);
+    QVERIFY(!roadmap->isExpanded());
+    search->setText("plan-398");
+    QTRY_VERIFY(roadmap->isExpanded());
+    QVERIFY(!row("plan-398")->isHidden() && row("plan-397")->isHidden());
+    QCOMPARE(row("plan-398")->parent(), row("milestone"));
+    search->clear();
+    QTRY_VERIFY(!roadmap->isExpanded());
+    roadmap->setExpanded(true);
+    tree->setCurrentItem(row("plan-398"));
+    tree->scrollToItem(row("plan-398"));
+    const auto scroll = tree->verticalScrollBar()->value();
+    QVERIFY(scroll > 0);
+    refresh->click();
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(tree->currentItem(), row("plan-398"));
+    QCOMPARE(tree->verticalScrollBar()->value(), scroll);
 }
 
 void DashboardTest::repositoryRegistry()

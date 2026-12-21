@@ -1927,6 +1927,8 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             const auto paths = repositories_->registeredPaths();
             for (auto *view : {activity_, reports_})
                 if (view) view->setRepositoryChoices(paths);
+            if (auto *roadmap = workspaces_.value("Roadmap"))
+                setPlanningRepositories(roadmap->findChild<QWidget *>("planningWorkspace"), repositories_->registeredRepositories());
             if (showsCurrentDevelopment()) overviewScopeTimer_.start();
         });
         connect(repositories_, &RepositoryWorkspace::discoveryChanged, this, [this] {
@@ -1985,6 +1987,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                     refreshProgressView(progress, DashboardLoad::Background, true);
             });
             auto *archive = new QPushButton(label("Historical tasks", "Nhiệm vụ lịch sử"));
+            if (repositories_) setPlanningRepositories(planning, repositories_->registeredRepositories());
             archive->setObjectName("legacyTaskRecords");
             connect(archive, &QPushButton::clicked, this, [this] { navigate("Tasks"); });
             planning->findChild<DashboardControlRow *>("planToolbar")->insertWidget(0, archive);
@@ -3057,7 +3060,6 @@ void Dashboard::applyAppearance()
     const QFontMetrics interfaceMetrics(font);
     table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
     const auto rowLine = interfaceMetrics.height();
-    theme["planEntryHeight"] = QString::number(rowLine * 2 + 10) + "px";
     theme["searchTitleSize"] = relativeText(1.2);
     theme["panelTitleSize"] = relativeText(1.275);
     theme["brandSize"] = relativeText(1.65);
@@ -3088,9 +3090,6 @@ void Dashboard::applyAppearance()
         QAbstractItemView::item:focus { border-color: @focus@; }
         QFrame#rail { background: #0c203a; }
         QWidget#workspaceSearchPanel { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
-        QFrame#planSummaryCard {
-            background: @soft@; border: 1px solid @line@; border-radius: 8px;
-        }
         QWidget#planningScrollSurface, QScrollArea#benchmarkMeasurementsScroll,
         QWidget#benchmarkMeasurementsViewport { background: @panel@; }
         QFrame#benchmarkMetric {
@@ -3098,7 +3097,7 @@ void Dashboard::applyAppearance()
         }
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
-        QFrame#planListHeading { background: @soft@; border: 0; border-radius: 5px; }
+        QTreeWidget#planGroupedList { background: @panel@; border: 1px solid @line@; border-radius: 6px; }
         QFrame#progressSummary, QFrame#progressDetailPanel {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
@@ -3121,29 +3120,11 @@ void Dashboard::applyAppearance()
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus { border-color: @focus@; }
-        QFrame#planListLine { border: 0; border-bottom: 1px solid @line@; }
-        #planningWorkspace QPushButton[planRow="true"], #planningWorkspace QPushButton[planMore="true"] {
-            background: transparent; padding: 0; border: 1px solid transparent;
-        }
-        #planningWorkspace QPushButton[planMore="true"], #planningWorkspace QPushButton#planDetailMenu {
+        #planningWorkspace QPushButton#planDetailMenu {
             font-size: @planMenuSize@; font-weight: 700;
         }
-        #planningWorkspace QPushButton[planTwoLines="true"] { min-height: @planEntryHeight@; }
         #planningWorkspace QPushButton#planRelatedRecord { text-align: left; padding: 4px 8px; }
-        #planningWorkspace QPushButton[planRow="true"]:hover, #planningWorkspace QPushButton[planMore="true"]:hover {
-            background: @soft@;
-        }
-        #planningWorkspace QPushButton[planRow="true"]:focus, #planningWorkspace QPushButton[planMore="true"]:focus {
-            border-color: @focus@;
-        }
         QLabel#planDetailLabel { font-weight: 650; }
-        QLabel#planListStatus, QLabel#planListProgress { color: @muted@; padding: 0 5px; }
-        QLabel#planListStatus[positive="true"], QLabel#planListProgress[positive="true"] { color: @good@; font-weight: 650; }
-        QToolButton[planDisclosure="true"], QToolButton[planDisclosure="true"]:checked {
-            border: 1px solid transparent; background: transparent;
-        }
-        QToolButton[planDisclosure="true"]:hover { background: @soft@; }
-        QToolButton[planDisclosure="true"]:focus { border-color: @focus@; }
         QPushButton[planTypeCard="true"] { min-height: 38px; }
         QPushButton[planTypeCard="true"]:checked { background: @selection@; border-color: @focus@; }
         QLabel#planDetailValue { padding-bottom: 7px; }

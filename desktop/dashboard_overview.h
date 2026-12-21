@@ -6,6 +6,8 @@
 #include <QString>
 #include <optional>
 
+QString planningRepositoryKey(const QString &repository);
+
 struct OverviewLink {
     QString route, record, repository, revision;
     bool operator==(const OverviewLink &) const = default;

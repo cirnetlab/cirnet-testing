@@ -55,10 +55,23 @@ enables that same scope. Imported Context records are read-only. See
 
 ### Archive, delete and restore planning records
 
+The working catalog shows roadmaps, milestones and plans in a tree. Plans
+can also stand alone. Search opens ancestors of matching plans. Refresh
+preserves selection, scroll position and expanded branches. Use the record
+tabs and the repository, development status and planning status filters
+to narrow the list. Repository shorthand and its CIRNETLAB-qualified
+identity share a filter. Organization-wide plans have their own scope.
+
+Roadmap & Plans and the Development Overview share the ledger's development
+status. **Verified** requires applicable PASS evidence for each criterion.
+**Reverification needed** identifies affected criteria with stale evidence.
+The approval label and lifecycle are displayed separately. Open the record
+to inspect its requirements, criteria and recorded history.
+
 Right-click a roadmap, milestone or plan in **Roadmap & Plans**. **Archive**
 removes a retired record from the working catalog. **Delete** moves it to the
 same recovery view as a soft-deleted record. Existing revisions, progress
-and evidence stay in the ledger. Select **Archived and deleted** to inspect
+and evidence stay in the ledger. Select **History** to inspect
 an inactive record and use **Restore** to return it to the working catalog
 with its saved approval state.
 

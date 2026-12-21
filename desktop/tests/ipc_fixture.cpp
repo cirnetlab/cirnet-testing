@@ -173,6 +173,22 @@ int main(int argc, char **argv)
         QJsonObject result;
         if (action == "List")
             result = {{"basis", QString(64, 'a')}, {"records", QJsonArray{}}};
+        if (action == "List" && QFileInfo::exists(root.filePath("planning-tree-fixture"))) {
+            QJsonArray records{QJsonObject{{"id", "roadmap"}, {"kind", "roadmap"}, {"title", "Roadmap"}},
+                QJsonObject{{"id", "milestone"}, {"kind", "milestone"}, {"title", "Milestone"}, {"parentId", "roadmap"}}};
+            QJsonArray metrics;
+            for (int i = 0; i < 400; ++i) {
+                const auto id = QString("plan-%1").arg(i);
+                const auto repo = i == 399 ? "another/cirnet-testing" : i % 2 == 0 ? "cirnet-testing" : "cirnetlab/cirnet-testing";
+                QJsonObject plan{{"id", id}, {"kind", "plan"}, {"title", id}, {"repository", repo},
+                                 {"order", i}, {"status", "approved"}, {"parentId", i < 399 ? "milestone" : ""}};
+                records.append(plan);
+                metrics.append(QJsonObject{{"id", id}, {"state", i == 1 ? "verified" : i == 2 ? "reverification-needed" : "unverified"}});
+            }
+            result.insert("records", records);
+            result.insert("planningState", QJsonObject{{"planMetrics", metrics}});
+            result.insert("progress", QJsonArray{QJsonObject{{"planId", "plan-2"}, {"entry", QJsonObject{{"status", "verified"}}}}});
+        }
         if (action == "List" && QFileInfo::exists(root.filePath("localized-progress"))) {
             const QJsonObject entry{{"status", "verified"}, {"summary", "Verified the translated filter captions."}};
             result.insert("progress", QJsonArray{QJsonObject{{"planId", "localized-text"},

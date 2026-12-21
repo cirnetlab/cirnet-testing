@@ -112,6 +112,8 @@ try {
     }
     $savedPlan = (Save-Plan $savedMilestone.basis $plan).result
     Assert-True ($savedPlan.record.scope -ceq 'repository') 'A referenced specification changed the plan scope.'
+    $planningView = (Invoke-Plan List @{}).result.planningState.planMetrics | Where-Object id -CEQ 'fixture-plan'
+    Assert-True ($planningView.state -ceq 'not-started' -and $planningView.criteriaUnverified -eq 2) 'A plan without progress was not classified as not started.'
     $context = (Invoke-Plan Context @{ id = 'fixture-plan' }).result
     Assert-True ($context.approvedScope.revision -ceq $head -and $context.record.checkpointKey -ceq 'fixture-task') 'Headless context omitted scope or checkpoint.'
     Assert-True ($context.references[0] -ceq 'en/rules/coding.md') 'Applicable references were omitted.'
@@ -142,6 +144,8 @@ try {
     $plan.order = 20
     $reordered = (Save-Plan $progress.basis $plan).result
     Assert-True ($reordered.affectedEvidence.Count -eq 0) 'Title or order invalidated existing evidence.'
+    $planningView = (Invoke-Plan List @{}).result.planningState.planMetrics | Where-Object id -CEQ 'fixture-plan'
+    Assert-True ($planningView.state -ceq 'verified' -and $planningView.criteriaPassed -eq 2) 'Current plan evidence was lost after an editorial change.'
     $plan.requirements[0].text = 'Amended requirement A'
     $revised = (Save-Plan $reordered.basis $plan).result
     Assert-True ($revised.affectedEvidence.Count -eq 1 -and $revised.affectedEvidence[0].criterionId -ceq 'a') 'A linked amendment did not identify only affected evidence.'
@@ -149,6 +153,8 @@ try {
         $revised.amendment.changedCriteria[0] -ceq 'a') 'A material amendment did not report its affected acceptance criterion.'
 
     Assert-True (-not $revised.progress[0].evidence[0].applicable -and $revised.progress[0].evidence[1].applicable) 'A retained observation was dropped or invalidated too broadly.'
+    $planningView = (Invoke-Plan List @{}).result.planningState.planMetrics | Where-Object id -CEQ 'fixture-plan'
+    Assert-True ($planningView.state -ceq 'reverification-needed' -and $planningView.criteriaStale -eq 1 -and $planningView.criteriaPassed -eq 1) 'The shared planning state invalidated the wrong criteria.'
     Assert-True ($revised.history.Count -eq 2 -and $revised.history[0].record.title -ceq 'Check fixture behavior') 'Previous plan revisions were lost.'
     Assert-True ($revised.history[0].record.requirements[0].text -ceq 'Requirement A') 'Previous requirements were overwritten.'
 

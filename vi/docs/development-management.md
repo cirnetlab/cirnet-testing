@@ -53,11 +53,24 @@ phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. 
 
 ### Lưu trữ, xóa mềm và khôi phục hồ sơ kế hoạch
 
+Danh sách làm việc trình bày lộ trình, mốc và kế hoạch theo cây. Kế hoạch
+có thể đứng độc lập. Tìm kiếm mở các nhánh cha của kế hoạch phù hợp. Làm
+mới giữ mục đang chọn, vị trí cuộn và các nhánh đã mở. Dùng tab loại hồ sơ
+và các bộ lọc kho mã, trạng thái phát triển, trạng thái kế hoạch để thu hẹp
+danh sách. Tên ngắn và định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung
+một mục lọc. Kế hoạch toàn tổ chức có phạm vi riêng.
+
+Lộ trình và kế hoạch dùng chung trạng thái phát triển từ sổ quản lý với
+Tổng quan phát triển. **Đã kiểm chứng** yêu cầu bằng chứng PASS còn áp dụng
+cho từng tiêu chí. **Cần kiểm chứng lại** chỉ ra các tiêu chí có bằng chứng
+đã cũ. Trạng thái phê duyệt và vòng đời hiển thị riêng. Mở hồ sơ để xem yêu
+cầu, tiêu chí và lịch sử đã ghi nhận.
+
 Nhấp phải vào lộ trình, mốc hoặc kế hoạch trong **Lộ trình và kế hoạch**.
 **Lưu trữ** đưa hồ sơ đã ngừng sử dụng ra khỏi danh sách làm việc. **Xóa
 mềm** đưa hồ sơ vào cùng danh sách khôi phục với trạng thái đã xóa. Các phiên
-bản, tiến độ và bằng chứng vẫn được lưu trong sổ quản lý. Chọn **Đã lưu trữ
-và đã xóa** để xem hồ sơ, rồi dùng **Khôi phục** để đưa hồ sơ về danh sách
+bản, tiến độ và bằng chứng vẫn được lưu trong sổ quản lý. Chọn **Lịch sử**
+để xem hồ sơ, rồi dùng **Khôi phục** để đưa hồ sơ về danh sách
 làm việc với trạng thái phê duyệt đã lưu.
 
 Hộp thoại xác nhận hiển thị hồ sơ, phiên bản và trạng thái đích. Lưu trữ và
@@ -760,4 +773,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 070ea55d0dd386467552f840abc13d8bbdfb8724cc8c99192a59d34ff585ab55 -->
+<!-- source-sha256: 0b8c7accf88984742a1347abd2b50474424d6c0339c141ffb4cf91d0db366662 -->

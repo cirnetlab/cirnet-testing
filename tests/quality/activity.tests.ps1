@@ -53,17 +53,7 @@ function Activity($Request, [int]$ExpectedExit = 0) {
 }
 
 function Assert-WorkingPlanMetrics {
-    $bridge = Join-Path $repo 'desktop/read-core.ps1'
-    $tokens = $null
-    $errors = $null
-    $ast = [Management.Automation.Language.Parser]::ParseFile($bridge, [ref]$tokens, [ref]$errors)
-    if ($errors) { throw 'Dashboard bridge syntax rejected.' }
-    $projection = $ast.Find({
-        param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-WorkingPlanMetrics'
-    }, $false)
-    if (!$projection) { throw 'Dashboard bridge omits the working plan projection.' }
-    . ([scriptblock]::Create($projection.Extent.Text))
+    Import-Module (Join-Path $repo 'scripts/management/DevelopmentPlan.psm1') -ErrorAction Stop
     $criterion = @{ id = 'criterion-1' }
     $snapshot = @{
         records = @(
@@ -86,7 +76,7 @@ function Assert-WorkingPlanMetrics {
             @{ planId = 'ready'; entry = @{ status = 'implemented' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $true; basisStatus = 'current'; result = 'FAIL' }) }
         )
     }
-    $metrics = Get-WorkingPlanMetrics $snapshot
+    $metrics = & (Get-Module DevelopmentPlan) { param($inputSnapshot) Get-WorkingPlanMetrics $inputSnapshot } $snapshot
     $stale = $metrics.planMetrics | Where-Object id -CEQ 'blocked'
     $unverified = $metrics.planMetrics | Where-Object id -CEQ 'active'
     if ($metrics.activePlans -ne 1 -or $metrics.blockedPlans -ne 1 -or $metrics.technicallyVerifiedPlans -ne 1 -or

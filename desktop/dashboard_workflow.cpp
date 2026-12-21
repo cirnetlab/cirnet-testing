@@ -6,6 +6,7 @@
 #include "dashboard_process.h"
 #include "dashboard_icons.h"
 #include "dashboard_registry.h"
+#include "dashboard_overview.h"
 #include "dashboard_revision_picker.h"
 #include "dashboard_telemetry.h"
 #include <QResizeEvent>
@@ -50,6 +51,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QHeaderView>
@@ -518,133 +520,65 @@ QString planningDateLabel(const QString &timestamp, const QTimeZone &zone)
     return date.isValid() ? date.toString("yyyy-MM-dd HH:mm t") : timestamp;
 }
 
-class PlanningRecordButton final : public QPushButton {
+enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans, History };
+enum PlanningColumn { RecordColumn, RepositoryColumn, DevelopmentColumn, ActionColumn };
+enum PlanningRole { RecordIdRole = Qt::UserRole, MetadataRole, RankRole, DevelopmentRole };
+
+class PlanningItem final : public QTreeWidgetItem {
 public:
-    PlanningRecordButton(QString title, QString metadata, QString kind)
-        : QPushButton(title + '\n' + metadata),
-          title_(std::move(title)), metadata_(std::move(metadata)), kind_(std::move(kind))
-    {
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    bool operator<(const QTreeWidgetItem &other) const override {
+        return data(RecordColumn, RankRole).toInt() < other.data(RecordColumn, RankRole).toInt();
+    }
+};
+
+class PlanningRows final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        return {QStyledItemDelegate::sizeHint(option, index).width(), option.fontMetrics.lineSpacing() * 2 + 10};
     }
 
-    QSize sizeHint() const override
-    {
-        auto size = QPushButton::sizeHint();
-        size.setHeight(qMax(size.height(), contentHeight() + 10));
-        return size;
-    }
-
-    QSize minimumSizeHint() const override { return sizeHint(); }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QStyleOptionButton option;
-        initStyleOption(&option);
-        option.text.clear();
-        QStylePainter painter(this);
-        painter.drawControl(QStyle::CE_PushButton, option);
-
-        const auto ink = palette().color(QPalette::ButtonText);
-        const auto heading = titleFont();
-        const QFontMetrics titleMetrics(heading);
-        paintTypeIcon(painter, ink);
-        auto area = rect().adjusted(31, (height() - contentHeight()) / 2, -8, 0);
-        area.setHeight(titleMetrics.height());
-        painter.setFont(heading);
-        painter.setPen(ink);
-        painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
-                         titleMetrics.elidedText(title_, Qt::ElideRight, area.width()));
-        const auto secondary = idFont();
-        const QFontMetrics idMetrics(secondary);
-        area.translate(0, titleMetrics.height() + 1);
-        area.setHeight(idMetrics.height());
-        auto muted = ink;
-        muted.setAlphaF(0.76);
-        painter.setFont(secondary);
-        painter.setPen(muted);
-        painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
-                         idMetrics.elidedText(metadata_, Qt::ElideRight, area.width()));
-    }
-
-private:
-    void paintTypeIcon(QPainter &painter, const QColor &ink) const
-    {
-        painter.save();
-        painter.translate(8, (height() - 16) / 2.0);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(ink, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        QPainterPath shape;
-        if (kind_ == "roadmap") {
-            shape.moveTo(1.5, 3); shape.lineTo(5.5, 1.5); shape.lineTo(10.5, 3);
-            shape.lineTo(14.5, 1.5); shape.lineTo(14.5, 13);
-            shape.lineTo(10.5, 14.5); shape.lineTo(5.5, 13); shape.lineTo(1.5, 14.5);
-            shape.closeSubpath();
-            shape.moveTo(5.5, 1.5); shape.lineTo(5.5, 13);
-            shape.moveTo(10.5, 3); shape.lineTo(10.5, 14.5);
-        } else if (kind_ == "milestone") {
-            shape.moveTo(3, 14.5); shape.lineTo(3, 2);
-            shape.cubicTo(7, -0.5, 9, 4, 13, 2);
-            shape.lineTo(13, 9);
-            shape.cubicTo(9, 11, 7, 6.5, 3, 9);
-        } else {
-            shape.addRoundedRect(QRectF(3, 1.5, 10, 13), 1.5, 1.5);
-            shape.moveTo(5.5, 6); shape.lineTo(10.5, 6);
-            shape.moveTo(5.5, 9.5); shape.lineTo(10.5, 9.5);
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        if (index.column() != RecordColumn) {
+            auto cell = option;
+            if (!(option.state & QStyle::State_Selected) && index.column() == DevelopmentColumn) {
+                const auto state = index.data(DevelopmentRole).toString();
+                const bool dark = cell.palette.color(QPalette::Base).lightness() < 128;
+                if (state == "verified") cell.palette.setColor(QPalette::Text, QColor(dark ? "#99edbb" : "#08683b"));
+                if (state == "reverification-needed" || state == "blocked")
+                    cell.palette.setColor(QPalette::Text, QColor(dark ? "#ffce91" : "#8e4505"));
+            }
+            QStyledItemDelegate::paint(painter, cell, index);
+            return;
         }
-        painter.drawPath(shape);
-        painter.restore();
+        QStyleOptionViewItem cell(option);
+        initStyleOption(&cell, index);
+        const auto title = cell.text;
+        cell.text.clear();
+        const auto *style = cell.widget ? cell.widget->style() : QApplication::style();
+        const auto area = style->subElementRect(QStyle::SE_ItemViewItemText, &cell, cell.widget).adjusted(4, 0, -5, 0);
+        style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
+        const auto ink = cell.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
+        painter->save();
+        painter->setClipRect(area);
+        auto heading = cell.font;
+        heading.setWeight(QFont::DemiBold);
+        painter->setFont(heading);
+        painter->setPen(ink);
+        const int height = cell.fontMetrics.lineSpacing();
+        const int top = area.center().y() - height;
+        painter->drawText(QRect(area.left(), top, area.width(), height), Qt::AlignVCenter,
+                          QFontMetrics(heading).elidedText(title, Qt::ElideRight, area.width()));
+        auto muted = ink;
+        muted.setAlphaF(0.78);
+        painter->setPen(muted);
+        painter->setFont(cell.font);
+        painter->drawText(QRect(area.left(), top + height, area.width(), height), Qt::AlignVCenter,
+                          cell.fontMetrics.elidedText(index.data(MetadataRole).toString(), Qt::ElideRight, area.width()));
+        painter->restore();
     }
-
-    QFont titleFont() const
-    {
-        auto result = font();
-        if (kind_ != "plan") result.setWeight(QFont::DemiBold);
-        return result;
-    }
-
-    QFont idFont() const
-    {
-        auto result = font();
-        if (result.pointSizeF() > 0) result.setPointSizeF(result.pointSizeF() * 0.87);
-        else result.setPixelSize(qMax(1, qRound(result.pixelSize() * 0.87)));
-        return result;
-    }
-
-    int contentHeight() const
-    {
-        return QFontMetrics(titleFont()).height() + QFontMetrics(idFont()).height() + 1;
-    }
-
-    QString title_, metadata_, kind_;
 };
-
-class PlanningColumn final : public QLabel {
-public:
-    PlanningColumn(const QString &text, QStringList labels) : QLabel(text), labels_(std::move(labels))
-    {
-        setTextFormat(Qt::PlainText);
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    }
-
-    QSize sizeHint() const override
-    {
-        auto size = QLabel::sizeHint();
-        auto strong = font();
-        strong.setWeight(QFont::Bold);
-        const QFontMetrics metrics(strong);
-        for (const auto &label : labels_)
-            size.setWidth(qMax(size.width(), metrics.horizontalAdvance(label) + 14));
-        return size;
-    }
-
-    QSize minimumSizeHint() const override { return sizeHint(); }
-
-private:
-    QStringList labels_;
-};
-
 
 class PlanningWorkspace final : public QWidget {
 public:
@@ -667,7 +601,18 @@ public:
         root->addWidget(status_);
         window()->installEventFilter(this);
         controls();
+        rebuildRoadmap();
         call("List", {});
+    }
+
+    void setRepositories(const QList<WorkspaceRepository> &bindings) {
+        const auto key = [](const WorkspaceRepository &binding) { return binding.identity.isEmpty() ? binding.path : binding.identity; };
+        if (registryRepositories_.size() == bindings.size()
+            && std::equal(registryRepositories_.cbegin(), registryRepositories_.cend(), bindings.cbegin(),
+                          [&](const auto &a, const auto &b) { return key(a) == key(b); })) return;
+        registryRepositories_ = bindings;
+        updateRepositoryChoices();
+        rebuildRoadmap();
     }
 
     void retranslate(bool vietnamese) {
@@ -684,7 +629,7 @@ public:
             for (int index = 0; index < combo->count(); ++index)
                 combo->setItemText(index, translate(combo->itemText(index)));
         }
-        for (int i = 0; i < tabs_->count(); ++i) tabs_->setTabText(i, translate(tabs_->tabText(i)));
+        updateRepositoryChoices();
 
         editorHeading_->setText(loaded_.isEmpty() ? copy_("Create new record", "Tạo hồ sơ mới")
                                                   : copy_("Edit planning record", "Sửa hồ sơ kế hoạch"));
@@ -703,6 +648,15 @@ public:
     }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        auto *header = catalog_->header();
+        const int width = catalog_->width();
+        header->resizeSection(RepositoryColumn, qBound(70, width / 5, 230));
+        const int status = fontMetrics().horizontalAdvance(progressName("reverification-needed")) + 24;
+        header->resizeSection(DevelopmentColumn, qBound(85, width / 3, qMax(165, status)));
+    }
+
     void showEvent(QShowEvent *event) override {
         QWidget::showEvent(event);
         if (!detailResult_.isEmpty() && displayZone_ != planningTimeZone(preferences_).id()) renderDetail();
@@ -717,7 +671,7 @@ protected:
     }
 
 private:
-    using Rows = QList<QJsonObject>;
+
 
     void buildList() {
         auto *page = new QWidget;
@@ -734,22 +688,6 @@ private:
         reload_ = button(actions, copy_("Refresh", "Làm mới"), "planReload");
         add_ = button(actions, copy_("+ New", "+ Thêm"), "planNew", true);
         layout->addLayout(actions);
-        auto *summary = new QHBoxLayout;
-        int index = 0;
-        for (const auto &name : {copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
-                                  copy_("Development plans", "Kế hoạch phát triển")}) {
-            auto *surface = new QFrame;
-            surface->setObjectName("planSummaryCard");
-            auto *column = new QVBoxLayout(surface);
-            column->setContentsMargins(10, 4, 10, 4);
-            column->setSpacing(1);
-            column->addWidget(caption(name));
-            counts_[index] = caption("0", "panelTitle");
-            counts_[index++]->setAccessibleName(name);
-            column->addWidget(counts_[index - 1]);
-            summary->addWidget(surface, 1);
-        }
-        layout->addLayout(summary);
         auto *filters = new DashboardControlRow;
         filters->setSpacing(7);
         search_ = new QLineEdit;
@@ -758,13 +696,23 @@ private:
         search_->setPlaceholderText(copy_("Search title, ID or repository", "Tìm tiêu đề, ID hoặc kho mã"));
         search_->setAccessibleName(copy_("Search planning records", "Tìm hồ sơ kế hoạch"));
         filters->addWidget(search_, 1);
+        repositoryFilter_ = new DashboardComboBox;
+        repositoryFilter_->setObjectName("planRepositoryFilter");
+        repositoryFilter_->setMinimumContentsLength(12);
+        filters->addWidget(repositoryFilter_);
         stateFilter_ = new DashboardComboBox;
         stateFilter_->setObjectName("planStatusFilter");
-        stateFilter_->setAccessibleName(copy_("Filter by status", "Lọc theo trạng thái"));
+        stateFilter_->setAccessibleName(copy_("Filter by development status", "Lọc theo trạng thái phát triển"));
         stateFilter_->addItem(copy_("All statuses", "Mọi trạng thái"));
-        stateFilter_->addItem(copy_("Draft", "Bản nháp"), "draft");
-        stateFilter_->addItem(copy_("Approved", "Đã duyệt"), "approved");
+        for (const auto *state : {"not-started", "in-progress", "blocked", "implemented", "verified", "reverification-needed", "unverified"})
+            stateFilter_->addItem(progressName(state), QString::fromLatin1(state));
         filters->addWidget(stateFilter_);
+        approvalFilter_ = new DashboardComboBox;
+        approvalFilter_->setObjectName("planApprovalFilter");
+        approvalFilter_->addItem(copy_("All planning states", "Mọi trạng thái kế hoạch"));
+        approvalFilter_->addItem(approvalName("draft"), "draft");
+        approvalFilter_->addItem(approvalName("approved"), "approved");
+        filters->addWidget(approvalFilter_);
         lifecycleFilter_ = new DashboardComboBox;
         lifecycleFilter_->setObjectName("planLifecycleFilter");
         lifecycleFilter_->setAccessibleName(copy_("Filter by lifecycle", "Lọc theo vòng đời"));
@@ -785,26 +733,65 @@ private:
         tabs_->setObjectName("planListTabs");
         tabs_->setAccessibleName(copy_("Record type and archive", "Loại hồ sơ và lưu trữ"));
         tabs_->setExpanding(false);
-        for (const auto &name : {copy_("All plans", "Tất cả"), copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
-                                  copy_("Archived and deleted", "Đã lưu trữ và đã xóa")})
-            tabs_->addTab(name);
+        tabs_->setUsesScrollButtons(true);
+        for (int i = AllRecords; i <= History; ++i) tabs_->addTab({});
         layout->addWidget(tabs_);
-        catalogScroll_ = planningScroll(page, "planGroupedList");
-        layout->addWidget(catalogScroll_, 1);
+        catalog_ = new QTreeWidget;
+        catalog_->setObjectName("planGroupedList");
+        catalog_->setColumnCount(4);
+        catalog_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        catalog_->setUniformRowHeights(true);
+        catalog_->setMouseTracking(true);
+        catalog_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        catalog_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        catalog_->setContextMenuPolicy(Qt::CustomContextMenu);
+        catalog_->setItemDelegate(new PlanningRows(catalog_));
+        auto *header = catalog_->header();
+        header->setStretchLastSection(false);
+        header->setSectionResizeMode(RecordColumn, QHeaderView::Stretch);
+        header->setSectionResizeMode(RepositoryColumn, QHeaderView::Fixed);
+        header->setSectionResizeMode(DevelopmentColumn, QHeaderView::Fixed);
+        header->setSectionResizeMode(ActionColumn, QHeaderView::ResizeToContents);
+        layout->addWidget(catalog_, 1);
+        listSummary_ = caption({}, "planListEmpty");
+        layout->addWidget(listSummary_);
+        const auto open = [this](QTreeWidgetItem *item) {
+            if (item && !item->isHidden()) focusRecord(item->data(RecordColumn, RecordIdRole).toString());
+        };
+        connect(catalog_, &QTreeWidget::itemActivated, this, [open](auto *item, int column) {
+            if (column != ActionColumn) open(item);
+        });
+        auto *space = new QShortcut(QKeySequence(Qt::Key_Space), catalog_);
+        connect(space, &QShortcut::activated, this, [this, open] { open(catalog_->currentItem()); });
+        connect(catalog_, &QTreeWidget::itemClicked, this, [this](auto *item, int column) {
+            if (column == ActionColumn)
+                showRoadmapMenu(item->data(RecordColumn, RecordIdRole).toString(), QCursor::pos());
+        });
+        connect(catalog_, &QWidget::customContextMenuRequested, this, [this](const QPoint &point) {
+            if (const auto *item = catalog_->itemAt(point))
+                showRoadmapMenu(item->data(RecordColumn, RecordIdRole).toString(), catalog_->viewport()->mapToGlobal(point));
+        });
+        connect(catalog_, &QTreeWidget::itemExpanded, this, [this](auto *item) {
+            collapsed_.remove(item->data(RecordColumn, RecordIdRole).toString());
+        });
+        connect(catalog_, &QTreeWidget::itemCollapsed, this, [this](auto *item) {
+            collapsed_.insert(item->data(RecordColumn, RecordIdRole).toString());
+        });
         auto *debounce = new QTimer(this);
         debounce->setSingleShot(true);
         debounce->setInterval(100);
         connect(search_, &QLineEdit::textChanged, debounce, qOverload<>(&QTimer::start));
         connect(debounce, &QTimer::timeout, this, &PlanningWorkspace::rebuildRoadmap);
         connect(tabs_, &QTabBar::currentChanged, this, [this] {
-            const bool inactive = tabs_->currentIndex() == 3;
+            const bool inactive = tabs_->currentIndex() == History;
             stateFilter_->setVisible(!inactive);
+            approvalFilter_->setVisible(!inactive);
             lifecycleFilter_->setVisible(inactive);
 
             rebuildRoadmap();
             controls();
         });
-        for (auto *filter : {stateFilter_, lifecycleFilter_, sort_})
+        for (auto *filter : {repositoryFilter_, stateFilter_, approvalFilter_, lifecycleFilter_, sort_})
             connect(filter, &QComboBox::currentIndexChanged, this, &PlanningWorkspace::rebuildRoadmap);
         connect(reload_, &QPushButton::clicked, this, [this] { call("List", {}); });
         connect(add_, &QPushButton::clicked, this, [this] { newRecord(); });
@@ -1058,6 +1045,9 @@ QString kindName(const QString &kind) const {
         if (state == "implemented") return copy_("Implemented", "Đã triển khai");
         if (state == "in-progress") return copy_("In progress", "Đang thực hiện");
         if (state == "blocked") return copy_("Blocked", "Bị chặn");
+        if (state == "not-started") return copy_("Not started", "Chưa bắt đầu");
+        if (state == "unverified") return copy_("Unverified", "Chưa kiểm chứng");
+        if (state == "reverification-needed") return copy_("Reverification needed", "Cần kiểm chứng lại");
         return QStringLiteral("—");
     }
 
@@ -1066,9 +1056,11 @@ QString kindName(const QString &kind) const {
         dirty_ = needsReview_ = false;
         views_->setCurrentWidget(listPage_);
         controls();
-        if (auto *row = catalogScroll_->findChild<QPushButton *>("planRecord-" + loaded_.value("id").toString()))
-            row->setFocus();
-        else search_->setFocus();
+        if (auto *row = items_.value(loaded_.value("id").toString()); row && !row->isHidden()) {
+            catalog_->setCurrentItem(row);
+            catalog_->scrollToItem(row);
+            catalog_->setFocus();
+        }        else search_->setFocus();
     }
 
     void updateEditorKind(const QString &requested = {}) {
@@ -1168,14 +1160,18 @@ QString kindName(const QString &kind) const {
     void renderDetail() {
         const auto zone = planningTimeZone(preferences_);
         displayZone_ = zone.id();
-        const auto record = detailResult_.value("record").toObject();
+        auto record = detailResult_.value("record").toObject();
         const auto metadata = detailResult_.value("recordMeta").toObject();
+        record.insert("meta", metadata);
         const auto lifecycle = detailResult_.value("lifecycle").toString("active");
         detailTitle_->setText(record.value("title").toString());
+        auto planningStatus = lifecycle == "active" ? approvalName(record.value("status").toString()) : lifecycleName(lifecycle);
+        if (lifecycle == "active" && record.value("kind") == "plan")
+            planningStatus += " · " + progressName(developmentState(record));
         detailMeta_->setText(copy_("%1  ·  %2  ·  Revision %3  ·  %4", "%1  ·  %2  ·  Phiên bản %3  ·  %4")
             .arg(kindName(record.value("kind").toString()), record.value("id").toString(),
                  QString::number(metadata.value("revisionNumber").toInt()),
-                 lifecycle == "active" ? approvalName(record.value("status").toString()) : lifecycleName(lifecycle)));
+                 planningStatus));
         std::array<QVBoxLayout *, 4> content{};
         for (int i = 0; i < 4; ++i) {
             content[i] = static_cast<QVBoxLayout *>(detailSections_[i]->widget()->layout());
@@ -1363,43 +1359,37 @@ QString kindName(const QString &kind) const {
         });
     }
 
-    PlanningColumn *statusColumn(const QString &text) const {
-        auto *label = new PlanningColumn(text, {copy_("Status", "Trạng thái"), approvalName("approved"),
-            approvalName("draft"), lifecycleName("active"), lifecycleName("archived"), lifecycleName("deleted")});
-        label->setObjectName("planListStatus");
-        return label;
-    }
+    void updateRepositoryChoices() {
+        QMap<QString, QString> choices;
+        const auto add = [&](const QString &repository) {
+            const auto key = planningRepositoryKey(repository);
+            if (key.isEmpty()) return;
+            choices.insert(key, key.startsWith("cirnetlab/") ? key.section('/', -1) : key);
+        };
+        for (const auto &binding : std::as_const(registryRepositories_))
+            add(binding.identity.isEmpty() ? QFileInfo(binding.path).fileName() : binding.identity);
+        for (const auto &record : std::as_const(planningRecords_)) add(record.value("repository").toString());
 
-    PlanningColumn *progressColumn(const QString &text) const {
-        auto *label = new PlanningColumn(text, {copy_("Progress", "Tiến độ"), progressName("verified"),
-            progressName("implemented"), progressName("in-progress"), progressName("blocked")});
-        label->setObjectName("planListProgress");
-        return label;
-    }
-
-    void appendListHeading(QVBoxLayout *layout, bool archived) {
-        auto *line = new QFrame;
-        line->setObjectName("planListHeading");
-        auto *row = new QHBoxLayout(line);
-        row->setContentsMargins(60, 4, 4, 4);
-        row->setSpacing(5);
-        row->addWidget(caption(copy_("Record", "Hồ sơ")), 1);
-        row->addWidget(statusColumn(copy_("Status", "Trạng thái")));
-        if (!archived) row->addWidget(progressColumn(copy_("Progress", "Tiến độ")));
-        row->addSpacing(32);
-        layout->addWidget(line);
+        const auto previous = repositoryFilter_->currentData().toString();
+        const QSignalBlocker pause(repositoryFilter_);
+        repositoryFilter_->clear();
+        repositoryFilter_->addItem(copy_("All repositories", "Mọi kho mã"));
+        repositoryFilter_->addItem(copy_("Organization", "Toàn tổ chức"), "organization");
+        for (auto i = choices.cbegin(); i != choices.cend(); ++i)
+            repositoryFilter_->addItem(i.value(), i.key());
+        repositoryFilter_->setCurrentIndex(qMax(0, repositoryFilter_->findData(previous)));
     }
 
     void rebuildRoadmap() {
-        auto *layout = static_cast<QVBoxLayout *>(catalogScroll_->widget()->layout());
-        replaceChildren(layout);
-        const auto filter = search_->text().trimmed();
         const auto mode = tabs_->currentIndex();
-        const bool archived = mode == 3;
-        const auto approval = archived ? QString{} : stateFilter_->currentData().toString();
+        const bool archived = mode == History;
+        const auto search = search_->text().trimmed();
+        const auto repoFilter = repositoryFilter_->currentData().toString();
+        const auto stateFilter = archived ? QString{} : stateFilter_->currentData().toString();
+        const auto approval = archived ? QString{} : approvalFilter_->currentData().toString();
         const auto lifecycleFilter = archived ? lifecycleFilter_->currentData().toString() : QString{};
-        auto records = planningRecords_.values();
         const auto sort = sort_->currentData().toString();
+        auto records = planningRecords_.values();
         std::sort(records.begin(), records.end(), [&sort](const auto &a, const auto &b) {
             if (sort == "title") {
                 const int title = QString::localeAwareCompare(a.value("title").toString(), b.value("title").toString());
@@ -1413,146 +1403,155 @@ QString kindName(const QString &kind) const {
             const int right = b.value("order").toInt();
             return left == right ? a.value("id").toString() < b.value("id").toString() : left < right;
         });
-        std::array<int, 3> counts{};
+
+        std::array<int, 5> counts{};
+        QHash<QString, int> children;
         QSet<QString> matches;
-        childCounts_.clear();
-        for (const auto &record : std::as_const(records)) {
-            const auto kind = record.value("kind").toString();
-            const auto lifecycle = record.value("lifecycle").toString("active");
+        for (const auto &row : std::as_const(records)) {
+            const auto id = row.value("id").toString();
+            const auto parent = row.value("parentId").toString();
+            const auto lifecycle = row.value("lifecycle").toString("active");
             const bool active = lifecycle == "active";
-            const auto parent = record.value("parentId").toString();
-            const bool parentActive = planningRecords_.value(parent).value("lifecycle").toString("active") == "active";
-            if (!parent.isEmpty() && active == parentActive) ++childCounts_[parent];
-            if (active) ++counts[kind == "roadmap" ? 0 : (kind == "milestone" ? 1 : 2)];
-            if (active == archived || (mode == 1 && kind != "roadmap") || (mode == 2 && kind != "milestone"))
-                continue;
-            if ((!approval.isEmpty() && record.value("status") != approval)
-                || (!lifecycleFilter.isEmpty() && lifecycle != lifecycleFilter)
-                || (!filter.isEmpty() && !(record.value("title").toString() + " " + record.value("id").toString()
-                    + " " + record.value("repository").toString()).contains(filter, Qt::CaseInsensitive)))
-                continue;
-            matches.insert(record.value("id").toString());
+            const auto parentActive = planningRecords_.value(parent).value("lifecycle").toString("active") == "active";
+            if (!parent.isEmpty() && active == parentActive) ++children[parent];
+            const auto kind = row.value("kind").toString();
+            const auto type = kind == "roadmap" ? Roadmaps : kind == "milestone" ? Milestones : Plans;
+            const auto rawRepository = row.value("repository").toString();
+            const auto repository = planningRepositoryKey(rawRepository);
+            const auto scope = row.value("scope").toString(repository.isEmpty() ? "organization" : "repository");
+            const auto development = developmentState(row);
+            if ((!repoFilter.isEmpty() && (repoFilter == "organization" ? scope != "organization" : repoFilter != repository))
+                || (!search.isEmpty() && !(row.value("title").toString() + ' ' + id + ' ' + rawRepository + ' ' + repository)
+                    .contains(search, Qt::CaseInsensitive))) continue;
+            if (active && ((!approval.isEmpty() && (type != Plans || row.value("status") != approval))
+                || (!stateFilter.isEmpty() && (type != Plans || development != stateFilter)))) continue;
+            if (!active && !lifecycleFilter.isEmpty() && lifecycleFilter != lifecycle) continue;
+            if (active) {
+                ++counts[AllRecords];
+                ++counts[type];
+            } else ++counts[History];
+            if ((archived && !active) || (!archived && active && (mode == AllRecords || mode == type))) matches.insert(id);
         }
-        for (int i = 0; i < 3; ++i) counts_[i]->setText(QString::number(counts[i]));
-        if (mode == 0) {
-            for (const auto &id : QSet<QString>(matches)) {
+
+        const QStringList tabs{copy_("All records", "Mọi hồ sơ"), copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
+            copy_("Plans", "Kế hoạch"), copy_("History", "Lịch sử")};
+        const QList<DashboardGlyph> glyphs{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
+            DashboardGlyph::List, DashboardGlyph::History};
+        for (int i = AllRecords; i <= History; ++i) {
+            tabs_->setTabText(i, tabs.at(i) + "  " + QString::number(counts.at(i)));
+            tabs_->setTabIcon(i, dashboardOutlineIcon(glyphs.at(i), palette().color(QPalette::WindowText)));
+        }
+        const auto count = matches.size();
+        const bool filtering = !search.isEmpty() || !repoFilter.isEmpty() || !stateFilter.isEmpty() || !approval.isEmpty();
+        auto shown = matches;
+        if (mode == AllRecords) {
+            for (const auto &id : std::as_const(matches)) {
                 auto parent = planningRecords_.value(id).value("parentId").toString();
-                while (!parent.isEmpty() && planningRecords_.contains(parent) && !matches.contains(parent)) {
-                    matches.insert(parent);
+                while (planningRecords_.contains(parent) && !shown.contains(parent)
+                    && planningRecords_.value(parent).value("lifecycle").toString("active") == "active") {
+                    shown.insert(parent);
                     parent = planningRecords_.value(parent).value("parentId").toString();
                 }
             }
         }
-        QHash<QString, Rows> grouped;
+
+        const auto selected = catalog_->currentItem() ? catalog_->currentItem()->data(0, RecordIdRole).toString() : QString{};
+        const int scroll = catalog_->verticalScrollBar()->value();
+        const QSignalBlocker quiet(catalog_);
+        catalog_->setUpdatesEnabled(false);
+        catalog_->setHeaderLabels({copy_("Record", "Hồ sơ"), copy_("Repository", "Kho mã"),
+            archived ? copy_("Lifecycle", "Vòng đời") : copy_("Development status", "Trạng thái phát triển"), copy_("Action", "Thao tác")});
         for (const auto &record : std::as_const(records)) {
             const auto id = record.value("id").toString();
-            if (!matches.contains(id)) continue;
-            const auto parent = record.value("parentId").toString();
-            grouped[mode == 0 && matches.contains(parent) ? parent : QString{}].append(record);
+            if (items_.contains(id)) continue;
+            auto *item = new PlanningItem;
+            item->setData(0, RecordIdRole, id);
+            items_.insert(id, item);
+            catalog_->addTopLevelItem(item);
         }
-        if (matches.isEmpty()) {
-            auto *empty = caption(!catalogReady_ ? copy_("Loading planning records…", "Đang tải hồ sơ kế hoạch…")
-                : copy_("No matching records.", "Không tìm thấy hồ sơ phù hợp."));
-            empty->setObjectName("planListEmpty");
-            layout->addWidget(empty);
+        for (qsizetype i = 0; i < records.size(); ++i) {
+            const auto &record = records.at(i);
+            const auto id = record.value("id").toString();
+            const auto kind = record.value("kind").toString();
+            const auto parentId = record.value("parentId").toString();
+            auto *item = items_.value(id);
+            auto *parent = mode == AllRecords && shown.contains(parentId) && shown.contains(id) ? items_.value(parentId) : nullptr;
+            if (item->parent() != parent) {
+                if (auto *previous = item->parent()) previous->takeChild(previous->indexOfChild(item));
+                else catalog_->takeTopLevelItem(catalog_->indexOfTopLevelItem(item));
+                if (parent) parent->addChild(item);
+                else catalog_->addTopLevelItem(item);
+            }
+            item->setHidden(!shown.contains(id));
+            if (item->data(0, RankRole) != int(i)) item->setData(0, RankRole, int(i));
+            if (!shown.contains(id)) continue;
+
+            auto metadata = id;
+            const int childCount = children.value(id);
+            if (kind == "plan") metadata += " · " + approvalName(record.value("status").toString());
+            else if (kind == "roadmap") metadata += " · " + (childCount == 1 ? copy_("1 milestone", "1 mốc")
+                : copy_("%1 milestones", "%1 mốc").arg(childCount));
+            else metadata += " · " + (childCount == 1 ? copy_("1 plan", "1 kế hoạch")
+                : copy_("%1 plans", "%1 kế hoạch").arg(childCount));
+            const auto title = record.value("title").toString(id);
+            const auto repository = planningRepositoryKey(record.value("repository").toString());
+            const auto scope = record.value("scope").toString(repository.isEmpty() ? "organization" : "repository");
+            const auto repositoryName = scope == "organization" ? copy_("Organization", "Toàn tổ chức")
+                : repository.isEmpty() ? copy_("Unassigned", "Chưa chỉ định")
+                : repository.startsWith("cirnetlab/") ? repository.section('/', -1) : repository;
+            const auto development = developmentState(record);
+            const auto lifecycle = record.value("lifecycle").toString("active");
+            auto breadcrumb = title;
+            QSet<QString> seen{id};
+            auto ancestor = parentId;
+            while (planningRecords_.contains(ancestor) && !seen.contains(ancestor)) {
+                seen.insert(ancestor);
+                const auto group = planningRecords_.value(ancestor);
+                breadcrumb.prepend(group.value("title").toString(ancestor) + " › ");
+                ancestor = group.value("parentId").toString();
+            }
+            item->setText(RecordColumn, title);
+            item->setData(RecordColumn, MetadataRole, metadata);
+            item->setData(RecordColumn, Qt::AccessibleTextRole, title + " · " + metadata);
+            item->setToolTip(RecordColumn, breadcrumb + " · " + metadata);
+            const auto glyph = kind == "roadmap" ? DashboardGlyph::Book : kind == "milestone" ? DashboardGlyph::Calendar : DashboardGlyph::Evidence;
+            item->setIcon(RecordColumn, dashboardOutlineIcon(glyph, palette().color(QPalette::WindowText)));
+            item->setText(RepositoryColumn, repositoryName);
+            item->setToolTip(RepositoryColumn, repository.isEmpty() ? repositoryName : repository);
+            item->setText(DevelopmentColumn, archived ? lifecycleName(lifecycle) : progressName(development));
+            item->setData(DevelopmentColumn, DevelopmentRole, archived ? QString{} : development);
+            item->setText(ActionColumn, "⋯");
+            item->setTextAlignment(ActionColumn, Qt::AlignCenter);
+            item->setToolTip(ActionColumn, copy_("Record actions", "Thao tác hồ sơ"));
         }
-        if (!matches.isEmpty()) appendListHeading(layout, archived);
-        for (const auto &record : grouped.value(QString{}))
-            appendListRow(layout, record, grouped, !filter.isEmpty() || !approval.isEmpty());
-        layout->addStretch(1);
+        QList<QTreeWidgetItem *> removed;
+        for (const auto &id : items_.keys()) {
+            if (planningRecords_.contains(id)) continue;
+            auto *item = items_.take(id);
+            if (auto *parent = item->parent()) parent->takeChild(parent->indexOfChild(item));
+            else catalog_->takeTopLevelItem(catalog_->indexOfTopLevelItem(item));
+            removed.append(item);
+        }
+        qDeleteAll(removed);
+        catalog_->sortItems(RecordColumn, Qt::AscendingOrder);
+        for (const auto &id : std::as_const(shown))
+            items_.value(id)->setExpanded(filtering || !collapsed_.contains(id));
+        if (auto *item = items_.value(selected); item && !item->isHidden()) catalog_->setCurrentItem(item);
+        catalog_->setUpdatesEnabled(true);
+        catalog_->doItemsLayout();
+        catalog_->verticalScrollBar()->setValue(scroll);
+        listSummary_->setText(!catalogReady_ ? copy_("Loading planning records…", "Đang tải hồ sơ kế hoạch…")
+            : count == 0 ? copy_("No matching records.", "Không tìm thấy hồ sơ phù hợp.")
+            : copy_("%1 matching records", "%1 hồ sơ phù hợp").arg(count));
     }
 
-    void appendListRow(QVBoxLayout *layout, const QJsonObject &record, const QHash<QString, Rows> &grouped, bool showMatches) {
-        const auto id = record.value("id").toString();
-        const auto kind = record.value("kind").toString();
-        const auto lifecycle = record.value("lifecycle").toString("active");
-        const auto title = record.value("title").toString(id);
-        const auto children = grouped.value(id);
-        auto *group = new QWidget;
-        auto *column = new QVBoxLayout(group);
-        column->setContentsMargins(0, 0, 0, 0);
-        column->setSpacing(0);
-        auto *line = new QFrame;
-        line->setObjectName("planListLine");
-        line->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(line, &QWidget::customContextMenuRequested, this, [this, line, id](const QPoint &point) {
-            showRoadmapMenu(id, line->mapToGlobal(point));
-        });
-        auto *row = new QHBoxLayout(line);
-        row->setContentsMargins(4, 1, 4, 1);
-        row->setSpacing(5);
-        QToolButton *collapse = nullptr;
-        if (!children.isEmpty()) {
-            collapse = new QToolButton;
-            collapse->setObjectName("planGroup-" + id);
-            collapse->setCheckable(true);
-            collapse->setProperty("planDisclosure", true);
-            collapse->setChecked(showMatches || !collapsed_.contains(id));
-            collapse->setAccessibleName(copy_("Toggle %1", "Thu gọn hoặc mở %1").arg(title));
-            collapse->setToolTip(collapse->accessibleName());
-            setDashboardDisclosureIcon(collapse, collapse->isChecked());
-            row->addWidget(collapse);
-        }
-        if (children.isEmpty()) row->addSpacing(24);
-        auto metadata = id;
-        const int childCount = childCounts_.value(id);
-        if (kind == "roadmap")
-            metadata += "  ·  " + (childCount == 1 ? copy_("1 milestone", "1 mốc")
-                                                  : copy_("%1 milestones", "%1 mốc").arg(childCount));
-        else if (kind == "milestone")
-            metadata += "  ·  " + (childCount == 1 ? copy_("1 plan", "1 kế hoạch")
-                                                  : copy_("%1 plans", "%1 kế hoạch").arg(childCount));
-        auto *open = new PlanningRecordButton(title, metadata, kind);
-        open->setObjectName("planRecord-" + id);
-        open->setProperty("planRow", true);
-        open->setProperty("planTwoLines", true);
-        open->setCursor(Qt::PointingHandCursor);
-        open->setMinimumWidth(90);
-        open->setAccessibleName(title + " · " + metadata);
-        open->setToolTip(kindName(kind) + " · " + title + " · " + metadata);
-        open->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(open, &QWidget::customContextMenuRequested, this, [this, open, id](const QPoint &point) {
-            showRoadmapMenu(id, open->mapToGlobal(point));
-        });
-        connect(open, &QPushButton::clicked, this, [this, id] { focusRecord(id); });
-        row->addWidget(open, 1);
-        const auto approval = record.value("status").toString();
-        auto *status = statusColumn(lifecycle != "active" ? lifecycleName(lifecycle)
-            : kind == "plan" ? approvalName(approval) : lifecycleName(lifecycle));
-        status->setProperty("positive", lifecycle == "active" && approval == "approved");
-        row->addWidget(status);
-        if (lifecycle == "active") {
-            const auto state = progressStates_.value(id);
-            auto *progress = progressColumn(progressName(state));
-            progress->setProperty("positive", state == "verified");
-            row->addWidget(progress);
-        }
-        auto *more = new QPushButton(QStringLiteral("⋯"));
-        more->setObjectName("planMenu-" + id);
-        more->setAccessibleName(copy_("Actions for %1", "Thao tác cho %1").arg(title));
-        more->setToolTip(more->accessibleName());
-        more->setProperty("planMore", true);
-        more->setFixedWidth(32);
-        more->setCursor(Qt::PointingHandCursor);
-        connect(more, &QPushButton::clicked, this, [this, more, id] { showRoadmapMenu(id, more->mapToGlobal(QPoint(0, more->height()))); });
-        row->addWidget(more);
-        column->addWidget(line);
-        if (collapse) {
-            auto *content = new QWidget;
-            auto *nested = new QVBoxLayout(content);
-            nested->setContentsMargins(16, 0, 0, 4);
-            nested->setSpacing(0);
-            for (const auto &child : children) appendListRow(nested, child, grouped, showMatches);
-            column->addWidget(content);
-            content->setVisible(collapse->isChecked());
-            connect(collapse, &QToolButton::toggled, content, [this, collapse, content, id](bool expanded) {
-                if (expanded) collapsed_.remove(id);
-                else collapsed_.insert(id);
-                content->setVisible(expanded);
-                setDashboardDisclosureIcon(collapse, expanded);
-            });
-        }
-        layout->addWidget(group);
+    QString developmentState(const QJsonObject &record) const {
+        if (record.value("kind") != "plan") return {};
+        if (record.value("status") == "draft") return "not-started";
+        const auto state = progressStates_.value(record.value("id").toString());
+        if (state.value("revisionNumber").isDouble() && state.value("revisionNumber") != record.value("meta").toObject().value("revisionNumber"))
+            return "unverified";
+        return state.value("state").toString("unverified");
     }
 
     void loadFields(QJsonObject record) {
@@ -1598,9 +1597,7 @@ QString kindName(const QString &kind) const {
         catalogRecord.insert("lifecycle", lifecycle);
         catalogRecord.insert("meta", result.value("recordMeta"));
         planningRecords_.insert(id, catalogRecord);
-        const auto progress = result.value("progress").toArray();
-        if (!progress.isEmpty())
-            progressStates_.insert(id, progress.first().toObject().value("entry").toObject().value("status").toString());
+
         needsReview_ = dirty_ = false;
         renderDetail();
         detailTabs_->setCurrentIndex(0);
@@ -1832,7 +1829,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
         const bool writable = !busy_ && !basis_.isEmpty() && !needsReview_;
         reload_->setEnabled(!busy_);
         // Cached records and local filters remain available while the CLI is running.
-        add_->setEnabled(!busy_ && !catalogBasis_.isEmpty() && tabs_->currentIndex() != 3);
+        add_->setEnabled(!busy_ && !catalogBasis_.isEmpty() && tabs_->currentIndex() != History);
         syncOpen_->setEnabled(!busy_);
         edit_->setVisible(loadedActive_);
         edit_->setEnabled(writable);
@@ -1852,7 +1849,10 @@ QString synchronizationDetails(const QJsonObject &result) const {
         controls();
         status_->setText(copy_("Reading planning records…", "Đang đọc hồ sơ kế hoạch…"));
         auto query = request;
-        if (action == "List") query.insert("includeInactive", true);
+        if (action == "List") {
+            query.insert("includeInactive", true);
+            query.insert("summaryOnly", true);
+        }
         invoke(this, source_, copy_, Workflow::planning, action, query, {}, [this, action, edit, notice](const auto &response, const auto &error) {
             busy_ = false;
             const auto result = response.value("result").toObject();
@@ -1871,17 +1871,21 @@ QString synchronizationDetails(const QJsonObject &result) const {
                         planningRecords_.insert(record.value("id").toString(), record);
                     }
                     progressStates_.clear();
-                    for (const auto &value : result.value("progress").toArray()) {
-                        const auto event = value.toObject();
-                        const auto id = event.value("planId").toString();
-                        if (!progressStates_.contains(id))
-                            progressStates_.insert(id, event.value("entry").toObject().value("status").toString());
+                    for (const auto &value : result.value("planningState").toObject().value("planMetrics").toArray()) {
+                        const auto plan = value.toObject();
+                        progressStates_.insert(plan.value("id").toString(), plan);
                     }
+                    updateRepositoryChoices();
                     rebuildRoadmap();
+                    if (views_->currentWidget() == detailPage_ && !detailResult_.isEmpty()) renderDetail();
                 } else if (action == "Read" || action == "Save") {
                     showRecord(result, edit);
+                    if (action == "Save") {
+                        progressStates_.remove(loaded_.value("id").toString());
+                        call("List", {}, false, copy_("Saved · %1", "Đã lưu · %1").arg(basis_.left(12)));
+                        return;
+                    }
                     rebuildRoadmap();
-                    if (action == "Save") status_->setText(copy_("Saved · %1", "Đã lưu · %1").arg(basis_.left(12)));
                 } else {
                     showRecord(result, false);
                     const auto record = result.value("record").toObject();
@@ -1920,8 +1924,9 @@ QString synchronizationDetails(const QJsonObject &result) const {
     QString requestedRecord_, basis_, catalogBasis_;
     QJsonObject loaded_, originalForm_, detailResult_;
     QHash<QString, QJsonObject> planningRecords_;
-    QHash<QString, QString> progressStates_;
-    QHash<QString, int> childCounts_;
+    QHash<QString, QJsonObject> progressStates_;
+    QHash<QString, PlanningItem *> items_;
+    QList<WorkspaceRepository> registryRepositories_;
     QSet<QString> collapsed_;
     bool needsReview_ = false, loadedActive_ = true, catalogReady_ = false;
     bool busy_ = false, dirty_ = false, updating_ = false;
@@ -1930,11 +1935,12 @@ QString synchronizationDetails(const QJsonObject &result) const {
     QTabBar *tabs_ = nullptr;
     QTabWidget *detailTabs_ = nullptr;
     std::array<QScrollArea *, 4> detailSections_{};
-    std::array<QLabel *, 3> counts_{};
+    QLabel *listSummary_ = nullptr;
     QLabel *detailTitle_ = nullptr, *detailMeta_ = nullptr, *editorHeading_ = nullptr, *status_ = nullptr;
-    QScrollArea *catalogScroll_ = nullptr;
+    QTreeWidget *catalog_ = nullptr;
     QWidget *parentLabel_ = nullptr, *stateLabel_ = nullptr;
     QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *lifecycleFilter_ = nullptr, *sort_ = nullptr;
+    QComboBox *repositoryFilter_ = nullptr, *approvalFilter_ = nullptr;
     QLineEdit *search_ = nullptr, *id_ = nullptr, *title_ = nullptr, *order_ = nullptr;
     QPlainTextEdit *description_ = nullptr;
     PlanScopeEditor *scopeEditor_ = nullptr;
@@ -5334,6 +5340,12 @@ void focusPlanningRecord(QWidget *workspace, const QString &id)
         planning->focusRecord(id);
 }
 
+void setPlanningRepositories(QWidget *workspace, const QList<WorkspaceRepository> &bindings)
+{
+    if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace))
+        planning->setRepositories(bindings);
+}
+
 void retranslatePlanningWorkspace(QWidget *workspace, bool vietnamese)
 {
     for (auto *child : workspace->findChildren<QWidget *>(QString{}, Qt::FindDirectChildrenOnly))
@@ -5739,6 +5751,9 @@ private:
         if (state == "verified") return copy_("Verified", "Đã kiểm chứng");
         if (state == "implemented") return copy_("Implemented", "Đã triển khai");
         if (state == "blocked") return copy_("Blocked", "Bị chặn");
+        if (state == "not-started") return copy_("Not started", "Chưa bắt đầu");
+        if (state == "unverified") return copy_("Unverified", "Chưa kiểm chứng");
+        if (state == "reverification-needed") return copy_("Reverification needed", "Cần kiểm chứng lại");
         if (state == "in-progress") return copy_("In progress", "Đang thực hiện");
         return state;
     }

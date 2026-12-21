@@ -16,6 +16,15 @@ void OverviewProgress::add(const OverviewProgress &progress)
     unverified += progress.unverified;
 }
 
+QString planningRepositoryKey(const QString &repository)
+{
+    auto key = repository.trimmed().toCaseFolded();
+    if (key.startsWith("https://github.com/")) key.remove(0, 19);
+    if (key.endsWith(".git")) key.chop(4);
+    if (!key.isEmpty() && !key.contains('/')) key.prepend("cirnetlab/");
+    return key;
+}
+
 namespace {
 
 QJsonObject data(const QJsonObject &section)
@@ -43,12 +52,8 @@ bool matchesPlan(const QJsonObject &plan, const OverviewSources &sources)
     if (sources.repository.isEmpty()) return true;
     auto repository = plan.value("repository").toString();
     if (QDir::isAbsolutePath(repository)) return sameRepository(repository, sources.repository);
-    if (repository.startsWith("https://github.com/", Qt::CaseInsensitive)) repository.remove(0, 19);
-    if (repository.endsWith(".git")) repository.chop(4);
-    const auto identity = sources.repositoryIdentity;
-    if (repository.contains('/')) return !identity.isEmpty() && repository.compare(identity, Qt::CaseInsensitive) == 0;
-    const auto slug = QFileInfo(identity.isEmpty() ? sources.repository : identity).fileName();
-    return !repository.isEmpty() && repository.compare(slug, Qt::CaseInsensitive) == 0;
+    const auto identity = sources.repositoryIdentity.isEmpty() ? QFileInfo(sources.repository).fileName() : sources.repositoryIdentity;
+    return !repository.isEmpty() && planningRepositoryKey(repository) == planningRepositoryKey(identity);
 }
 
 std::optional<int> count(const QJsonObject &object, const char *field)
