@@ -786,6 +786,7 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
         const std::array<QColor, 4> colors{greenInk, redInk, staleInk, unverifiedInk};
         for (int i = 0; i < int(names.size()); ++i) {
             auto *entry = new QHBoxLayout;
+            entry->setSpacing(6);
             auto *dot = new QWidget;
             dot->setFixedSize(8, 8);
             dot->setStyleSheet(QStringLiteral("background: %1; border-radius: 4px;").arg(colors.at(i).name()));

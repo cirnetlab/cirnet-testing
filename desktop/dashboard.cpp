@@ -691,7 +691,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     railLayout->setSpacing(16);
     auto *identity = new QHBoxLayout;
     brand_ = plainLabel("brand");
-    brand_->setText("CIRNET");
+    brand_->setText("CIRNETLAB");
     collapse_ = new QPushButton;
     collapse_->setObjectName("collapse");
     collapse_->setFixedWidth(38);
