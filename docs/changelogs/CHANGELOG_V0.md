@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Discover prerequisites across validated Dashboard repositories, clarify
+  verification coverage and stale criteria, and require a distinct benchmark
+  baseline revision. Show owner acceptance when the scoped report records it.
+
 - Correct Development Overview evidence applicability and owner acceptance.
   Show segmented progress, scoped source coverage, grouped workload warnings,
   and reproducible benchmark regressions separately from slower readings.

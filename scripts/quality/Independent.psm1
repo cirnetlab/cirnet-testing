@@ -438,6 +438,13 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
         $record['provenance']['profile'] -is [Collections.IDictionary] -and $record['provenance']['profile']['sha256'] -cmatch '^[a-f0-9]{64}$') {
         $record['provenance']['profile']['sha256']
     } elseif ($record['profileSha256'] -cmatch '^[a-f0-9]{64}$') { $record['profileSha256'] }
+    $benchmarkConfiguration = if ($profile -and $completed -and $kind -ceq 'software-benchmark' -and
+        $record['provenance'] -is [Collections.IDictionary] -and
+        $record['provenance']['profile'] -is [Collections.IDictionary] -and
+        $record['provenance']['profile']['benchmarkConfigurationSha256'] -cmatch '^[a-f0-9]{64}$') {
+        $record['provenance']['profile']['benchmarkConfigurationSha256']
+    }
+    $benchmarkProfile = if ($benchmarkConfiguration) { "configuration:$benchmarkConfiguration" } else { "profile:$profile" }
     [ordered]@{
         runId = $Directory.Name; checkId = $record['checkId']; repository = $record['repository']; revision = $record['revision']
         kind = $kind; status = $record['status']; state = $record['state']; completed = $completed
@@ -445,6 +452,7 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
         reportPath = if ($completed) { Join-Path $Directory.FullName 'report.json' }
         step = $record['step']; completedSteps = $record['completedSteps']; totalSteps = $record['totalSteps']
         reason = $record['reason']; benchmark = $benchmark; counts = $record['counts']; profile = $profile
+        benchmarkProfile = $benchmarkProfile
     }
 }
 
@@ -545,7 +553,7 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $decisions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $currentIssues = [Collections.Generic.List[object]]::new()
     $currentTestsPassed = $currentTestFailures = $currentFailures = $currentBlocked = $currentBenchmarkFailures = 0
-    $successfulBenchmarks = @{}
+    $successfulBenchmarks = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $currentTestRun = $null
     $currentBenchmarkRun = $null
     $byResult = @($ordered | Sort-Object @{ Expression = { ConvertTo-VerificationActivityTime ($_.completedAt ?? $_.startedAt) }; Descending = $true }, runId)
@@ -564,7 +572,8 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
                 if (!$currentBenchmarkRun) { $currentBenchmarkRun = $row }
                 if ($row.status -ceq 'PASS' -and $row.benchmark -and
                     $row.benchmark['measurementStatus'] -ceq 'MEASURED' -and $row.benchmark['medianMs'] -gt 0) {
-                    $successfulBenchmarks[$key] = $row
+                    $benchmarkKey = $row.repository + [char]0 + $row.checkId + [char]0 + $row.benchmarkProfile
+                    $null = $successfulBenchmarks.TryAdd($benchmarkKey, $row)
                 }
             }
         }
@@ -625,26 +634,26 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             ($series[0].completed + $series[0].runId) -cgt ($latest[0].completed + $latest[0].runId))) { $latest = $series }
     }
     $issuesByWorkload = @{}
-    $baselineByWorkload = @{}
-    $repeatsByWorkload = @{}
+    $baselinesByWorkload = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $candidateRepeats = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     # Compare against earlier compatible observations, retaining separate runs for a reproducibility check.
     foreach ($row in $byResult) {
         $measurement = $row.benchmark
-        if ($row.kind -cne 'software-benchmark' -or $row.status -cne 'PASS' -or !$row.completedAt -or
+        if ($row.kind -cne 'software-benchmark' -or $row.status -cne 'PASS' -or !$row.completed -or !$row.completedAt -or
             !$measurement -or $measurement['measurementStatus'] -cne 'MEASURED' -or
             !$measurement['compatibilityKey'] -or $measurement['medianMs'] -le 0) { continue }
-        $key = $row.repository + [char]0 + $row.kind + [char]0 + $row.checkId + [char]0 + $row.profile
+        $key = $row.repository + [char]0 + $row.checkId + [char]0 + $row.benchmarkProfile
         $candidate = $successfulBenchmarks[$key]
         if (!$candidate -or $row.runId -ceq $candidate.runId -or
             $measurement['compatibilityKey'] -cne $candidate.benchmark['compatibilityKey'] -or
             (ConvertTo-VerificationActivityTime $row.completedAt) -ge (ConvertTo-VerificationActivityTime $candidate.completedAt)) { continue }
         if ($row.revision -ceq $candidate.revision) {
-            if (!$repeatsByWorkload.ContainsKey($key)) { $repeatsByWorkload[$key] = $row }
+            $null = $candidateRepeats.TryAdd($key, $row)
             continue
         }
-        if (!$baselineByWorkload.ContainsKey($key)) { $baselineByWorkload[$key] = @($row) }
-        elseif ($baselineByWorkload[$key].Count -eq 1 -and $row.revision -ceq $baselineByWorkload[$key][0].revision) {
-            $baselineByWorkload[$key] += $row
+        if (!$baselinesByWorkload.TryAdd($key, @{ revision = $row.revision; first = $row; repeat = $null })) {
+            $baseline = $baselinesByWorkload[$key]
+            if (!$baseline.repeat -and $row.revision -ceq $baseline.revision) { $baseline.repeat = $row }
         }
     }
     $workingIssues = @(foreach ($issue in $currentIssues | Sort-Object -Stable @{ Expression = { $_.status -cne 'FAIL' } }) {
@@ -657,8 +666,8 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $missingBaselines = $regressions = $slower = 0
     $benchmarkIssues = @(foreach ($key in ($successfulBenchmarks.Keys | Sort-Object)) {
         $candidate = $successfulBenchmarks[$key]
-        $baselines = $baselineByWorkload[$key]
-        $baseline = if ($baselines) { $baselines[0] } else { $repeatsByWorkload[$key] }
+        $baselines = $baselinesByWorkload[$key]
+        $baseline = if ($baselines) { $baselines.first }
         $change = $null
         $status = if (!$baseline) {
                 if (!$truncated -and $unreadable -eq 0) { $missingBaselines++; 'BASELINE' }
@@ -666,8 +675,8 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             else {
                 $change = (Get-VerificationComparison $baseline $candidate).changePercent
                 if ($change -gt 0) {
-                    if (!$truncated -and $unreadable -eq 0 -and $baselines -and
-                        (Test-ReproducibleBenchmarkSlowdown $baselines $candidate $repeatsByWorkload[$key])) {
+                    if (!$truncated -and $unreadable -eq 0 -and
+                        (Test-ReproducibleBenchmarkSlowdown $baseline $baselines.repeat $candidate $candidateRepeats[$key])) {
                         $regressions++
                         'REGRESSION'
                     } else {
@@ -675,7 +684,8 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
                     }
                 }
             }
-        if ($status -and !$issuesByWorkload.ContainsKey($key)) {
+        $workloadKey = $candidate.repository + [char]0 + $candidate.kind + [char]0 + $candidate.checkId + [char]0 + $candidate.profile
+        if ($status -and !$issuesByWorkload.ContainsKey($workloadKey)) {
             @{ runId = $candidate.runId; checkId = $candidate.checkId; kind = $candidate.kind
                status = $status; repository = $candidate.repository; profile = $candidate.profile; changePercent = $change
                baselineRunId = if ($baseline) { $baseline.runId } }
@@ -722,7 +732,10 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             workingIssues = @($workingIssues | Select-Object -First 24)
             workingIssueCount = $workingIssues.Count
         }
-        runs = @($ordered | Select-Object -Skip $offset -First $limit)
+        runs = @(foreach ($row in ($ordered | Select-Object -Skip $offset -First $limit)) {
+            $row.Remove('benchmarkProfile')
+            $row
+        })
         offset = $offset; limit = $limit; total = $rows.Count
         nextOffset = if ($offset + $limit -lt $rows.Count) { $offset + $limit }
         observedAt = [datetimeoffset]::UtcNow.ToString('o')
@@ -1046,18 +1059,18 @@ function Get-VerificationMeasurement($Plan, [string]$Version, [double[]]$Samples
     $measurement
 }
 
-function Test-ReproducibleBenchmarkSlowdown($Baselines, $Candidate, $Repeat) {
+function Test-ReproducibleBenchmarkSlowdown($Baseline, $BaselineRepeat, $Candidate, $CandidateRepeat) {
     # Require repeated measurements on both revisions and separation across their observed sample ranges.
-    if ($Baselines.Count -lt 2 -or !$Repeat) { return $false }
-    foreach ($run in @($Baselines[0], $Baselines[1], $Candidate, $Repeat)) {
+    if (!$BaselineRepeat -or !$CandidateRepeat) { return $false }
+    foreach ($run in @($Baseline, $BaselineRepeat, $Candidate, $CandidateRepeat)) {
         $stats = $run.benchmark
         if ($stats['sampleCount'] -lt 2 -or $stats['minMs'] -le 0 -or
             $stats['minMs'] -gt $stats['medianMs'] -or $stats['maxMs'] -lt $stats['medianMs']) {
             return $false
         }
     }
-    $baselineMaximum = [Math]::Max([double]$Baselines[0].benchmark['maxMs'], [double]$Baselines[1].benchmark['maxMs'])
-    $candidateMinimum = [Math]::Min([double]$Candidate.benchmark['minMs'], [double]$Repeat.benchmark['minMs'])
+    $baselineMaximum = [Math]::Max([double]$Baseline.benchmark['maxMs'], [double]$BaselineRepeat.benchmark['maxMs'])
+    $candidateMinimum = [Math]::Min([double]$Candidate.benchmark['minMs'], [double]$CandidateRepeat.benchmark['minMs'])
     $candidateMinimum -gt $baselineMaximum
 }
 

@@ -13,7 +13,7 @@ struct OverviewLink {
 
 enum class OverviewIssueKind {
     PlanBlocked, VerificationFailed, CriteriaFailed, PerformanceRegression, Prerequisite, VerificationBlocked,
-    CheckpointReview, UnfinishedCheckpoint, Baseline, EvidenceReview
+    CheckpointReview, UnfinishedCheckpoint, CriteriaStale, Baseline, EvidenceReview
 };
 
 struct OverviewIssue {
@@ -43,7 +43,7 @@ struct OverviewUpdate {
     bool operator==(const OverviewUpdate &) const = default;
 };
 
-enum class OverviewReadState { Unavailable, Loading, Refreshing, Stale, Incomplete, Empty, Ready, OutOfScope };
+enum class OverviewReadState { Unavailable, Loading, Refreshing, Stale, Incomplete, Empty, Ready, OutOfScope, NotConfigured };
 
 struct OverviewObservation {
     OverviewReadState state = OverviewReadState::Unavailable;
@@ -62,6 +62,7 @@ struct OverviewSources {
     OverviewObservation acceptanceRead;
     bool multipleRepositories = false;
     QList<QJsonObject> scopedCapabilities;
+    QList<OverviewObservation> capabilityBindings;
 };
 
 struct DevelopmentOverview {
@@ -78,6 +79,7 @@ struct DevelopmentOverview {
     bool incomplete = false, checkpointsInScope = false, benchmarkNeedsBaseline = false;
     QString repository;
     OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead, acceptanceRead;
+    QList<OverviewObservation> capabilityBindings;
     bool operator==(const DevelopmentOverview &) const = default;
 };
 

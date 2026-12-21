@@ -9,6 +9,7 @@
 
 class QWidget;
 class QColor;
+class QDateTime;
 struct DevelopmentOverview;
 struct OverviewLink;
 
@@ -25,4 +26,4 @@ QWidget *makeDevelopmentOverview(
     const std::function<void(const OverviewLink &link)> &open);
 
 QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnamese);
-QString overviewObservationTime(const DevelopmentOverview &model, bool vietnamese);
+QString overviewRefreshTime(const QDateTime &started, bool vietnamese);

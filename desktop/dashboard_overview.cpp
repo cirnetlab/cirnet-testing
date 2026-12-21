@@ -91,6 +91,7 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
         groups.insert(group.value("id").toString(), group);
     }
     QList<QPair<QString, OverviewUpdate>> updates;
+    OverviewIssue reverify{OverviewIssueKind::CriteriaStale, {}, {}, {}, 0};
     for (const auto &value : metrics.toArray()) {
         const auto plan = value.toObject();
         if (!matchesPlan(plan, sources)) continue;
@@ -130,12 +131,25 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
         } else if (verified) {
             overview.issues.append({OverviewIssueKind::EvidenceReview, title, {}, link});
         }
+        if (stale > 0 && !id.isEmpty()) {
+            reverify.count += stale;
+            reverify.related.append({title, link});
+        }
         if (!recent.isEmpty()) {
             updates.append({recent.value("recordedAt").toString(),
                             {title, recent.value("status").toString(state), recent.value("summary").toString(),
                              {"Progress", id, {}}, recent.value("currentPlanRevision").toBool(true),
                              recent.value("recordedAt").toString(), recent.value("currentlyVerified").toBool()}});
         }
+    }
+    if (reverify.count > 0) {
+        if (reverify.related.size() == 1) {
+            const auto &plan = reverify.related.first();
+            reverify.subject = plan.first;
+            reverify.link = plan.second;
+            reverify.related.clear();
+        }
+        overview.issues.append(reverify);
     }
     for (const auto &value : roadmapProgress) {
         const auto group = groupTotals.value(value.toObject().value("id").toString());
@@ -348,6 +362,7 @@ DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
     overview.checkpointRead = sources.checkpointRead;
     overview.verificationRead = sources.verificationRead;
     overview.capabilityRead = sources.capabilityRead;
+    overview.capabilityBindings = sources.capabilityBindings;
     overview.acceptanceRead = sources.acceptanceRead;
     const auto project = [&](OverviewReadState state, auto operation) {
         const auto first = overview.issues.size();

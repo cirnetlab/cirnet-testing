@@ -1094,6 +1094,10 @@ void Dashboard::showPage(int index)
         }
     }
     previousPage_ = pageKey();
+    if (!showsCurrentDevelopment()) {
+        overviewDiscoveryQueue_.clear();
+        cancelOverviewDiscovery();
+    }
     demoteSnapshotRefresh();
     detailClient_.cancel();
     checkpointDetailPending_ = false;
@@ -1308,6 +1312,10 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     backgroundReadPending_ = false;
     discoveryCache_.clear();
     discoveryPending_.clear();
+    overviewDiscoveryQueue_.clear();
+    overviewDiscoveryKey_.clear();
+    overviewDiscovery_.clear();
+    overviewRefreshStarted_ = {};
     for (auto *page : std::as_const(workspaces_)) {
         surface_->removeWidget(page);
         delete page;
@@ -1459,6 +1467,7 @@ void Dashboard::enqueueQuery(const QString &query, bool force, DashboardLoad loa
 void Dashboard::refresh(bool force, DashboardLoad loading)
 {
     if (showsCurrentDevelopment()) {
+        overviewRefreshStarted_ = QDateTime::currentDateTimeUtc();
         syncOverviewScope();
         refreshOverviewCapabilities(force);
     }
@@ -1480,6 +1489,10 @@ void Dashboard::refresh(bool force, DashboardLoad loading)
 void Dashboard::stopRefresh()
 {
     if (!refreshingVisibleQuery()) return;
+    if (showsCurrentDevelopment()) {
+        overviewDiscoveryQueue_.clear();
+        cancelOverviewDiscovery(true);
+    }
     for (const auto &query : visibleQueryGroup()) {
         if (!foregroundRequests_.remove(query)) continue;
         requests_.removeAll(query);
@@ -1665,6 +1678,7 @@ void Dashboard::nextBackgroundRead()
                     cacheCapabilities(key, reply, error);
                     if (refreshTimer_.isActive() && (!reply.isEmpty() || !error.isEmpty()))
                         workspace->applyCachedCapabilities(key, reply, error);
+                    nextOverviewDiscovery();
                     if (refreshTimer_.isActive() && !backgroundReads_.isEmpty()) backgroundTimer_.start();
                 })) {
                 discoveryPending_.insert(key);
@@ -1760,28 +1774,65 @@ void Dashboard::syncOverviewScope()
 
 void Dashboard::refreshOverviewCapabilities(bool force)
 {
-    if (overviewBindings_.isEmpty()) return;
-    const auto selected = std::find_if(overviewBindings_.cbegin(), overviewBindings_.cend(), [this](const auto &binding) {
-        return binding.path == target_.path;
-    });
-    const auto binding = selected == overviewBindings_.cend() ? overviewBindings_.first() : *selected;
-    if (binding.revision.isEmpty()) return;
     auto *testing = static_cast<VerificationWorkspace *>(workspaceFor("Quality"));
-    if (testing->resolvingDiscoveryCompiler()) return;
-    const auto key = testing->discoveryKey(binding);
-    if (discoveryPending_.contains(key)
-        || (!force && QDateTime::currentMSecsSinceEpoch() - discoveryCache_.value(key).attemptedAt < 60000)) return;
-    const auto generation = workspaceGeneration_;
-    const auto reply = [this, testing, generation, key](const QJsonObject &response, const QString &error) {
-        if (generation != workspaceGeneration_) return;
-        cacheCapabilities(key, response, error);
-        if (!response.isEmpty() || !error.isEmpty()) testing->applyCachedCapabilities(key, response, error);
-    };
-    discoveryPending_.insert(key);
-    if (key == testing->discoveryKey()) {
-        if (!testing->preloadCapabilities(reply)) discoveryPending_.remove(key);
-    } else if (!testing->inspectCapabilities(binding, reply)) {
+    QSet<QString> scope, queue;
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    for (const auto &binding : std::as_const(overviewBindings_)) {
+        const auto key = testing->discoveryKey(binding);
+        if (key.isEmpty()) continue;
+        scope.insert(key);
+        if (!discoveryPending_.contains(key) &&
+            (force || overviewDiscoveryQueue_.contains(key) || now - discoveryCache_.value(key).attemptedAt >= 60000))
+            queue.insert(key);
+    }
+    overviewDiscoveryQueue_ = std::move(queue);
+    if (!scope.contains(overviewDiscoveryKey_)) cancelOverviewDiscovery(true);
+    nextOverviewDiscovery();
+}
+
+void Dashboard::cancelOverviewDiscovery(bool includeShared)
+{
+    if (overviewDiscoveryKey_.isEmpty()) return;
+    if (overviewDiscovery_) {
+        overviewDiscovery_->cancel();
+        overviewDiscovery_->deleteLater();
+        overviewDiscovery_.clear();
+    } else {
+        // A preload promoted by Testing must keep serving its interactive caller.
+        auto *testing = static_cast<VerificationWorkspace *>(workspaces_.value("Quality"));
+        if (!includeShared || !testing || !testing->cancelPreloadCapabilities()) return;
+    }
+    discoveryPending_.remove(overviewDiscoveryKey_);
+    overviewDiscoveryKey_.clear();
+}
+
+void Dashboard::nextOverviewDiscovery()
+{
+    if (!showsCurrentDevelopment() || !overviewDiscoveryKey_.isEmpty() || overviewDiscoveryQueue_.isEmpty()) return;
+    auto *testing = static_cast<VerificationWorkspace *>(workspaces_.value("Quality"));
+    if (!testing || testing->resolvingDiscoveryCompiler()) return;
+    for (const auto &binding : std::as_const(overviewBindings_)) {
+        const auto key = testing->discoveryKey(binding);
+        if (!overviewDiscoveryQueue_.remove(key) || discoveryPending_.contains(key)) continue;
+        const auto generation = workspaceGeneration_;
+        const auto reply = [this, testing, generation, key](const QJsonObject &response, const QString &error) {
+            if (generation != workspaceGeneration_ || overviewDiscoveryKey_ != key) return;
+            overviewDiscovery_.clear();
+            overviewDiscoveryKey_.clear();
+            cacheCapabilities(key, response, error);
+            if (!response.isEmpty() || !error.isEmpty()) testing->applyCachedCapabilities(key, response, error);
+            QTimer::singleShot(0, this, &Dashboard::nextOverviewDiscovery);
+        };
+        overviewDiscoveryKey_ = key;
+        discoveryPending_.insert(key);
+        if (key == testing->discoveryKey()) {
+            if (testing->preloadCapabilities(reply)) return;
+        } else {
+            overviewDiscovery_ = testing->inspectCapabilities(binding, reply);
+            if (overviewDiscovery_) return;
+        }
         discoveryPending_.remove(key);
+        overviewDiscoveryKey_.clear();
     }
 }
 
@@ -2133,22 +2184,35 @@ void Dashboard::renderPage()
                 bool pending = false;
                 for (const auto &binding : std::as_const(overviewBindings_)) {
                     const auto key = testing->discoveryKey(binding);
-                    if (key.isEmpty()) continue;
-                    pending |= discoveryPending_.contains(key);
+                    const bool scheduled = discoveryPending_.contains(key) || overviewDiscoveryQueue_.contains(key);
+                    pending |= scheduled;
                     const auto cache = discoveryCache_.value(key);
-                    latest = qMax(latest, cache.observedAt);
-                    if (!cache.error.isEmpty()) sources.capabilityRead.reason = cache.error;
+                    OverviewObservation reading{OverviewReadState::Unavailable, {}, cache.error, binding.path};
+                    if (cache.observedAt > 0) {
+                        latest = qMax(latest, cache.observedAt);
+                        reading.observedAt = QDateTime::fromMSecsSinceEpoch(cache.observedAt).toUTC().toString(Qt::ISODateWithMs);
+                        reading.state = OverviewReadState::Stale;
+                    }
                     if (cache.error.isEmpty() && cache.observedAt > 0 &&
                         QDateTime::currentMSecsSinceEpoch() - cache.observedAt < 60000) {
                         auto result = cache.reply.value("result").toObject();
                         const auto observedRepo = result.value("repository").toString();
                         const auto observedRevision = result.value("revision").toString();
-                        if ((!observedRepo.isEmpty() && QDir::cleanPath(observedRepo) != QDir::cleanPath(binding.path))
-                            || (!observedRevision.isEmpty() && observedRevision != binding.revision)) continue;
-                        result.insert("repository", binding.path);
-                        sources.scopedCapabilities.append(QJsonObject{{"result", result}});
+                        if (result.value("capabilities").isArray()
+                            && (observedRepo.isEmpty() || QDir::cleanPath(observedRepo) == QDir::cleanPath(binding.path))
+                            && (observedRevision.isEmpty() || observedRevision == binding.revision)) {
+                            result.insert("repository", binding.path);
+                            sources.scopedCapabilities.append(QJsonObject{{"result", result}});
+                            reading.state = OverviewReadState::Ready;
+                        } else {
+                            reading.state = OverviewReadState::Unavailable;
+                        }
                     }
+                    if (scheduled) reading.state = cache.observedAt ? OverviewReadState::Refreshing : OverviewReadState::Loading;
+                    sources.capabilityBindings.append(reading);
                 }
+                if (sources.capabilityBindings.size() == 1)
+                    sources.capabilityRead.reason = sources.capabilityBindings.first().reason;
                 if (latest > 0) sources.capabilityRead.observedAt = QDateTime::fromMSecsSinceEpoch(latest).toUTC().toString(Qt::ISODateWithMs);
                 if (pending) sources.capabilityRead.state = latest ? OverviewReadState::Refreshing : OverviewReadState::Loading;
                 else if (!sources.scopedCapabilities.isEmpty()) {
@@ -2157,10 +2221,11 @@ void Dashboard::renderPage()
                 } else if (latest > 0) sources.capabilityRead.state = OverviewReadState::Stale;
             }
             sources.acceptance = find("Evidence", "Evidence report", sources.acceptanceRead);
+            if (connection_.profile.isEmpty()) sources.acceptanceRead.state = OverviewReadState::NotConfigured;
             auto view = projectDevelopmentOverview(sources);
             overviewCoverage_->setText(view.incomplete ? label("Partial coverage", "Phạm vi một phần")
                                                        : label("Source coverage", "Phạm vi nguồn"));
-            overviewUpdated_->setText(overviewObservationTime(view, vietnamese_));
+            overviewUpdated_->setText(overviewRefreshTime(overviewRefreshStarted_, vietnamese_));
             overviewDetails_->setText(overviewCoverageLines(view, vietnamese_).join(QChar(10)));
             if (sameLanguage && renderedOverview_ == view) return;
             renderedOverview_ = view;

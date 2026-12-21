@@ -19,10 +19,10 @@ function Assert-Test([bool]$Condition, [string]$Message) {
 function Write-TestJson([string]$Path, $Value) {
     [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $Value -Depth 8 -Compress))
 }
-function Invoke-Product([string]$Action, $Request = @{}) {
+function Invoke-Product([string]$Action, $Request = @{}, [string]$Candidate = $revision, [string]$ReviewProfile = $profile) {
     Write-TestJson $requestPath $Request
-    $options = @('-Action', $Action, '-Repository', $repository, '-Revision', $revision,
-        '-ProductProfile', $profile, '-RequestFile', $requestPath)
+    $options = @('-Action', $Action, '-Repository', $repository, '-Revision', $Candidate,
+        '-ProductProfile', $ReviewProfile, '-RequestFile', $requestPath)
     $output = & $shell -NoProfile -NonInteractive -File $entry @options 2>&1
     $code = $LASTEXITCODE
     $result = ($output -join [char]10) | ConvertFrom-Json -AsHashtable
@@ -151,6 +151,20 @@ test('benchmark fixture receives verified, local artifact inputs', () => {
     $discoveryReason = ($reviewed | ForEach-Object { $_.reason }) -join ', '
     Assert-Test (@($reviewed | Where-Object { $_.availability -ceq 'AVAILABLE' }).Count -eq 1) "A reviewed manifest script was not discovered. $discoveryReason"
     Assert-Test (@($discovery.result.capabilities | Where-Object { $_.id -ceq 'npm:test:unsafe' -and $_.availability -ceq 'BLOCKED' }).Count -eq 1) 'A script requiring a shell was offered for execution.'
+    $typePreview = Invoke-Product 'Preview' @{ checkId = 'typecheck:benchmark' }
+    Assert-Test ($typePreview.status -ceq 'PASS' -and $typePreview.result.benchmark.sampleCount -eq 20 -and $typePreview.result.commands[0].arguments -contains '--noEmit') 'TypeScript timing preview was incomplete.'
+    $nextRevision = (Invoke-TestGit @('-c','commit.gpgsign=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+        'commit-tree', "${revision}^{tree}", '-p', $revision, '-m', 'Equivalent fixture revision')).Trim()
+    $nextProfile = Join-Path $root 'next-review.json'
+    $nextReview = [ordered]@{ schemaVersion = 1; repository = $repository; revision = $nextRevision; checks = $review.checks }
+    Write-TestJson $nextProfile $nextReview
+    $nextPreview = Invoke-Product 'Preview' @{ checkId = 'typecheck:benchmark' } $nextRevision $nextProfile
+    Assert-Test ($nextPreview.status -ceq 'PASS' -and
+        $typePreview.result.profile.benchmarkConfigurationSha256 -cmatch '^[a-f0-9]{64}$' -and
+        $typePreview.result.profile.benchmarkConfigurationSha256 -ceq $nextPreview.result.profile.benchmarkConfigurationSha256 -and
+        $typePreview.result.profile.sha256 -cne $nextPreview.result.profile.sha256) 'Equivalent profiles on two pinned revisions do not share a benchmark configuration.'
+    'PASS: Benchmark previews preserve equivalent configuration across pinned revisions.'
+
     $preview = Invoke-Product 'Preview' @{ checkId = 'npm:test' }
     Assert-Test ($preview.status -ceq 'PASS' -and $preview.result.commands[0].arguments[0] -ceq '--test' -and
         $preview.result.profile.sha256 -cmatch '^[a-f0-9]{64}$' -and ![IO.Directory]::Exists($preview.result.storageRoot)) 'The preview was not bound to its profile or was not read-only.'
@@ -186,8 +200,6 @@ test('benchmark fixture receives verified, local artifact inputs', () => {
     Assert-Test ($failed.result.executionDirectory -and ![IO.Directory]::Exists($failed.result.executionDirectory)) 'Failed verification left local execution scratch.'
     Assert-Test ((Invoke-Product 'Export' @{ runId = $failed.result.runId }).result.report.status -ceq 'FAIL') 'The product evidence could not be exported.'
     Assert-Test (@((Invoke-Product 'History').result.runs).Count -eq 2) 'The product runs were missing from history.'
-    $typePreview = Invoke-Product 'Preview' @{ checkId = 'typecheck:benchmark' }
-    Assert-Test ($typePreview.status -ceq 'PASS' -and $typePreview.result.benchmark.sampleCount -eq 20 -and $typePreview.result.commands[0].arguments -contains '--noEmit') 'TypeScript timing preview was incomplete.'
     $unitPreview = (Invoke-Product 'Preview' @{ checkId = 'unit:benchmark' }).result
     Assert-Test (@($unitPreview.dependencies | Where-Object { $_.target -ceq 'work/.artifacts' -and $_.count -eq 5 }).Count -eq 1) 'Interface profile did not pin the offline selection and archives.'
     $timed = Invoke-Product 'Run' @{ checkId = $unitPreview.checkId; fingerprint = $unitPreview.fingerprint; authorized = $true; runId = [guid]::NewGuid().ToString('N') }

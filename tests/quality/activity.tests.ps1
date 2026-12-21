@@ -236,6 +236,12 @@ try {
             $run = New-ActivityRecord $name "2025-03-0$($i)T00:00:00Z" -Attempt "$i"
             $run.kind = 'software-benchmark'
             $run.revision = if ($isBaseline) { 'b' * 40 } else { $revision }
+            if ($name -ceq 'separated') {
+                $run.provenance = @{ profile = @{
+                    sha256 = if ($isBaseline) { 'a' * 64 } else { 'b' * 64 }
+                    benchmarkConfigurationSha256 = 'c' * 64
+                } }
+            }
             $run.benchmark = @{ measurementStatus='MEASURED'; compatibilityKey=$name; sampleCount=5
                 medianMs=if ($isBaseline) { 10 } else { 15 }
                 minMs=if ($isBaseline) { 9 } elseif ($name -ceq 'overlap') { 10 } else { 14 }
@@ -243,11 +249,28 @@ try {
             $run | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($run.runId)/report.json")
         }
     }
+    foreach ($reading in @(
+        @{ name='separated'; day='01'; time='12:00:00'; revision='c'*40; median=15; profileConfig='c'*64 },
+        @{ name='candidate-only'; day='01'; time='12:00:00'; revision='c'*40; median=10; profileConfig='e'*64 },
+        @{ name='candidate-only'; day='01'; time='00:00:00'; revision=$revision; median=10; profileConfig='d'*64 },
+        @{ name='candidate-only'; day='02'; time='00:00:00'; revision=$revision; median=15; profileConfig='d'*64 }
+    )) {
+        $run = New-ActivityRecord $reading.name "2025-03-$($reading.day)T$($reading.time)Z" -Attempt $reading.time
+        $run.kind = 'software-benchmark'
+        $run.revision = $reading.revision
+        $run.provenance = @{ profile = @{ sha256 = 'd' * 64; benchmarkConfigurationSha256 = $reading.profileConfig } }
+        $run.benchmark = @{ measurementStatus='MEASURED'; compatibilityKey=$reading.name; sampleCount=5
+            medianMs=$reading.median; minMs=$reading.median; maxMs=$reading.median }
+        $run | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($run.runId)/report.json")
+    }
     $observed = (Activity @{ limit = 1 }).result.summary
     $regressions = @($observed.overviewIssues | Where-Object status -CEQ 'REGRESSION')
     if ($observed.currentBenchmarkRegressions -ne 1 -or $observed.currentBenchmarkSlower -ne 2 -or
         $regressions.Count -ne 1 -or $regressions[0].checkId -cne 'separated' -or $regressions[0].changePercent -ne 50) {
         throw 'Repeated non-overlapping runs must be separated from overlapping slower measurements.'
+    }
+    if (@($observed.overviewIssues | Where-Object { $_.status -ceq 'BASELINE' -and $_.checkId -ceq 'candidate-only' }).Count -ne 1) {
+        throw 'Repeated candidate measurements must still request a compatible baseline revision.'
     }
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }

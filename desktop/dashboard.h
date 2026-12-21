@@ -5,6 +5,7 @@
 #include "dashboard_registry.h"
 #include "dashboard_overview.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QMainWindow>
 #include <QSet>
@@ -80,6 +81,8 @@ private:
     bool showsCurrentDevelopment() const;
     void syncOverviewScope();
     void refreshOverviewCapabilities(bool force);
+    void nextOverviewDiscovery();
+    void cancelOverviewDiscovery(bool includeShared = false);
     void openOverviewLink(const OverviewLink &link);
     void cacheCapabilities(const QString &key, const QJsonObject &reply, const QString &error);
     DashboardActivity *visibleActivity() const;
@@ -143,6 +146,10 @@ private:
     };
     QHash<QString, CapabilityObservation> discoveryCache_;
     QSet<QString> discoveryPending_;
+    QSet<QString> overviewDiscoveryQueue_;
+    QString overviewDiscoveryKey_;
+    QPointer<DashboardProcess> overviewDiscovery_;
+    QDateTime overviewRefreshStarted_;
     bool backgroundReadPending_ = false;
     QPointer<DashboardProcess> backgroundHistory_;
     unsigned workspaceGeneration_ = 0;

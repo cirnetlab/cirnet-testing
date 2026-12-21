@@ -50,6 +50,11 @@ int main(int argc, char **argv)
         if (log.open(QIODevice::Append))
             log.write((action.isEmpty() ? "query:" + get("-Query") : "action:" + action).toUtf8() + '\n');
     }
+    if (action == "Discover" && QFileInfo::exists(fixtureRoot.filePath("delay-overview-discovery"))) {
+        QThread::msleep(1200);
+        QFile completed(fixtureRoot.filePath("delayed-discovery-finished"));
+        if (!completed.open(QIODevice::WriteOnly)) return 74;
+    }
     if (action == "ConfigurationChoices") {
         const QDir root(get("-Repository"));
         const auto head = root.dirName() == "Other checkout" ? QString(40, 'c') : QString(40, 'a');

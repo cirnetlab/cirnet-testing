@@ -2569,6 +2569,15 @@ public:
         return true;
     }
 
+    bool cancelPreloadCapabilities() override {
+        if (!backgroundDiscovery_ || foregroundDiscovery_) return false;
+        backgroundDiscovery_->cancel();
+        backgroundDiscovery_->deleteLater();
+        backgroundDiscovery_.clear();
+        backgroundDiscovering_ = false;
+        return true;
+    }
+
     void applyCachedCapabilities(const QString &key, const QJsonObject &response, const QString &error) override {
         if (busy_ || running_ || !fingerprint_.isEmpty() || key != discoveryKey()) return;
         if (capabilities_->count() && (!error.isEmpty() || response.value("status") != "PASS")) return;

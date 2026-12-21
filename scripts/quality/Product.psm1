@@ -70,6 +70,11 @@ function Read-CirnetProductProfile($Repository, [string]$Revision, [string]$Path
     $snapshot = Get-ProductSnapshot $Repository $Revision
     $snapshot.path = $profilePath
     $snapshot.sha256 = Get-CirnetPayloadHash -Bytes $bytes
+    # The reviewed checkout is pinned separately. Compare benchmark configurations across its revisions.
+    $snapshot.benchmarkConfigurationSha256 = Get-ContinuityValueHash ([ordered]@{
+        schemaVersion = $profile.schemaVersion; repository = $Repository.root; checks = $checks
+        relatedRepositories = $profile['relatedRepositories']
+    })
     $snapshot.checks = $checks
     $companions = [Collections.Generic.List[object]]::new()
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -624,6 +629,7 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
     if ($plan.benchmark -and $plan.benchmark['measurementMode'] -ceq 'timed-command') {
         $plan.commands[0].repetitions = $plan.benchmark.warmupCount + $plan.benchmark.sampleCount
     }
+    if ($plan.benchmark) { $plan.profile.benchmarkConfigurationSha256 = $Profile.benchmarkConfigurationSha256 }
     $plan.fingerprint = Get-ContinuityValueHash $plan
     [ordered]@{ plan = $plan; inputs = $operation.inputs; inventory = $Profile.inventory
         companions = $Profile.companions; environment = $Environment }

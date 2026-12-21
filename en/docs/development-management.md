@@ -135,21 +135,29 @@ working planning ledger and verification for validated repository bindings.
 Verification issues use exact selected revisions and keep workload types and
 profiles distinct. Related prerequisite warnings are grouped by repository
 and cause. The workload menu opens each affected check or report. The toolbar
-shows the last update and expands to show each source's scope and observation
-time. Checkpoint discovery covers the Testing workspace. Prerequisite discovery
-follows the selected binding. The all-repositories view shows partial coverage
-when some bindings have yet to be observed.
+shows when the overview refresh began. Expand it to see the scope and
+observation time of each source. Checkpoint discovery covers the Testing
+workspace. **All repositories** queues prerequisite discovery for each
+validated binding and reuses recent observations. Discovery reads capabilities
+without executing checks. Partial coverage reports how many issues have been
+observed from the available sources.
 
-The segmented development bar shows applicable PASS and FAIL results,
-confirmed stale evidence, and unverified criteria. An applicable result survives
-a plan revision while the canonical criterion basis still matches. Recent
-activity distinguishes historical verification from applicable evidence.
+The **Development verification** bar covers approved criteria recorded in the
+planning ledger. It shows applicable PASS and FAIL results, confirmed stale
+evidence, and unverified criteria. An applicable result survives a plan
+revision while the canonical criterion basis still matches. Needs Attention
+links stale criteria to their plans. Recent activity distinguishes historical
+verification from applicable evidence.
 Engineering quality opens Testing, Benchmark, and supporting reports.
 A slower median is shown as a measurement trend. The overview confirms a
-benchmark regression only when repeated, compatible measurements on the two
-revisions have non-overlapping observed ranges and the candidate is consistently
-slower. Owner acceptance comes from the configured quality evidence report
-for the matching repository and candidate revision. **History** opens the
+benchmark regression when independent measurements repeated on each revision
+have non-overlapping observed ranges and the candidate is consistently slower.
+Product comparisons use the reviewed configuration across pinned revisions.
+Reports without a configuration digest still require matching profile
+provenance. Candidate repeats alone still require a compatible baseline. The
+overview shows owner acceptance when the matching report records acceptance or readiness for
+owner acceptance. Source details explain when the report is unconfigured,
+unavailable, out of scope, or has no recorded acceptance. **History** opens the
 read-only historical tasks, committed evidence, and document archive.
 
 Open **Reports & Evidence → Run monitoring** to view run activity and use
