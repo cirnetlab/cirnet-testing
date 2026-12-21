@@ -2,11 +2,11 @@
 
 | Layer | Load | Decision |
 | --- | --- | --- |
-| L0 | One common baseline and the target repo's applicable instructions | Check actual client scope, checkout and nested instructions |
-| L1 | Client skill metadata | Choose the workflow whose trigger matches the task |
+| L0 | One common baseline and the target repo's applicable instructions | Check actual Agent scope, checkout and nested instructions |
+| L1 | Agent skill metadata | Choose the workflow whose trigger matches the task |
 | L2 | Selected skill body, relevant references, owning source and tests | Expand only as dependencies or risk require |
 
-Use [Skills](../skills/README.md) if the client does not list metadata. Open a
+Use [Skills](../skills/README.md) if the Agent does not list metadata. Open a
 rule for its specific constraint. Search symbols and paths, then read enough
 surrounding code and error output to understand the change. Decide per role:
 
@@ -29,7 +29,7 @@ For a new repository or consequential structural work, read the
 and use [Repository Structure](../skills/cirnet-repository-structure/SKILL.md).
 Use [Documentation Synchronization](../skills/cirnet-documentation-sync/SKILL.md)
 and the [documentation policy](../policies/documentation.md) for applicable
-documentation work. When an applicable Skill is missing from client
+documentation work. When an applicable Skill is missing from Agent
 discovery, open its English definition in the approved checkout. Report an
 unavailable reference before relying on guidance you could not inspect.
 

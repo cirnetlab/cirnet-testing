@@ -1,16 +1,17 @@
-# Thiết lập một client
+# Thiết lập Agent
 
-Chọn bundle local đã review và một client. Giữ chỉ dẫn local áp dụng của repo
-sản phẩm. Baseline tiếng Anh dùng được độc lập và có thể cài riêng từng
+**Agent** là tên gọi chung trong tài liệu CIRNET cho Codex, Claude Code và
+Antigravity. Cài bundle cục bộ đã rà soát cho Agent đang dùng. Giữ chỉ dẫn
+cục bộ áp dụng cho kho mã sản phẩm. Baseline tiếng Anh dùng được độc lập và có thể cài riêng từng
 [Skill](../skills/README.md).
 Bản Việt dành cho dịch và review. Xem [nạp context](context.md) để chọn phần đọc.
 
 ## Cài từ bundle local đã giải nén
 
 Dùng PowerShell 7 và script trong checkout toolkit đã review. Đặt `$bundle`
-là thư mục đã giải nén chứa `bundle.json` và chọn `$agent` là
-`Codex`, `Claude` hoặc `Antigravity`. Lệnh đầu xem trước đường dẫn chính xác.
-Sau review, người dùng có thể chạy lệnh apply.
+là thư mục đã giải nén chứa `bundle.json` và đặt `$agent` theo giá trị
+trình cài đặt dành cho Agent đang dùng (`Codex`, `Claude` hoặc `Antigravity`).
+Lệnh đầu xem trước đường dẫn chính xác. Rà soát các đường dẫn trước khi cài.
 
 ```powershell
 ./scripts/install.ps1 -Source $bundle -Agent $agent
@@ -41,7 +42,7 @@ $skills = @(
 
 Khi khởi tạo repo, thay đổi cấu trúc đáng kể hoặc làm tài liệu, giữ ba Skill
 mặc định và thêm tên `cirnet-repository-structure` và
-`cirnet-documentation-sync` cần dùng vào `$skills` nếu muốn client tự khám
+`cirnet-documentation-sync` cần dùng vào `$skills` nếu muốn Agent tự khám
 phá. Dùng cùng mảng khi xem trước, cài đặt và xác minh. Nếu Skill cần dùng
 chưa được cài, đọc định nghĩa tiếng Anh trong `en/skills/` ở checkout đã
 được duyệt. Cấp cho phiên quyền đọc checkout đó để tra Rules và các chính
@@ -49,12 +50,12 @@ sách chuẩn ngay cả khi đã cài nội dung Skill.
 
 Để cài Skill giao diện không gian làm việc kỹ thuật cùng bộ mặc định, đưa
 ba tên mặc định và `cirnet-engineering-workspace-ui` vào `$skills` rồi dùng
-cùng các lệnh trên. Cung cấp cho phiên client đường dẫn và quyền đọc một
+cùng các lệnh trên. Cung cấp cho phiên Agent đường dẫn và quyền đọc một
 checkout `cirnet-testing` đã duyệt. Bundle cung cấp nội dung Skill. Rule UI
 chuẩn tại `en/rules/engineering-workspace-ui.md` nằm trong checkout, nên cần
 quyền đọc nguồn đó để áp dụng Skill.
 
-| Client | Đích baseline user | Thư mục skill user |
+| Agent | Đích baseline user | Thư mục skill user |
 | --- | --- | --- |
 | Codex | `$CODEX_HOME/AGENTS.md` hoặc `~/.codex/AGENTS.md` | `~/.agents/skills/` |
 | Claude Code | `~/.claude/CLAUDE.md` import `@cirnet/AGENTS.md` | `~/.claude/skills/` |
@@ -77,9 +78,9 @@ Tài liệu dẫn mô tả đích user ở trên và ranh giới discovery works
 Xem [quy tắc Antigravity](https://antigravity.google/docs/rules/)
 và [skill Antigravity](https://antigravity.google/docs/skills?app=antigravity).
 
-Xác định home trong môi trường client chạy, kể cả WSL, container và phiên remote.
+Xác định home trong môi trường Agent chạy, kể cả WSL, container và phiên remote.
 Với project scope, cùng owner điều chỉnh [mẫu chỉ dẫn local](../templates/AGENTS.md)
-và dùng quy ước skill project theo version client.
+và dùng quy ước skill project theo version Agent.
 
 ## Thiết lập Project lập kế hoạch
 
@@ -88,42 +89,42 @@ chủ dự án duyệt, rồi thêm các tệp tham chiếu đã duyệt có li�
 để trao đổi yêu cầu và soạn kế hoạch. Chủ dự án duyệt và lưu bản đã chọn bằng
 Dashboard hoặc CLI.
 
-Mở coding agent riêng trong worktree triển khai được phép. Cung cấp đường dẫn
+Mở Agent riêng trong worktree triển khai được phép. Cung cấp đường dẫn
 checkout quản lý, ID kế hoạch, phạm vi được phép và checkpoint hiện có. Xem
 [quy trình phát triển](development-management.md) để dùng CLI và hồ sơ bằng chứng.
 
 ## Đọc checkout local được cho phép
 
-Yêu cầu client đọc `AGENTS.md` root của checkout local rồi đọc chỉ dẫn áp dụng
+Yêu cầu Agent đọc `AGENTS.md` root của checkout local rồi đọc chỉ dẫn áp dụng
 của repo đích. Cung cấp path và quyền đọc khi cần. Chọn rõ một skill tiếng Anh
 nếu hữu ích. Lặp yêu cầu ở phiên mới chưa có baseline cấu hình.
 
-Với công việc Codex hoặc Claude Code dùng Task Continuity, cung cấp cho phiên
+Với công việc dùng Task Continuity trên Agent được hỗ trợ, cung cấp cho phiên
 checkout toolkit đã duyệt, worktree sở hữu, Task ID và vị trí checkpoint. Xem
-[thiết lập và lệnh Task Continuity](distribution.md#task-continuity) để chọn
-kho cục bộ được Git bỏ qua và khôi phục công việc sau gián đoạn.
+[thiết lập và lệnh Task Continuity](distribution.md#task-continuity) để xem các loại Agent được hỗ trợ,
+chọn kho cục bộ được Git bỏ qua và khôi phục công việc sau gián đoạn.
 
 ## Kiểm tra discovery thực tế
 
 Xác minh file kiểm tra đích được chọn, nội dung managed, reference và xung đột
 user scope đã biết. Các nguồn khác như plugin và project override cần review
-trong client thực tế. Discovery native và hành vi task có kết quả riêng.
-Mở phiên mới trên surface thực tế của client,
+trong Agent thực tế. Discovery native và hành vi task có kết quả riêng.
+Mở phiên mới trên surface thực tế của Agent,
 xác nhận discovery baseline và skill, rồi thử phần chỉ đọc của task có phạm vi.
 
-| Client | Quan sát thủ công |
+| Agent | Quan sát thủ công |
 | --- | --- |
 | Codex | Kiểm tra chuỗi chỉ dẫn và metadata skill trong CLI/App/IDE thực tế. Thử override và scope lồng nhau trong fixture. |
 | Claude Code | Xác nhận một import giải được và skill đã chọn có mặt trong project dự kiến. |
 | Antigravity | Xác nhận rule user và Skills ở surface đã chọn, yêu cầu context lồng nhau liên quan nếu cần. |
 
-Với mỗi client, chọn một Skill liên quan, kiểm tra quy tắc cục bộ và lồng
+Với mỗi Agent, chọn một Skill liên quan, kiểm tra quy tắc cục bộ và lồng
 nhau, rồi ghi riêng kết quả xác minh tệp, khám phá native và hành vi tác vụ
-cùng môi trường và phiên bản client đã thử. Ghi NOT_RUN cho phép kiểm chưa chạy.
+cùng môi trường và phiên bản Agent đã thử. Ghi NOT_RUN cho phép kiểm chưa chạy.
 Xem [phân phối](distribution.md) để cập nhật và khôi phục.
 
-Dùng [plugin Superpowers chính thức](https://github.com/obra/superpowers) qua cơ chế khám phá gốc của client khi phù hợp. Xem [hướng dẫn tích hợp](distribution.md#dùng-superpowers-với-task-continuity) về workflow tùy chọn, quyền sở hữu checkpoint và cách thực thi cục bộ tương thích.
+Dùng [plugin Superpowers chính thức](https://github.com/obra/superpowers) qua cơ chế khám phá gốc của Agent khi phù hợp. Xem [hướng dẫn tích hợp](distribution.md#dùng-superpowers-với-task-continuity) về workflow tùy chọn, quyền sở hữu checkpoint và cách thực thi cục bộ tương thích.
 
 
 <!-- source: en/docs/setup.md -->
-<!-- source-sha256: 56543ee952c2aa88a8562ca2e734c05dce6d9951e9310c0d04dcc3752a38b94a -->
+<!-- source-sha256: 6ed311fe62efd93286f1a6f4ac70ec91dbaf7a1a73bec41da8e9a1a44c6fef07 -->

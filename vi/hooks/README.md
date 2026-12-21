@@ -1,6 +1,6 @@
 # Hooks tại repository
 
-Các điểm kiểm tra này hỗ trợ một coding agent, không điều phối nhiều Agent hay
+Các điểm kiểm tra này hỗ trợ một Agent, không điều phối nhiều Agent hay
 đăng ký trạng thái task. Đọc chỉ dẫn tiếng Anh. Bản Việt để người dùng review,
 không phải lớp context bổ sung.
 
@@ -130,15 +130,14 @@ tổng thể thất bại. Lượt quét tài liệu thông thường vẫn ch�
 
 ## Kết nối với Agent sau này
 
-Codex, Claude Code hoặc Antigravity có thể chạy lệnh rõ ràng khi task bảo trì
-repo này. Để tự chạy theo lifecycle native, kiểm tra hỗ trợ hooks của client
+Agent có thể gọi lệnh trực tiếp khi bảo trì kho mã này. Để tự chạy theo lifecycle native, kiểm tra hỗ trợ hooks của Agent
 đang cài, preview cấu hình cụ thể và giữ settings hiện hữu trước khi người dùng
 cho phép cài. Thay đổi này không cài hook native/global; tự gọi hook trên mỗi
-client là NOT_RUN.
+Agent là NOT_RUN.
 
 Không áp checker này lên repo sản phẩm bất kỳ: nó yêu cầu layout en/vi và các
 entrypoint của common-rules. Kiểm tra sản phẩm và bộ cấp phát output vẫn theo local.
 Xem [chính sách tài liệu](../policies/documentation.md) về nghĩa vụ cập nhật.
 
 <!-- source: en/hooks/README.md -->
-<!-- source-sha256: e4907ec943a49584cfb48c015478e2ff0adac593a05cb954816575e869cf297a -->
+<!-- source-sha256: afb2fa857f56c14a60aeb605ecb2e464ab9d87d190e0969c5614f386dbfadf0e -->

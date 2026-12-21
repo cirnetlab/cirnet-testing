@@ -74,5 +74,5 @@ a documented transient cause within the retry budget. Keep the original criteria
 Continue until every required technical criterion is `PASS` or a material
 blocker requires owner intervention. Record each criterion's verdict and
 evidence, the correction and outstanding blockers through Development
-Management (`en/docs/development-management.md#owner-and-coding-agent-workflow`).
+Management (`en/docs/development-management.md#owner-and-agent-workflow`).
 Update progress and the changelog. Owner acceptance follows its own review.

@@ -77,8 +77,8 @@ và phép kiểm bắt buộc.
 Tiếp tục đến khi mọi tiêu chí kỹ thuật bắt buộc đạt `PASS` hoặc gặp điểm chặn
 đáng kể cần chủ dự án can thiệp. Ghi kết luận và bằng chứng theo từng tiêu chí,
 nội dung sửa và điểm chặn còn lại qua Quản lý phát triển
-(`vi/docs/development-management.md#quy-trình-cho-chủ-dự-án-và-coding-agent`).
+(`vi/docs/development-management.md#quy-trình-cho-chủ-dự-án-và-agent`).
 Cập nhật tiến độ và changelog. Chủ dự án nghiệm thu qua bước rà soát riêng.
 
 <!-- source: en/skills/cirnet-verification/SKILL.md -->
-<!-- source-sha256: c8645e9155ef4cd46bee9bb658f73e993162c7dd30642c0b1e8229d7186687ad -->
+<!-- source-sha256: 41d374c7fd39e1247be5d2a944bc908dc4e619624c5b37c15d98b4645ad5bca9 -->

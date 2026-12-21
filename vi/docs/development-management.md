@@ -1,11 +1,11 @@
 # Quản lý phát triển
 
-## Quy trình cho chủ dự án và coding agent
+## Quy trình cho chủ dự án và Agent
 
 1. Trao đổi lộ trình, milestone và kế hoạch với AI Chat. Trong **Lộ trình &
    Kế hoạch**, chủ dự án lưu phạm vi, yêu cầu và tiêu chí nghiệm thu đã duyệt.
    Chỉ tách thêm nhiệm vụ khi việc chia nhỏ giúp triển khai.
-2. Mở coding agent trực tiếp trong worktree được phép và cung cấp checkout
+2. Mở Agent trực tiếp trong worktree được phép và cung cấp checkout
    quản lý cùng ID kế hoạch đã duyệt. Agent đọc kế hoạch và các tham chiếu
    áp dụng, kiểm tra phạm vi và checkpoint rồi triển khai phần việc đã duyệt.
 3. Agent thực hiện [Kiểm chứng](../skills/cirnet-verification/SKILL.md#kiểm-chứng-và-sửa-lỗi-cho-kế-hoạch-hiện-tại)
@@ -16,7 +16,7 @@
 4. Chủ dự án rà soát kết quả và ghi nhận nghiệm thu theo quy trình phê duyệt
    áp dụng. Dùng **Kiểm thử** và **Benchmark** cho các phép kiểm độc lập.
 
-Ví dụ, yêu cầu coding agent “Triển khai kế hoạch plan-1 đã duyệt từ checkout
+Ví dụ, yêu cầu Agent “Triển khai kế hoạch plan-1 đã duyệt từ checkout
 quản lý này trong worktree được phép. Đọc kế hoạch và checkpoint hiện tại,
 sau đó ghi thay đổi và kết quả kiểm chứng thực tế.”
 
@@ -746,21 +746,21 @@ Quyết định này thay thế luồng ghi vào Context gốc đối với các
 yêu cầu chủ dự án cho phép từng thao tác ghi, phạm vi được duyệt, bằng chứng và
 nghiệm thu độc lập. CLI chỉ cho ghi thông thường từ worktree master chính thức
 của Testing khi sổ kế hoạch đã được commit. Công việc cục bộ dùng sổ kế hoạch
-trong worktree. Client dùng chung đọc đúng revision master đã phát hành.
+trong worktree. Agent dùng chung đọc đúng revision master đã phát hành.
 Các ID nhiệm vụ, quyết định và nhật ký lịch sử có thể tra trong bản nhập đã
 commit. Kho gốc được giữ để đối chiếu nguồn gốc và phục hồi.
 
 Sổ kế hoạch ánh xạ NV-003 và NV-004 vào các bản ghi draft chỉ để review. NV-005
 giữ trạng thái approved với phạm vi đã ghim, ưu tiên đo kiểm. Hồ sơ cũ giữ
 nguyên trạng thái, nghiệm thu và bằng chứng gốc. Dùng [Project Instructions hiện hành](../../agent-chat.md)
-khi trỏ client được phép sang Testing. Phiên mới cần xác định đúng revision
+khi trỏ Agent được phép sang Testing. Phiên mới cần xác định đúng revision
 đã phát hành, đọc lộ trình, kế hoạch và tiến độ, rồi tra một ID cũ cùng mục lịch
 sử theo ngày.
 
 Khi cần hoàn nguyên, tạm dừng ghi kế hoạch thông thường và giữ tất cả revision
 Testing cùng các sự kiện đã được cho phép. Đối chiếu mọi thay đổi sau chuyển
 giao với chủ dự án trước khi mở lại nguồn quản lý. Kiểm tra lại việc đọc đúng
-revision, phục hồi checkpoint và gói Git, cùng cấu hình client.
+revision, phục hồi checkpoint và gói Git, cùng cấu hình Agent.
 
 ## Lộ trình
 
@@ -775,4 +775,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: e2070bb3ac794fd90e4a0757521f2b4ff1a83fe49cb6442f6b6ac925edb391e8 -->
+<!-- source-sha256: b6522398e7c1d6fa63e7e6574a2337ae8513feee593adfa4d2e2c2e5eb3370e3 -->

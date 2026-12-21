@@ -1,6 +1,6 @@
 # Repository hooks
 
-These checkpoints support one coding agent; they do not orchestrate agents or
+These checkpoints support one Agent; they do not orchestrate agents or
 register task state. Read English instructions. Vietnamese counterparts are for
 human review, not an additional context layer.
 
@@ -130,11 +130,10 @@ failed. The regular documentation scan still runs.
 
 ## Connect to an agent later
 
-The command can be run explicitly by Codex, Claude Code or Antigravity when the
-task maintains this repository. For native lifecycle automation, consult the
-installed client's hook support, preview the exact configuration and preserve
+An Agent can run the command explicitly when maintaining this repository. For native lifecycle automation, consult the
+installed Agent's hook support, preview the exact configuration and preserve
 existing settings before the user authorizes installation. This change installs
-no native/global hooks; automatic invocation on each client is NOT_RUN.
+no native/global hooks; automatic invocation on each Agent is NOT_RUN.
 
 Do not apply this checker to an arbitrary product repo: it expects the common-rules
 en/vi layout and entrypoints. Product checks and test-output allocators remain local.

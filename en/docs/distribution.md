@@ -35,8 +35,8 @@ skills with linked local resources. A matching checksum detects content changes.
 Use a bundle from a source you trust. The manifest describes payload bytes.
 ZIP timestamps and container metadata can differ between builds.
 
-Architecture is read on demand. For Codex, Claude Code or Antigravity, provide
-an approved toolkit checkout or an approved extracted architecture artifact.
+Provide the Agent with an approved toolkit checkout or an approved extracted
+architecture artifact so it can read architecture on demand.
 Start at [architecture policy](../policies/architecture.md); keep the source revision
 and verify the needed bytes against
 [`docs/architecture-sources.tsv`](../../docs/architecture-sources.tsv). The
@@ -46,7 +46,7 @@ before making architecture decisions.
 
 The bundle makes Repository Structure and Documentation Synchronization
 available for explicit selection. The default install remains Implementation,
-Debugging and Verification. If a relevant Skill is absent from client
+Debugging and Verification. If a relevant Skill is absent from Agent
 discovery, read its English definition in the approved checkout under
 `en/skills/`. Keep the checkout available for the
 [organization standard](../rules/repository-organization.md) and
@@ -54,7 +54,7 @@ discovery, read its English definition in the approved checkout under
 and isolated installation checks establish file availability and provenance.
 The Windows and Ubuntu checks verify the package manifest, payload hashes and
 round trips through isolated Codex, Claude Code and Antigravity file layouts.
-For evidence of actual client discovery, follow [setup](setup.md).
+For evidence of actual Agent discovery, follow [setup](setup.md).
 
 ## Qualify the Windows operational package
 
@@ -111,8 +111,8 @@ Set `Repository` to the owning worktree root and use the current
 ### Shared storage and lifecycle
 
 Select an existing local directory outside Git using **Settings → Storage →
-Manage storage**, or set `CIRNET_STORAGE` before starting Dashboard, CLI or a
-Coding Agent. The resolver uses `CIRNET_STORAGE`, then
+Manage storage**, or set `CIRNET_STORAGE` before starting Dashboard, CLI or an
+Agent. The resolver uses `CIRNET_STORAGE`, then
 `CIRNET_LOCAL_STORAGE_ROOT`, then the saved per-user CIRNET profile. Explicit
 `-CheckpointRoot` selects an existing alternate checkpoint store. Verification
 can read historical evidence with `-StorageRoot`. A managed run accepts that
@@ -336,7 +336,7 @@ Exercise combined native Superpowers recovery separately.
 
 ### Reuse a task's artifact session
 
-At the start of every new or resumed Coding Agent session, resolve Storage and
+At the start of every new or resumed Agent session, resolve Storage and
 validate the artifact owner before building, testing or benchmarking. Use the
 owning worktree and every participating worktree. When a checkpoint exists,
 recover its original `TaskKey`. Use the Storage CLI from the approved Testing
@@ -471,7 +471,7 @@ readiness, and `Status` describes overall verification, which can be incomplete
 even when `Ready` is true.
 `CompletionStatus` requires a recorded closure and current evidence.
 `AgentFamilyMatched` compares the caller's declaration to the saved family.
-The tool does not independently verify client runtime identity or account
+The tool does not independently verify Agent runtime identity or account
 authorization. Confirm both through the authorized session.
 
 ### Inspect local checkpoint storage
@@ -865,6 +865,6 @@ even across disjoint homes. Set `-LockTimeoutSeconds` to change the default
 Ordinary restore still accepts format 1 receipts when all destinations match
 the recorded post-install state. Refer a mixed legacy receipt to the owner.
 
-Read the [changelog](../../CHANGELOG.md) for changes and [setup](setup.md) for client
+Read the [changelog](../../CHANGELOG.md) for changes and [setup](setup.md) for Agent
 destinations. Select a stable reviewed revision for regular use and retain a
 tested previous bundle for recovery.

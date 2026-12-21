@@ -1,11 +1,11 @@
 # Development management
 
-## Owner and coding agent workflow
+## Owner and Agent workflow
 
 1. Discuss the roadmap, milestone and plan with AI Chat. In **Roadmap &
    Plans**, the owner saves the approved scope, requirements and acceptance
    criteria. Use another task only when it helps split the work.
-2. Open the coding agent directly on the authorized worktree and provide the
+2. Open the Agent directly on the authorized worktree and provide the
    approved management checkout and plan ID. The agent retrieves the plan and
    applicable references, checks scope and continuity, then implements the
    agreed work.
@@ -17,7 +17,7 @@
 4. The owner reviews results and records acceptance through the applicable
    approval process. Use **Testing** and **Benchmark** for independent checks.
 
-For example, tell the coding agent “Implement approved plan plan-1 from this
+For example, tell the Agent “Implement approved plan plan-1 from this
 management checkout in the approved worktree. Read the current plan and
 checkpoint, then record actual changes and verification results.”
 
@@ -767,7 +767,7 @@ The ledger maps NV-003 and NV-004 to review-only plans in draft status and
 preserves NV-005 as approved for its pinned measure-first scope. The legacy
 specifications retain their original lifecycle, acceptance and evidence.
 Review the [current Project Instructions](../../agent-chat.md) when pointing
-an authorized client to Testing. A fresh session should resolve the exact
+an authorized Agent to Testing. A fresh session should resolve the exact
 published revision, read the roadmap, plan and progress, and retrieve a
 legacy ID and a dated archive entry.
 

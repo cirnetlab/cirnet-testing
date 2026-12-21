@@ -33,15 +33,15 @@ tiếng Anh và tài nguyên local liên kết. Checksum khớp giúp phát hi�
 nội dung. Chọn bundle từ nguồn tin cậy. Manifest mô tả byte payload.
 Timestamp và metadata container ZIP có thể khác giữa hai lần build.
 
-Chỉ đọc kiến trúc khi cần. Với Codex, Claude Code hoặc Antigravity, cung cấp
-checkout toolkit hoặc artifact kiến trúc đã giải nén, có phê duyệt. Bắt đầu từ
+Cung cấp cho Agent checkout toolkit hoặc artifact kiến trúc đã giải nén và
+được phê duyệt để đọc khi cần. Bắt đầu từ
 [chính sách kiến trúc](../policies/architecture.md); giữ revision nguồn và đối
 chiếu byte cần dùng với [`docs/architecture-sources.tsv`](../../docs/architecture-sources.tsv).
 Bundle cài hướng dẫn, còn các nguồn kiến trúc nằm ngoài payload cài đặt.
 Nếu không có nguồn tham chiếu được phép, báo giới hạn trước khi quyết định về kiến trúc.
 
 Bundle cung cấp Cấu trúc repository và Đồng bộ tài liệu để chọn cài riêng.
-Cài mặc định vẫn gồm Triển khai, Chẩn đoán lỗi và Kiểm chứng. Nếu client
+Cài mặc định vẫn gồm Triển khai, Chẩn đoán lỗi và Kiểm chứng. Nếu Agent
 không khám phá được Skill liên quan, đọc định nghĩa tiếng Anh trong
 `en/skills/` của checkout đã được duyệt. Giữ quyền đọc checkout để tra
 [chuẩn tổ chức repo](../rules/repository-organization.md) và
@@ -49,7 +49,7 @@ không khám phá được Skill liên quan, đọc định nghĩa tiếng Anh t
 cài đặt cô lập chứng minh tệp sẵn có và có nguồn gốc xác định. Các lượt kiểm
 tra trên Windows và Ubuntu đối chiếu manifest, hash payload và chu trình cài
 đặt rồi khôi phục trên layout tệp cô lập của Codex, Claude Code và Antigravity.
-Để kiểm tra client thực sự phát hiện nội dung đã cài, xem [thiết lập](setup.md).
+Để kiểm tra Agent thực sự phát hiện nội dung đã cài, xem [thiết lập](setup.md).
 
 ## Kiểm chứng gói vận hành Windows
 
@@ -104,7 +104,7 @@ trên task đã xác định, dùng `TaskId` viết thường ban đầu.
 
 Chọn thư mục cục bộ đã tồn tại bên ngoài Git trong **Cài đặt → Lưu trữ →
 Quản lý lưu trữ**, hoặc đặt `CIRNET_STORAGE` trước khi mở Dashboard, CLI hay
-Coding Agent. Thứ tự ưu tiên là `CIRNET_STORAGE`,
+Agent. Thứ tự ưu tiên là `CIRNET_STORAGE`,
 `CIRNET_LOCAL_STORAGE_ROOT`, rồi hồ sơ CIRNET đã lưu theo người dùng.
 Tham số `-CheckpointRoot` chọn kho điểm lưu thay thế hiện có. Dùng
 `-StorageRoot` để đọc bằng chứng lịch sử. Lượt kiểm chứng được quản lý chỉ
@@ -323,7 +323,7 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 ### Dùng lại phiên artifact của task
 
-Khi mở hoặc tiếp tục mỗi phiên Coding Agent, phân giải Storage và xác thực
+Khi mở hoặc tiếp tục mỗi phiên Agent, phân giải Storage và xác thực
 chủ sở hữu artifact trước khi build, kiểm thử hoặc benchmark. Dùng worktree
 sở hữu và mọi worktree tham gia. Nếu đã có checkpoint, khôi phục `TaskKey` gốc.
 Chạy CLI lưu trữ từ checkout Testing đã được duyệt hoặc dùng đường dẫn tuyệt
@@ -454,8 +454,8 @@ chưa đủ chứng minh snapshot đã được công bố.
 sẵn sàng kỹ thuật và `Status` là kết quả kiểm chứng tổng thể. Việc kiểm chứng
 có thể chưa hoàn tất ngay cả khi `Ready` là true. `CompletionStatus` cần hồ sơ
 đã đóng và bằng chứng còn hiệu lực.
-`AgentFamilyMatched` so sánh loại agent người gọi khai báo với loại đã lưu.
-Công cụ không xác minh độc lập danh tính client đang chạy hay quyền của tài
+`AgentFamilyMatched` so sánh loại Agent người gọi khai báo với loại đã lưu.
+Công cụ không xác minh độc lập danh tính Agent đang chạy hay quyền của tài
 khoản. Xác nhận cả hai trong phiên được cấp quyền.
 
 ### Kiểm tra dung lượng checkpoint cục bộ
@@ -856,8 +856,8 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã ghi. Chuyển receipt cũ có trạng thái pha trộn cho chủ sở hữu rà soát.
 
 Đọc [changelog](../../CHANGELOG.md) để xem thay đổi và [thiết lập](setup.md) để xem
-đích client. Chọn revision ổn định đã review để dùng thường xuyên và giữ bundle
+đích Agent. Chọn revision ổn định đã review để dùng thường xuyên và giữ bundle
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: ccb64f079e91e27d74f34fcde447dc2b1c734571ac934f508eb4d79530909620 -->
+<!-- source-sha256: 0d5f1e22c4af963828964b4505e1d6bf8da1acff8da853f4e2d5db53523eee94 -->

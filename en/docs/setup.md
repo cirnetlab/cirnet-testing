@@ -1,16 +1,18 @@
-# Set up one client
+# Set up an Agent
 
-Pick a reviewed local bundle and a single client. Keep the product repository's
-applicable local instructions. The English baseline is portable and each
+**Agent** is the common term in CIRNET documentation for Codex, Claude Code
+and Antigravity. Install the reviewed local bundle for the Agent you use.
+Keep the product repository's applicable local instructions. The English
+baseline is portable and each
 [Skill](../skills/README.md) is individually installable. Vietnamese copies are for
 translation and review. See [context loading](context.md) for what to read on a task.
 
 ## Install from an extracted local bundle
 
 Use PowerShell 7 and the scripts from the reviewed toolkit checkout. Set
-`$bundle` to the extracted directory containing `bundle.json` and choose
-`$agent` as `Codex`, `Claude` or `Antigravity`. The first command previews the
-exact paths. After reviewing, the user can run the apply command.
+`$bundle` to the extracted directory containing `bundle.json` and set
+`$agent` to the installer value for your Agent (`Codex`, `Claude` or `Antigravity`). The first
+command previews the exact paths. Review them before applying the installation.
 
 ```powershell
 ./scripts/install.ps1 -Source $bundle -Agent $agent
@@ -42,7 +44,7 @@ $skills = @(
 For repository initialization, significant structure changes or documentation
 work, keep the three defaults and add the required
 `cirnet-repository-structure` and `cirnet-documentation-sync` names to
-`$skills` when you want client discovery. Use the same array for preview,
+`$skills` when you want Agent discovery. Use the same array for preview,
 apply and verification. If a triggered Skill is not installed, read its
 English definition under `en/skills/` in the approved checkout. Give the
 session read access to that checkout for the canonical Rules and policies
@@ -50,12 +52,12 @@ even when the Skill bodies are installed.
 
 To install the Engineering Workspace UI Skill alongside the defaults, put
 the three default names and `cirnet-engineering-workspace-ui` in `$skills`
-and use the same commands. Give the client session the path and read access
+and use the same commands. Give the Agent session the path and read access
 to an approved `cirnet-testing` checkout. The bundle supplies the Skill body.
 The [canonical UI Rule](../rules/engineering-workspace-ui.md) stays in the
 checkout, so applying the Skill requires access to that source.
 
-| Client | User baseline destination | User skill directory |
+| Agent | User baseline destination | User skill directory |
 | --- | --- | --- |
 | Codex | `$CODEX_HOME/AGENTS.md` or `~/.codex/AGENTS.md` | `~/.agents/skills/` |
 | Claude Code | `~/.claude/CLAUDE.md` imports `@cirnet/AGENTS.md` | `~/.claude/skills/` |
@@ -69,7 +71,7 @@ See [Codex instructions](https://developers.openai.com/codex/guides/agents-md)
 and [Codex skills](https://developers.openai.com/codex/skills).
 
 Claude resolves the managed import relative to the importing file. Check the
-client's discovery behavior for your version and surface. See
+Agent's discovery behavior for your version and surface. See
 [Claude imports](https://code.claude.com/docs/en/memory) and
 [Claude skills](https://code.claude.com/docs/en/skills).
 
@@ -79,10 +81,10 @@ boundary. Read an FPGA nested instruction explicitly when the chosen surface
 does not load it. See [Antigravity rules](https://antigravity.google/docs/rules/)
 and [Antigravity skills](https://antigravity.google/docs/skills?app=antigravity).
 
-Resolve home in the environment where the client runs, including WSL, container
+Resolve home in the environment where the Agent runs, including WSL, container
 and remote sessions. For project scope, adapt the
 [local instructions template](../templates/AGENTS.md) with the repository owner
-and use that client version's project skill conventions.
+and use that Agent version's project skill conventions.
 
 ## Bootstrap a planning project
 
@@ -91,41 +93,42 @@ and applicable roadmap or plan, then add the relevant approved reference files.
 Use Chat to discuss requirements and draft plans. The owner approves and saves
 the selected revision using the Dashboard or CLI.
 
-Open your coding agent separately on the approved implementation worktree.
+Open the Agent separately on the approved implementation worktree.
 Give it the management checkout path and plan ID, the authorized scope and any
 existing checkpoint. See the [development workflow](development-management.md)
 for the CLI and evidence records.
 
 ## Read an authorized local checkout
 
-Ask the client to read the local checkout's root `AGENTS.md` followed by the
+Ask the Agent to read the local checkout's root `AGENTS.md` followed by the
 target repository's applicable instructions. Supply the path and grant read
 access as needed. Select an English skill explicitly if useful. Repeat in new
 sessions that lack a configured baseline.
 
-For Codex or Claude Code tasks using Task Continuity, give the session the
+For supported Agents using Task Continuity, give the session the
 approved toolkit checkout, owning worktree, Task ID and checkpoint location.
 Use [Task Continuity setup and commands](distribution.md#task-continuity) to
-select an ignored local store and recover a task after interruption.
+check supported Agent families, select an ignored local store and recover a task
+after interruption.
 
 ## Check actual discovery
 
 File verification checks selected destinations, managed content, references and
 known user-scope conflicts. Other sources such as plugins and project overrides
-need review in the actual client. Native discovery and task behavior have
+need review in the actual Agent. Native discovery and task behavior have
 separate results. Start a fresh session
-in the client's actual surface, confirm baseline and skill discovery, then
+in the Agent's actual surface, confirm baseline and skill discovery, then
 try the read-only portion of a scoped task.
 
-| Client | Manual observation |
+| Agent | Manual observation |
 | --- | --- |
 | Codex | Check instruction chain and skill metadata in the actual CLI/App/IDE. Test override and nested scope in a fixture. |
 | Claude Code | Confirm the single import resolves and the chosen skill is available in the intended project. |
 | Antigravity | Confirm user rules and Skills in the chosen surface and request relevant nested context explicitly if needed. |
 
-For each client, choose a relevant skill, check local and nested rules, and
+For each Agent, choose a relevant skill, check local and nested rules, and
 record file verification, native discovery and task behavior with the surface
-and client version tested. Mark an unexercised check as NOT_RUN. For update
+and Agent version tested. Mark an unexercised check as NOT_RUN. For update
 and restore, see [distribution](distribution.md).
 
-Use the official [Superpowers plugin](https://github.com/obra/superpowers) through native client discovery when appropriate. Follow the [integration guidance](distribution.md#use-superpowers-with-task-continuity) for optional workflow use, checkpoint ownership and compatible local execution.
+Use the official [Superpowers plugin](https://github.com/obra/superpowers) through native Agent discovery when appropriate. Follow the [integration guidance](distribution.md#use-superpowers-with-task-continuity) for optional workflow use, checkpoint ownership and compatible local execution.

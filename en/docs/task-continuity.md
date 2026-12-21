@@ -2,7 +2,7 @@
 
 ## 1. Objective
 
-Develop a centralized **Task Continuity Engine** within the `cirnet-rules` repository, consistently applicable to all repositories belonging to the CIRNETLAB organization, to ensure the continuity of software development tasks when an AI Coding Agent is interrupted due to quota exhaustion, session loss, or switching to another account of the same agent type.
+Develop a centralized **Task Continuity Engine** within the `cirnet-rules` repository, consistently applicable to all repositories belonging to the CIRNETLAB organization, to ensure the continuity of software development tasks when an Agent is interrupted due to quota exhaustion, session loss, or switching to another account of the same Agent family.
 
 The system must allow a new Agent to accurately recover the original requirements, implementation progress, technical decisions, Git state, verification results, and next action without depending on the previous Agent's conversation history.
 
@@ -191,7 +191,7 @@ Interrupted builds/tests or results without valid exit codes must not automatica
 
 ## 8. Safe Resume & Same-Agent-Family Handoff
 
-Only support handoffs between accounts belonging to the same type of AI Coding Agent:
+Only support handoffs between accounts belonging to the same type of Agent:
 
 | Source Agent | Receiving Agent | Result |
 | --- | --- | --- |

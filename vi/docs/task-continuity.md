@@ -4,7 +4,7 @@
 
 Phát triển **công cụ Task Continuity** tập trung trong repo `cirnet-rules` và
 áp dụng nhất quán cho các repo thuộc tổ chức CIRNETLAB. Công cụ giúp việc phát
-triển phần mềm tiếp tục khi AI Coding Agent bị gián đoạn do hết hạn mức,
+triển phần mềm tiếp tục khi Agent bị gián đoạn do hết hạn mức,
 mất phiên hoặc chuyển sang tài khoản khác thuộc cùng loại agent.
 
 Agent mới phải khôi phục chính xác yêu cầu gốc, tiến độ triển khai, quyết định
@@ -217,7 +217,7 @@ Build hoặc kiểm thử bị gián đoạn, hay kết quả không có mã tho
 
 ## 8. Tiếp tục an toàn và bàn giao giữa agent cùng loại
 
-Chỉ hỗ trợ bàn giao giữa các tài khoản thuộc cùng loại AI Coding Agent:
+Chỉ hỗ trợ bàn giao giữa các tài khoản thuộc cùng loại Agent:
 
 | Agent nguồn | Agent nhận | Kết quả |
 | --- | --- | --- |
@@ -322,4 +322,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: 8df40843a19580b376d391199f7737943a1ddd805079379b5e946208a52d7378 -->
+<!-- source-sha256: e20a853f523abc44b493f1d787f2c633c8e9bbe855ca16a22782ab67f6f69f56 -->
