@@ -1,3 +1,4 @@
+#include "dashboard_settings.h"
 #include <QScopeGuard>
 #include <limits>
 #include <QTabBar>
@@ -4221,6 +4222,28 @@ void DashboardTest::planningTree()
         return upper > 12 && lower > 12;
     };
     QVERIFY2(readableRow(row("plan-1")), "Selecting a plan must keep both its title and metadata legible");
+    auto *appearanceSettings = window.findChild<DashboardSettings *>();
+    QVERIFY(appearanceSettings);
+    auto appearance = DashboardAppearance::load(preferences);
+    for (const auto mode : {DashboardAppearance::Mode::Dark, DashboardAppearance::Mode::Light}) {
+        appearance.mode = mode;
+        appearanceSettings->appearanceApplied(appearance);
+        auto *hovered = row("plan-2");
+        tree->scrollToItem(hovered);
+        const auto bounds = tree->visualItemRect(hovered);
+        QTest::mouseMove(tree->viewport(), QPoint(bounds.left() + 70, bounds.center().y()));
+        QVERIFY(!hovered->isSelected());
+        const auto capture = tree->viewport()->grab().toImage();
+        const auto ratio = capture.devicePixelRatio();
+        const auto sample = [&](int x) {
+            return capture.pixelColor(qFloor(x * ratio), qFloor((bounds.top() + 3) * ratio));
+        };
+        const QColor surface = sample(bounds.left() + 6);
+        QCOMPARE(surface.lightness() < 128, mode == DashboardAppearance::Mode::Dark);
+        QCOMPARE(surface, sample(bounds.left() - 4));
+        QCOMPARE(surface, sample(tree->header()->sectionViewportPosition(3) + 5));
+        QVERIFY(DashboardColorContrast::contrastRatio(surface, appearance.effectiveForeground()) >= 4.5);
+    }
     auto *tab = window.findChild<QTabBar *>("planListTabs");
     QVERIFY(tab->tabText(3).endsWith("400"));
     QCOMPARE(tab->count(), 4);

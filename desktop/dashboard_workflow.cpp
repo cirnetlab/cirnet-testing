@@ -738,7 +738,7 @@ protected:
         const bool hovered = hoveredRecord_ == index;
         const auto colors = palette();
         const auto surface = selected ? window()->property("planningSelection").value<QColor>()
-            : colors.color(hovered ? QPalette::AlternateBase : QPalette::Base);
+            : window()->property(hovered ? "planningSoft" : "planningPanel").value<QColor>();
         painter->fillRect(rect, surface);
         painter->save();
         painter->setPen(window()->property("planningDivider").value<QColor>());
@@ -861,8 +861,9 @@ public:
         const bool focused = cell.state & QStyle::State_HasFocus;
         const auto colors = cell.palette;
         auto ink = colors.color(selected ? QPalette::HighlightedText : QPalette::Text);
-        auto surface = colors.color(hovered ? QPalette::AlternateBase : QPalette::Base);
+        QColor surface;
         if (refine_) {
+            surface = tree_->window()->property(hovered ? "planningSoft" : "planningPanel").value<QColor>();
             if (selected) {
                 surface = tree_->window()->property("planningSelection").value<QColor>();
                 ink = tree_->window()->property("planningSelectionInk").value<QColor>();
@@ -904,7 +905,7 @@ public:
             if (title.isEmpty() || area.isEmpty()) return;
             auto tone = ink;
             const auto state = index.data(DevelopmentRole).toString();
-            const bool dark = colors.color(QPalette::Base).lightness() < 128;
+            const bool dark = (refine_ ? surface : colors.color(QPalette::Base)).lightness() < 128;
             if (refine_) {
                 const char *semantic = state == "verified" ? "planningGood"
                     : state == "blocked" ? "planningBad"
