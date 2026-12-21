@@ -405,8 +405,11 @@ public:
         };
         requirements_ = makeTable(scopeSection, "planRequirements", copy("Requirements", "Yêu cầu"),
                                   {"ID", copy("Requirement", "Nội dung yêu cầu")});
+        criteriaSection->addWidget(caption(copy("Blank references inherit the plan references. Enter [] if this criterion uses none.",
+            "Để trống để dùng tham chiếu chung của kế hoạch. Nhập [] nếu tiêu chí không dùng tệp tham chiếu.")));
         criteria_ = makeTable(criteriaSection, "planCriteria", copy("Acceptance criteria", "Tiêu chí nghiệm thu"),
-                             {"ID", copy("Criterion", "Nội dung tiêu chí"), copy("Requirement IDs (comma separated)", "ID yêu cầu (phân cách bằng dấu phẩy)")});
+                             {"ID", copy("Criterion", "Nội dung tiêu chí"), copy("Requirement IDs (comma separated)", "ID yêu cầu (phân cách bằng dấu phẩy)"),
+                              copy("Evidence references (JSON array)", "Tham chiếu bằng chứng (mảng JSON)")});
     }
 
     void load(const QJsonObject &record)
@@ -465,10 +468,13 @@ private:
             const auto entry = entries.at(row).toObject();
             table->setItem(row, 0, new QTableWidgetItem(entry.value("id").toString()));
             table->setItem(row, 1, new QTableWidgetItem(entry.value("text").toString()));
-            if (table->columnCount() == 3) {
+            if (table->columnCount() == 4) {
                 QStringList links;
                 for (const auto &id : entry.value("requirementIds").toArray()) links << id.toString();
                 table->setItem(row, 2, new QTableWidgetItem(links.join(", ")));
+                const auto references = entry.value("referencePaths");
+                table->setItem(row, 3, new QTableWidgetItem(references.isArray()
+                    ? QString::fromUtf8(QJsonDocument(references.toArray()).toJson(QJsonDocument::Compact)) : QString{}));
             }
         }
     }
@@ -483,10 +489,17 @@ private:
             };
             const auto id = cell(0).trimmed();
             const auto description = cell(1);
-            const auto links = table->columnCount() == 3 ? items(cell(2), ',') : QJsonArray{};
-            if (id.isEmpty() && description.trimmed().isEmpty() && links.isEmpty()) continue;
+            const auto links = table->columnCount() == 4 ? items(cell(2), ',') : QJsonArray{};
+            const auto references = cell(3).trimmed();
+            if (id.isEmpty() && description.trimmed().isEmpty() && links.isEmpty() && references.isEmpty()) continue;
             QJsonObject entry{{"id", id}, {"text", description}};
-            if (table->columnCount() == 3) entry.insert("requirementIds", links);
+            if (table->columnCount() == 4) {
+                entry.insert("requirementIds", links);
+                if (!references.isEmpty()) {
+                    const auto parsed = QJsonDocument::fromJson(references.toUtf8());
+                    entry.insert("referencePaths", parsed.isArray() ? QJsonValue(parsed.array()) : QJsonValue(references));
+                }
+            }
             result.append(entry);
         }
         return result;
@@ -522,6 +535,27 @@ QString planningDateLabel(const QString &timestamp, const QTimeZone &zone)
 {
     const auto date = planningTimestamp(timestamp, zone);
     return date.isValid() ? date.toString("yyyy-MM-dd HH:mm t") : timestamp;
+}
+
+QString evidenceBasisReason(Copy copy, const QJsonObject &evidence)
+{
+    const auto reason = evidence.value("basisReason").toString();
+    if (reason == "reference-unavailable") {
+        QStringList paths;
+        for (const auto &path : evidence.value("unavailableReferences").toArray()) paths << path.toString();
+        return copy("Cannot read required references: %1", "Không đọc được tham chiếu bắt buộc: %1").arg(paths.join(", "));
+    }
+    if (reason == "criterion-scope-changed")
+        return copy("Criterion, linked requirements or approved scope changed.", "Tiêu chí, yêu cầu liên kết hoặc phạm vi đã duyệt đã đổi.");
+    if (reason == "reference-or-dependency-changed")
+        return copy("Reference content or a technical dependency changed.", "Nội dung tham chiếu hoặc phụ thuộc kỹ thuật đã đổi.");
+    if (reason == "criterion-no-longer-approved")
+        return copy("This criterion is no longer approved.", "Tiêu chí này không còn được duyệt.");
+    if (reason == "historical-snapshot")
+        return copy("Applicability cannot be established in this historical snapshot.", "Chưa xác định được hiệu lực trong bản chụp lịch sử này.");
+    if (reason == "fingerprint-not-recorded")
+        return copy("No evidence fingerprint was recorded.", "Chưa ghi dấu vân tay của bằng chứng.");
+    return {};
 }
 
 enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans };
@@ -1007,7 +1041,8 @@ public:
         controls();
     }
 
-    void reload() {
+    void reload(const QString &expectedBasis = {}) {
+        if (!expectedBasis.isEmpty() && expectedBasis == catalogBasis_) return;
         if (busy_) reloadPending_ = true;
         else call("List", {}, false);
     }
@@ -1509,12 +1544,13 @@ QString kindName(const QString &kind) const {
         if (busy_ || !confirmDiscard()) return;
         dirty_ = needsReview_ = false;
         views_->setCurrentWidget(listPage_);
-        controls();
+        if (!catalogBasis_.isEmpty() && !basis_.isEmpty() && catalogBasis_ != basis_) reload();
+        else controls();
         if (auto *row = items_.value(loaded_.value("id").toString()); row && !row->isHidden()) {
             catalog_->setCurrentItem(row);
             catalog_->scrollToItem(row);
-            catalog_->setFocus();
-        }        else search_->setFocus();
+            catalog_->setFocus(Qt::BacktabFocusReason);
+        } else search_->setFocus(Qt::BacktabFocusReason);
     }
 
     void updateEditorKind(const QString &requested = {}) {
@@ -1621,7 +1657,7 @@ QString kindName(const QString &kind) const {
         detailTitle_->setText(record.value("title").toString());
         auto planningStatus = lifecycle == "active" ? approvalName(record.value("status").toString()) : lifecycleName(lifecycle);
         if (lifecycle == "active" && record.value("kind") == "plan")
-            planningStatus += " · " + progressName(developmentState(record));
+            planningStatus += " · " + progressName(developmentState(record, detailResult_.value("planMetric").toObject()));
         detailMeta_->setText(copy_("%1  ·  %2  ·  Revision %3  ·  %4", "%1  ·  %2  ·  Phiên bản %3  ·  %4")
             .arg(kindName(record.value("kind").toString()), record.value("id").toString(),
                  QString::number(metadata.value("revisionNumber").toInt()),
@@ -1663,6 +1699,16 @@ QString kindName(const QString &kind) const {
                 const auto row = value.toObject();
                 detailLine(content[i], row.value("id").toString(), row.value("text").toString());
                 detailLine(content[i], {}, valuesText(row.value("requirementIds").toArray()));
+                if (row.value("referencePaths").isArray())
+                    detailLine(content[i], copy_("Evidence references", "Tham chiếu bằng chứng"),
+                               row.value("referencePaths").toArray().isEmpty() ? copy_("None", "Không có")
+                                   : valuesText(row.value("referencePaths").toArray()));
+                if (i == 2) {
+                    for (const auto &issue : detailResult_.value("planMetric").toObject().value("criteriaIssues").toArray()) {
+                        if (issue.toObject().value("criterionId") == row.value("id"))
+                            detailLine(content[i], {}, evidenceBasisReason(copy_, issue.toObject()));
+                    }
+                }
             }
             if (rows.isEmpty()) detailLine(content[i], {}, copy_("No entries recorded.", "Chưa có mục nào được ghi."));
         }
@@ -1813,9 +1859,15 @@ QString kindName(const QString &kind) const {
                 : copy_("Only this record changes. Earlier revisions and evidence remain available.",
                         "Chỉ hồ sơ này thay đổi. Lịch sử phiên bản và bằng chứng vẫn có thể xem."));
             if (!blockers.isEmpty()) dialog.setDetailedText(blockers.join('\n'));
-            status_->setText(blocked ? outcome : scope);
-            if (dialog.exec() == QMessageBox::Yes && confirmDiscard())
-                call(operation, {{"id", id}, {"basis", basis}, {"confirmOwner", true}});
+            status_->setText(blocked ? copy_("Blocked · %1", "Bị chặn · %1").arg(outcome)
+                                     : copy_("Preview · %1", "Xem trước · %1").arg(scope));
+            const auto choice = dialog.exec();
+            if (blocked) return;
+            if (choice != QMessageBox::Yes || !confirmDiscard()) {
+                status_->setText(copy_("Lifecycle change cancelled.", "Đã hủy thay đổi vòng đời."));
+                return;
+            }
+            call(operation, {{"id", id}, {"basis", basis}, {"confirmOwner", true}});
         });
     }
 
@@ -1883,9 +1935,14 @@ QString kindName(const QString &kind) const {
             dialog.setInformativeText(details.mid(0, 5).join('\n'));
             dialog.setDetailedText(details.join('\n'));
             dialog.setDefaultButton(allowed ? QMessageBox::Cancel : QMessageBox::Ok);
-            status_->setText(allowed ? QString{} : message);
-            if (dialog.exec() == QMessageBox::Yes && allowed)
-                call("PermanentDelete", {{"recordIds", selection}, {"basis", basis}, {"fingerprint", fingerprint}, {"confirmOwner", true}});
+            status_->setText(allowed ? copy_("Permanent deletion preview", "Xem trước thao tác xóa vĩnh viễn") : message);
+            const auto choice = dialog.exec();
+            if (!allowed) return;
+            if (choice != QMessageBox::Yes) {
+                status_->setText(copy_("Permanent deletion cancelled.", "Đã hủy thao tác xóa vĩnh viễn."));
+                return;
+            }
+            call("PermanentDelete", {{"recordIds", selection}, {"basis", basis}, {"fingerprint", fingerprint}, {"confirmOwner", true}});
         });
     }
 
@@ -2097,9 +2154,12 @@ QString kindName(const QString &kind) const {
     }
 
     QString developmentState(const QJsonObject &record) const {
+        return developmentState(record, progressStates_.value(record.value("id").toString()));
+    }
+
+    static QString developmentState(const QJsonObject &record, const QJsonObject &state) {
         if (record.value("kind") != "plan") return {};
         if (record.value("status") == "draft") return "not-started";
-        const auto state = progressStates_.value(record.value("id").toString());
         if (state.value("revisionNumber").isDouble() && state.value("revisionNumber") != record.value("meta").toObject().value("revisionNumber"))
             return "unverified";
         return state.value("state").toString("unverified");
@@ -2144,11 +2204,6 @@ QString kindName(const QString &kind) const {
         loadedActive_ = lifecycle == "active";
         const auto id = loaded_.value("id").toString();
         if (loaded_.isEmpty() || id.isEmpty()) return;
-        auto catalogRecord = loaded_;
-        catalogRecord.insert("lifecycle", lifecycle);
-        catalogRecord.insert("meta", result.value("recordMeta"));
-        planningRecords_.insert(id, catalogRecord);
-
         needsReview_ = dirty_ = false;
         renderDetail();
         detailTabs_->setCurrentIndex(0);
@@ -2420,12 +2475,16 @@ QString synchronizationDetails(const QJsonObject &result) const {
             const auto result = response.value("result").toObject();
             status_->setText(responseMessage(response, error));
             if (response.value("status") == "PASS") {
-                if (action != "List" && action != "Read" && changed_) changed_();
-                catalogBasis_ = result.value("basis").toString();
-                if (action != "List" || views_->currentWidget() == listPage_) basis_ = catalogBasis_;
-                status_->setToolTip(catalogBasis_);
+                const auto observedBasis = result.value("basis").toString();
+                const auto previousBasis = action == "Read"
+                    ? detailResult_.value("basis").toString(catalogBasis_) : catalogBasis_;
+                if (changed_ && ((action != "List" && action != "Read")
+                    || (!recovery_ && !previousBasis.isEmpty() && !observedBasis.isEmpty() && previousBasis != observedBasis))) changed_();
+                if (action != "List" || views_->currentWidget() == listPage_) basis_ = observedBasis;
+                status_->setToolTip(observedBasis);
                 status_->setText(notice);
                 if (action == "List") {
+                    catalogBasis_ = observedBasis;
                     catalogReady_ = true;
                     planningRecords_.clear();
                     for (const auto &item : result.value("records").toArray()) {
@@ -2439,15 +2498,22 @@ QString synchronizationDetails(const QJsonObject &result) const {
                     }
                     updateRepositoryChoices();
                     rebuildRoadmap();
-                    if (views_->currentWidget() == detailPage_ && !detailResult_.isEmpty()) renderDetail();
+                    if (views_->currentWidget() == detailPage_ && !detailResult_.isEmpty()
+                        && detailResult_.value("basis") != observedBasis) {
+                        const auto id = loaded_.value("id").toString();
+                        if (planningRecords_.contains(id)) {
+                            call("Read", {{"id", id}}, false, notice);
+                            return;
+                        }
+                        views_->setCurrentWidget(listPage_);
+                        basis_ = observedBasis;
+                    }
                 } else if (action == "Read" || action == "Save") {
                     showRecord(result, edit);
                     if (action == "Save") {
-                        progressStates_.remove(loaded_.value("id").toString());
                         call("List", {}, false, copy_("Saved · %1", "Đã lưu · %1").arg(basis_.left(12)));
                         return;
                     }
-                    rebuildRoadmap();
                 } else if (action == "PermanentDelete") {
                     views_->setCurrentWidget(listPage_);
                     call("List", {}, false, copy_("Selected records permanently deleted.", "Đã xóa vĩnh viễn các hồ sơ đã chọn."));
@@ -2455,7 +2521,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
                 } else {
                     showRecord(result, false);
                     const auto record = result.value("record").toObject();
-                    const auto message = copy_("%1 · %2", "%1 · %2")
+                    const auto message = copy_("Completed · %1 · %2", "Đã hoàn tất · %1 · %2")
                         .arg(record.value("title").toString(), lifecycleName(result.value("lifecycle").toString()));
                     views_->setCurrentWidget(listPage_);
                     call("List", {}, false, message);
@@ -5908,9 +5974,9 @@ void showPlanningRecovery(QWidget *workspace, bool trash)
     if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace)) planning->showRecovery(trash);
 }
 
-void reloadPlanningWorkspace(QWidget *workspace)
+void reloadPlanningWorkspace(QWidget *workspace, const QString &expectedBasis)
 {
-    if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace)) planning->reload();
+    if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace)) planning->reload(expectedBasis);
 }
 
 void focusPlanningRecord(QWidget *workspace, const QString &id)
@@ -6073,6 +6139,18 @@ public:
         }
     }
 
+    void synchronize(const QString &basis)
+    {
+        if (basis.isEmpty() || basis == snapshotBasis_) return;
+        if (reading_) {
+            pendingBasis_ = basis;
+            return;
+        }
+        refresh(DashboardLoad::Background, true);
+    }
+
+    std::function<void()> snapshotChanged;
+
     void refresh(DashboardLoad loading, bool force)
     {
         if (reading_) {
@@ -6100,14 +6178,29 @@ public:
                 return;
             }
 
-            const auto updates = reply.value("result").toObject().value("progress").toArray();
+            const auto snapshot = reply.value("result").toObject();
+            const auto previousBasis = std::exchange(snapshotBasis_, snapshot.value("basis").toString());
+            const auto expected = std::exchange(pendingBasis_, QString{});
+            if (!expected.isEmpty() && expected != snapshotBasis_) {
+                refresh(DashboardLoad::Background, true);
+                return;
+            }
+            if (snapshotChanged && !previousBasis.isEmpty() && previousBasis != snapshotBasis_) snapshotChanged();
+            const auto updates = snapshot.value("progress").toArray();
+            const auto metrics = snapshot.value("planningState").toObject().value("planMetrics").toArray();
             error_.clear();
-            if (loaded_ && payload_ == updates) {
+            if (loaded_ && payload_ == updates && metrics_ == metrics) {
                 updateStatus();
                 return;
             }
             loaded_ = true;
             payload_ = updates;
+            metrics_ = metrics;
+            currentStates_.clear();
+            for (const auto &value : metrics) {
+                const auto plan = value.toObject();
+                currentStates_.insert(plan.value("id").toString(), plan.value("state").toString());
+            }
             rows_.clear();
             QMap<QString, QString> repositories, plans;
             for (const auto &value : updates) {
@@ -6125,6 +6218,18 @@ public:
             loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), repositories);
             loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), plans);
             renderTimeline();
+            if (pages_->currentWidget() == details_ && !detail_.isEmpty()) {
+                const auto key = rowKey(detail_);
+                const auto current = std::find_if(rows_.cbegin(), rows_.cend(), [&key](const auto &row) { return rowKey(row) == key; });
+                if (current == rows_.cend()) {
+                    detail_ = {};
+                    pages_->setCurrentWidget(timeline_);
+                } else {
+                    detail_ = *current;
+                    updateDetailHeading();
+                    renderDetail();
+                }
+            }
         }, {}, {}, loading);
     }
 
@@ -6139,7 +6244,7 @@ private:
         layout->setSpacing(8);
 
         auto *counts = new QHBoxLayout;
-        const QString labels[] = {copy_("Matching updates", "Cập nhật phù hợp"), copy_("Verified", "Đã kiểm chứng"),
+        const QString labels[] = {copy_("Matching updates", "Cập nhật phù hợp"), copy_("Reported verified", "Đã báo cáo kiểm chứng"),
                                   copy_("Implemented", "Đã triển khai")};
         const char *ids[] = {"progressTotalCount", "progressVerifiedCount", "progressImplementedCount"};
         for (int i = 0; i < 3; ++i) {
@@ -6241,7 +6346,7 @@ private:
         verdict_ = makeFilter("progressStatusFilter", copy_("Status", "Trạng thái"));
         verdict_->addItem(copy_("All statuses", "Mọi trạng thái"));
         for (const auto *state : {"in-progress", "blocked", "implemented", "verified"})
-            verdict_->addItem(statusName(QString::fromLatin1(state)), QString::fromLatin1(state));
+            verdict_->addItem(recordedStatus(QString::fromLatin1(state)), QString::fromLatin1(state));
 
         options_ = new QPushButton(copy_("Filter options", "Tùy chọn lọc"));
         options_->setObjectName("progressFilterOptions");
@@ -6335,6 +6440,11 @@ private:
         return state;
     }
 
+    QString recordedStatus(const QString &state) const
+    {
+        return state == "verified" ? copy_("Reported verified", "Đã báo cáo kiểm chứng") : statusName(state);
+    }
+
     QString repositoryName(const QString &name) const
     {
         return name.isEmpty() ? copy_("Organization-wide", "Toàn tổ chức") : name;
@@ -6419,7 +6529,7 @@ private:
             const auto time = when.isValid() ? when.toString("HH:mm t") : raw;
             const auto summary = entry.value("summary").toString().simplified();
             const auto metadata = planId + "  ·  " + repositoryName(repositoryId);
-            const auto stateLabel = statusName(state);
+            const auto stateLabel = recordedStatus(state);
             auto *item = new QListWidgetItem(summary + '\n' + metadata + "  ·  " + time + "  ·  " + stateLabel, updates_);
             item->setToolTip(item->text());
             item->setData(Qt::UserRole, row);
@@ -6499,8 +6609,11 @@ private:
     {
         const auto entry = detail_.value("entry").toObject();
         title_->setText(entry.value("summary").toString());
-        meta_->setText(statusName(entry.value("status").toString()) + "  ·  " +
-            planningDateLabel(detail_.value("recordedAt").toString(), planningTimeZone(preferences_)));
+        auto metadata = recordedStatus(entry.value("status").toString()) + "  ·  " +
+            planningDateLabel(detail_.value("recordedAt").toString(), planningTimeZone(preferences_));
+        const auto state = currentStates_.value(detail_.value("planId").toString());
+        if (!state.isEmpty()) metadata += copy_("  ·  Current plan: %1", "  ·  Kế hoạch hiện tại: %1").arg(statusName(state));
+        meta_->setText(metadata);
     }
 
     void addField(QVBoxLayout *layout, const QString &label, const QString &value, bool canCopy = false)
@@ -6584,9 +6697,12 @@ private:
                 addField(fields, copy_("Observation", "Quan sát"), evidence.value("observation").toString());
                 const auto applicability = evidence.value("applicable").toBool()
                     ? copy_("Matches current criterion basis", "Khớp cơ sở tiêu chí hiện tại")
-                    : copy_("Historical observation", "Quan sát lịch sử");
+                    : evidence.value("basisStatus") == "unverified"
+                        ? copy_("Applicability undetermined", "Chưa xác định được hiệu lực")
+                        : copy_("Historical observation", "Quan sát lịch sử");
                 addField(fields, copy_("Applicability", "Khả năng áp dụng"), applicability);
                 addField(fields, copy_("Basis status", "Trạng thái cơ sở"), evidence.value("basisStatus").toString());
+                addField(fields, copy_("Reason", "Lý do"), evidenceBasisReason(copy_, evidence));
                 addField(fields, copy_("Evidence basis", "Cơ sở bằng chứng"), evidence.value("evidenceBasis").toString(), true);
                 addField(fields, copy_("Provenance", "Nguồn ghi nhận"),
                          provenance.value("source") == "self-reported" ? copy_("Reported by contributor", "Do người thực hiện ghi nhận")
@@ -6618,7 +6734,9 @@ private:
     QString error_;
     bool loaded_ = false, reading_ = false, foregroundRead_ = false;
     QElapsedTimer observed_;
-    QJsonArray payload_;
+    QJsonArray payload_, metrics_;
+    QHash<QString, QString> currentStates_;
+    QString snapshotBasis_, pendingBasis_;
     QPointer<DashboardProcess> readProcess_;
     int matching_ = 0, returnScroll_ = 0;
     QStackedWidget *pages_;
@@ -6644,9 +6762,17 @@ void refreshProgressView(QWidget *view, DashboardLoad loading, bool force)
     if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refresh(loading, force);
 }
 
-QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
+void synchronizeProgressView(QWidget *view, const QString &basis)
 {
-    return new ProgressView(connection, vietnamese, preferences, parent);
+    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->synchronize(basis);
+}
+
+QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
+                          QWidget *parent, std::function<void()> snapshotChanged)
+{
+    auto *progress = new ProgressView(connection, vietnamese, preferences, parent);
+    progress->snapshotChanged = std::move(snapshotChanged);
+    return progress;
 }
 
 VerificationWorkspace *makeVerificationWorkspace(const DashboardConnection &connection, bool vietnamese, bool benchmark,

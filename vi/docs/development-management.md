@@ -52,6 +52,22 @@ dụng. Dùng [Task Continuity](distribution.md#task-continuity) cho checkpoint
 và công việc bị gián đoạn. Duyệt kế hoạch xác định phạm vi. Thay đổi yêu cầu,
 nghiệm thu độc lập và công bố cần quyền riêng.
 
+Mỗi tiêu chí nghiệm thu có thể khai báo mảng JSON `referencePaths`. Chọn
+đường dẫn từ các tệp tham chiếu hoặc đường dẫn đặc tả của kế hoạch. Ô tương
+ứng trong trình sửa tiêu chí dùng cùng cú pháp mảng JSON. Bỏ trường này hoặc
+để trống ô sẽ kế thừa toàn bộ tệp tham chiếu của kế hoạch. Mảng rỗng nghĩa
+là tiêu chí không dùng các tệp đó. Dấu vân tay vẫn bao gồm tiêu chí, yêu cầu
+liên kết, phạm vi triển khai đã duyệt và các phụ thuộc kỹ thuật. Tiêu chí
+hiện có giữ phạm vi kế thừa cho đến khi chủ dự án rà soát và duyệt phạm vi
+hẹp hơn.
+
+Khi thiếu hoặc không đọc được tham chiếu bắt buộc, hiệu lực của bằng chứng
+chưa xác định được. Tiêu chí vẫn chưa kiểm chứng và chi tiết bằng chứng liệt
+kê các nguồn còn thiếu. Cần kiểm chứng lại khi dấu vân tay đã ghi khác với
+đầu vào hiện tại có thể đối chiếu. Khôi phục đúng đầu vào có thể giúp kết quả
+lịch sử áp dụng trở lại. Trang Tiến độ và nhật ký ghi rõ trạng thái được báo
+cáo lúc đó và trạng thái hiện tại của kế hoạch.
+
 Để diễn tập, truyền `-Isolated` với worktree Git dùng riêng, có commit cục bộ
 và không có origin. Tùy chọn khởi chạy Dashboard `--isolated-authoring` bật
 phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. Xem
@@ -798,4 +814,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: b42eb9c05a8869bbc4a51de81a734cf3a0e9a7bb76518f449c1f30cc7ddb82fb -->
+<!-- source-sha256: 05b18508251c2a3f88741769432f0d31b3c27199944cc15a378fc298dfe716b2 -->

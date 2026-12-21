@@ -291,6 +291,51 @@ try {
     Save-Plan $catalog.basis $plan BLOCKED | Out-Null
     Assert-True ((Invoke-Plan List $null).result.basis -cne $catalog.basis) 'A direct working-tree edit did not advance the exact basis.'
 
+    $sharedReference = Join-Path $fixture 'shared-reference.md'
+    $technicalReference = Join-Path $fixture 'criterion-a.md'
+    [IO.File]::WriteAllText($sharedReference, 'Shared supporting material')
+    [IO.File]::WriteAllText($technicalReference, 'Criterion A technical input')
+    $scopedPlan = @{
+        id = 'scoped-plan'; kind = 'plan'; title = 'Scoped evidence'
+        repository = 'cirnet-testing-fixture'; revision = $head; paths = @('src'); status = 'approved'
+        references = @('shared-reference.md', 'criterion-a.md')
+        acceptanceCriteria = @(
+            @{ id = 'a'; text = 'Technical criterion'; referencePaths = @('criterion-a.md') }
+            @{ id = 'b'; text = 'Independent criterion'; referencePaths = @() }
+        )
+    }
+    $basis = (Invoke-Plan List $null).result.basis
+    $scopedPlan.acceptanceCriteria[0].referencePaths = @('undeclared.md')
+    Save-Plan $basis $scopedPlan FAIL | Out-Null
+    $scopedPlan.acceptanceCriteria[0].referencePaths = @('criterion-a.md')
+    $saved = (Save-Plan $basis $scopedPlan).result
+    $recorded = (Invoke-Plan RecordProgress @{ id = 'scoped-plan'; basis = $saved.basis; entry = @{
+        id = 'scope-check'; summary = 'Both criteria passed'; status = 'verified'
+        evidence = @(
+            @{ criterionId = 'a'; observation = 'Observed A'; result = 'PASS' }
+            @{ criterionId = 'b'; observation = 'Observed B'; result = 'PASS' }
+        )
+    } }).result
+    Assert-True ($recorded.planMetric.state -ceq 'verified') 'Read did not return the current verification metric.'
+    [IO.File]::WriteAllText($sharedReference, 'Changed supporting material')
+    $detail = (Invoke-Plan Read @{ id = 'scoped-plan' }).result
+    Assert-True ($detail.planMetric.criteriaPassed -eq 2) 'An unrelated shared reference invalidated explicitly scoped evidence.'
+    [IO.File]::WriteAllText($technicalReference, 'Changed criterion A technical input')
+    $detail = (Invoke-Plan Read @{ id = 'scoped-plan' }).result
+    $summary = (Invoke-Plan List @{ summaryOnly = $true }).result
+    $metric = $summary.planningState.planMetrics | Where-Object id -CEQ 'scoped-plan'
+    Assert-True ($summary.basis -ceq $detail.basis -and $detail.planMetric.criteriaStale -eq 1 -and
+        $metric.state -ceq $detail.planMetric.state -and $metric.criteriaPassed -eq 1 -and
+        $detail.planMetric.criteriaIssues[0].basisReason -ceq 'reference-or-dependency-changed') 'Read and List did not agree on the affected criterion.'
+    [IO.File]::Delete($technicalReference)
+    $detail = (Invoke-Plan Read @{ id = 'scoped-plan' }).result
+    Assert-True ($detail.planMetric.criteriaUnverified -eq 1 -and $detail.planMetric.criteriaStale -eq 0 -and
+        $detail.progress[0].evidence[0].basisReason -ceq 'reference-unavailable' -and
+        $detail.progress[0].evidence[0].unavailableReferences[0] -ceq 'criterion-a.md') 'A missing source was treated as confirmed stale evidence.'
+    [IO.File]::WriteAllText($technicalReference, 'Criterion A technical input')
+    $detail = (Invoke-Plan Read @{ id = 'scoped-plan' }).result
+    Assert-True ($detail.planMetric.state -ceq 'verified') 'Restoring exact input did not recover the original evidence.'
+
     Invoke-FixtureGit @('add', 'management/development-plans.json')
     [IO.File]::Delete($ledger)
     Invoke-Plan List $null BLOCKED | Out-Null

@@ -667,8 +667,12 @@ void DashboardSupportTest::nativePlanningLifecycle()
     };
     QVERIFY(invokeAction("life-roadmap", "roadmapDelete", QMessageBox::Ok, "life-milestone"));
     QVERIFY(status->text().contains("block"));
+    const auto beforeCancel = planAction(connection, "Read", {{"id", "life-plan"}});
     QVERIFY(invokeAction("life-plan", "roadmapDelete", QMessageBox::Cancel));
-    QCOMPARE(planAction(connection, "Read", {{"id", "life-plan"}}).value("lifecycle").toString(), "active");
+    QCOMPARE(status->text(), "Lifecycle change cancelled.");
+    const auto afterCancel = planAction(connection, "Read", {{"id", "life-plan"}});
+    QCOMPARE(afterCancel.value("lifecycle").toString(), "active");
+    QCOMPARE(afterCancel.value("basis"), beforeCancel.value("basis"));
     QVERIFY(invokeAction("life-plan", "roadmapDelete", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan"), 15000);
     QVERIFY(invokeAction("life-milestone", "roadmapArchive", QMessageBox::Yes));
@@ -1091,7 +1095,8 @@ void DashboardSupportTest::nativeProgressTimeline()
             QVERIFY(screenshot(window, output, "roadmap-back-" + tag + ".png"));
             QTest::keyClick(roadmapBack, Qt::Key_Space);
             QTRY_VERIFY(findPlan() && tree->isVisible());
-            QVERIFY(tree->hasFocus() && tree->currentItem() == findPlan());
+            QCOMPARE(tree->currentItem(), findPlan());
+            QTRY_VERIFY(tree->hasFocus());
             QVERIFY(window.close());
         }
     }

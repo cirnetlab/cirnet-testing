@@ -2975,7 +2975,7 @@ void DashboardTest::localizedTextLayout()
     auto *updates = window.findChild<QListWidget *>("progressUpdates");
     QVERIFY(updates);
     QTRY_COMPARE(updates->count(), 2);
-    const auto verified = vietnamese ? QStringLiteral("Đã kiểm chứng") : QStringLiteral("Verified");
+    const auto verified = vietnamese ? QStringLiteral("Đã báo cáo kiểm chứng") : QStringLiteral("Reported verified");
     QVERIFY(updates->item(1)->toolTip().contains(verified));
     const QFontMetricsF metrics(updates->font(), updates);
     const int statusWidth = dashboardTextWidth(metrics, verified);
@@ -4322,6 +4322,15 @@ void DashboardTest::planningTree()
     QTRY_VERIFY(refresh->isEnabled());
     QCOMPARE(tree->currentItem(), row("plan-398"));
     QCOMPARE(tree->verticalScrollBar()->value(), scroll);
+
+    // The reference inputs changed since List, but the revision number did not change.
+    QCOMPARE(row("plan-1")->text(2), "Verified");
+    tree->setCurrentItem(row("plan-1"), 0);
+    QTest::keyClick(tree, Qt::Key_Space);
+    QTRY_VERIFY(detail->isVisible());
+    const auto labels = detail->findChildren<QLabel *>();
+    QVERIFY(std::any_of(labels.cbegin(), labels.cend(),
+        [](const auto *label) { return label->text().contains("Reverification needed"); }));
 }
 
 void DashboardTest::repositoryRegistry()

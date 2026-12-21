@@ -134,6 +134,7 @@ function Read-WorkingPlans($Checkout) {
     $plans = @($snapshot.records | Where-Object kind -CEQ 'plan')
     $metrics = $snapshot.planningState
     $metrics['authority'] = $snapshot.authority
+    $metrics['basis'] = $snapshot.basis
     $metrics['recordCount'] = @($snapshot.records).Count
     $metrics['approvedPlans'] = @($plans | Where-Object status -CEQ 'approved').Count
     $metrics['progress'] = @($snapshot.progress | Select-Object -First 6 | ForEach-Object {

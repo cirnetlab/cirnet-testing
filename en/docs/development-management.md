@@ -54,6 +54,22 @@ reassessing applicability. Use [Task Continuity](distribution.md#task-continuity
 for checkpoints and interrupted work. Plan approval identifies scope. Changes
 to requirements, independent acceptance and publication each require authorization.
 
+Each acceptance criterion can optionally declare a `referencePaths` JSON
+array. Select paths from the plan's reference files or specification path.
+The planning editor uses the same JSON array syntax in the criterion row.
+Omitting the field or leaving the cell blank inherits all plan reference
+files. An empty array means that the criterion uses none of those files.
+The fingerprint still covers the criterion, linked requirements, approved
+implementation scope and technical dependencies. Existing criteria keep
+their inherited scope until an owner reviews and approves a narrower one.
+
+A missing or unreadable required reference leaves applicability undetermined.
+The criterion remains unverified and the evidence detail lists the missing
+sources. Reverification is needed when a recorded fingerprint and the
+observable current inputs differ. Restoring identical inputs can make a
+historical observation applicable again. Progress & Changelog identifies
+the status reported at the time separately from the current plan state.
+
 For rehearsal, pass `-Isolated` with a disposable Git worktree that has a
 local commit and no origin. The Dashboard launch option `--isolated-authoring`
 enables that same scope. Imported Context records are read-only. See

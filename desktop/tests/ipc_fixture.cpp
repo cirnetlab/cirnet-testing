@@ -191,6 +191,12 @@ int main(int argc, char **argv)
             result.insert("planningState", QJsonObject{{"planMetrics", metrics}});
             result.insert("progress", QJsonArray{QJsonObject{{"planId", "plan-2"}, {"entry", QJsonObject{{"status", "verified"}}}}});
         }
+        if (action == "Read" && QFileInfo::exists(root.filePath("planning-tree-fixture"))) {
+            result = {{"basis", QString(64, 'b')},
+                {"record", QJsonObject{{"id", "plan-1"}, {"kind", "plan"}, {"title", "plan-1"}, {"status", "approved"}}},
+                {"recordMeta", QJsonObject{{"revisionNumber", 1}}}, {"lifecycle", "active"},
+                {"planMetric", QJsonObject{{"id", "plan-1"}, {"revisionNumber", 1}, {"state", "reverification-needed"}}}};
+        }
         if (action == "List" && QFileInfo::exists(root.filePath("localized-progress"))) {
             const QJsonObject entry{{"status", "verified"}, {"summary", "Verified the translated filter captions."}};
             result.insert("progress", QJsonArray{QJsonObject{{"planId", "localized-text"},

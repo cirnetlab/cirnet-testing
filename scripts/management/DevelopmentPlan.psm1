@@ -183,18 +183,29 @@ function ConvertTo-PlanRecord($Value) {
     $requirementIds = @($requirements | ForEach-Object { $_['id'] })
     Assert-UniqueValues $requirementIds 'requirements'
     $criteria = @(foreach ($criterion in (Get-PlanArray $Value['acceptanceCriteria'] 'acceptanceCriteria')) {
-        Assert-PlanFields $criterion @('id', 'text', 'requirementIds') 'acceptance criterion'
+        Assert-PlanFields $criterion @('id', 'text', 'requirementIds', 'referencePaths') 'acceptance criterion'
         $links = @(foreach ($link in (Get-PlanArray $criterion['requirementIds'] 'requirementIds')) {
             $requiredId = Get-PlanId $link 'requirementIds'
             if ($requiredId -cnotin $requirementIds) { Stop-PlanOperation 'An acceptance criterion links to an unknown requirement.' }
             $requiredId
         })
         Assert-UniqueValues $links 'requirementIds'
-        [ordered]@{
+        $normalized = [ordered]@{
             id = Get-PlanId $criterion['id'] 'criterion.id'
             text = Get-PlanString $criterion['text'] 'criterion.text' 4000 -Required
             requirementIds = $links
         }
+        if ($criterion.Contains('referencePaths')) {
+            if ($null -eq $criterion['referencePaths']) {
+                Stop-PlanOperation 'criterion.referencePaths must be an array when provided.'
+            }
+            $pathsForCriterion = @(foreach ($path in (Get-PlanArray $criterion['referencePaths'] 'criterion.referencePaths')) {
+                Get-PlanPath $path 'criterion.referencePaths'
+            })
+            Assert-UniqueValues $pathsForCriterion 'criterion.referencePaths'
+            $normalized['referencePaths'] = $pathsForCriterion
+        }
+        $normalized
     })
     if ($kind -ceq 'plan' -and $status -ceq 'approved' -and
         ($scope -cne 'repository' -or -not $revision -or -not $paths.Count -or -not $criteria.Count)) {
@@ -210,6 +221,13 @@ function ConvertTo-PlanRecord($Value) {
     }
     Assert-UniqueValues $paths 'paths'
     Assert-UniqueValues $references 'references'
+    foreach ($criterion in $criteria) {
+        foreach ($reference in $criterion['referencePaths']) {
+            if ($reference -cnotin $references -and $reference -cne $specificationPath) {
+                Stop-PlanOperation 'A criterion reference must be declared in the plan references or specification path.'
+            }
+        }
+    }
     Assert-UniqueValues $dependencies 'dependencies'
     Assert-UniqueValues @($criteria | ForEach-Object { $_['id'] }) 'acceptanceCriteria'
 
@@ -421,9 +439,13 @@ function Get-PlanReferencePaths($Record) {
 
 function Get-LocalPlanReferences($Ledger, [string]$Root) {
     $references = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+    $missing = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $localOnly = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($row in $Ledger.records) {
-        foreach ($relative in (Get-PlanReferencePaths $row.versions[-1].record)) {
-            if ($references.Contains($relative)) { continue }
+        $record = $row.versions[-1].record
+        foreach ($criterion in $record.acceptanceCriteria) { $localOnly.UnionWith([string[]]@($criterion['referencePaths'] | Where-Object { $_ })) }
+        foreach ($relative in (Get-PlanReferencePaths $record)) {
+            if ($references.Contains($relative) -or $missing.Contains($relative)) { continue }
             try {
                 $path = Resolve-ContinuityFile $Root $relative
                 if ([IO.File]::Exists($path) -and [IO.FileInfo]::new($path).Length -le 16MB) {
@@ -432,8 +454,21 @@ function Get-LocalPlanReferences($Ledger, [string]$Root) {
                 elseif ([IO.Directory]::Exists($path) -or [IO.File]::Exists($path)) {
                     $references[$relative] = @{ source = 'unavailable' }
                 }
+                else { [void]$missing.Add($relative) }
             }
             catch { $references[$relative] = @{ source = 'unavailable' } }
+        }
+    }
+    foreach ($relative in $localOnly) {
+        if ($missing.Remove($relative)) { $references[$relative] = @{ source = 'unavailable' } }
+    }
+    if ($missing.Count) {
+        # Read the index and HEAD once. An absent path known to the worktree is not an external reference.
+        foreach ($argsForGit in @(@('ls-files', '-z'), @('ls-tree', '-r', '--name-only', '-z', 'HEAD'))) {
+            foreach ($relative in (Get-GitRecords (Invoke-ContinuityGit $Root $argsForGit))) {
+                if ($missing.Remove($relative)) { $references[$relative] = @{ source = 'unavailable' } }
+            }
+            if (!$missing.Count) { break }
         }
     }
     $references
@@ -748,6 +783,9 @@ function Get-PlanDependencyMaterials($Record, $Index, $Local) {
         foreach ($item in $dependency.requirements) { $requirements[$item.id] = $item.text }
         foreach ($item in $dependency.acceptanceCriteria) {
             $criteria[$item.id] = @{ text = $item.text; requirementIds = Get-SortedPlanValues $item.requirementIds }
+            if ($item.Contains('referencePaths')) {
+                $criteria[$item.id]['referencePaths'] = Get-SortedPlanValues $item.referencePaths
+            }
         }
         $materials[$id] = @{
             status = $dependency.status
@@ -767,7 +805,7 @@ function Get-PlanDependencyMaterials($Record, $Index, $Local) {
     $materials
 }
 
-function Get-PlanEvidenceBasis($Record, $Index, $Local) {
+function Get-PlanEvidenceBasis($Record, $Index, $Local, $Unavailable = @{}) {
     $basis = [ordered]@{}
     if ($Record.status -cne 'approved' -or $Record.kind -cne 'plan') { return $basis }
     $scope = @{
@@ -780,25 +818,51 @@ function Get-PlanEvidenceBasis($Record, $Index, $Local) {
         specification = $Record.specification
         references = Get-SortedPlanValues @(Get-PlanReferencePaths $Record)
     }
+    $dependencyUnavailable = @()
     if ($null -ne $Local) {
         $planReferences = Get-PlanReferenceProvenance $Record $Local
         $dependencyMaterials = Get-PlanDependencyMaterials $Record $Index $Local
-        $allReferences = @($planReferences.psbase.Values)
-        foreach ($material in $dependencyMaterials.psbase.Values) {
-            $allReferences += @($material.references.psbase.Values)
-        }
-        if ($allReferences | Where-Object { $_.source -ceq 'unavailable' } | Select-Object -First 1) { return $basis }
+        $dependencyUnavailable = @(foreach ($entry in $dependencyMaterials.GetEnumerator()) {
+            foreach ($path in $entry.Value.references.psbase.Keys) {
+                if ($entry.Value.references[$path].source -ceq 'unavailable') { "$($entry.Key): $path" }
+            }
+        })
         $scope['referenceProvenance'] = $planReferences
         $scope['dependencyMaterials'] = $dependencyMaterials
     }
     foreach ($criterion in $Record.acceptanceCriteria) {
+        $criterionScope = $scope
+        $scoped = $criterion.Contains('referencePaths')
+        if ($scoped) {
+            $criterionScope = $scope.Clone()
+            $criterionScope['referencePaths'] = Get-SortedPlanValues $criterion.referencePaths
+            $criterionScope.Remove('references')
+            if ($Record.specification -ceq $Record.specificationPath) { $criterionScope.Remove('specification') }
+        }
+        if ($null -ne $Local) {
+            $unread = @($dependencyUnavailable)
+            if ($scoped) {
+                $relevant = [ordered]@{}
+                foreach ($path in $criterion.referencePaths) {
+                    if (!$Local.Contains($path) -or $Local[$path].source -cne 'management-worktree') { $unread += $path }
+                    else { $relevant[$path] = $Local[$path] }
+                }
+                $criterionScope['referenceProvenance'] = $relevant
+            } else {
+                $unread += @($planReferences.psbase.Keys | Where-Object { $planReferences[$_].source -ceq 'unavailable' })
+            }
+            if ($unread.Count) {
+                $Unavailable[$criterion.id] = Get-SortedPlanValues $unread
+                continue
+            }
+        }
         $requirements = [ordered]@{}
         foreach ($requirement in $Record.requirements) {
             if (-not $criterion.requirementIds.Count -or $requirement.id -cin $criterion.requirementIds) {
                 $requirements[$requirement.id] = $requirement.text
             }
         }
-        $basis[$criterion.id] = Get-ContinuityValueHash @{ scope = $scope; criterion = $criterion.text; requirements = $requirements }
+        $basis[$criterion.id] = Get-ContinuityValueHash @{ scope = $criterionScope; criterion = $criterion.text; requirements = $requirements }
     }
     $basis
 }
@@ -829,23 +893,46 @@ function Get-PlanAmendment($Row) {
 
 function Get-PlanProgressView($State, $Index, $PlanIds) {
     $current = @{}
+    $unavailable = @{}
+    $structural = @{}
     for ($i = $State.ledger.progress.Count - 1; $i -ge 0; $i--) {
         $event = $State.ledger.progress[$i]
         $planId = $event.planId
         if ($null -ne $PlanIds -and $planId -cnotin $PlanIds) { continue }
+        $row = $Index[$planId]
+        $latest = $row.versions[-1]
         if (-not $current.ContainsKey($planId)) {
-            $current[$planId] = Get-PlanEvidenceBasis $Index[$planId].versions[-1].record $Index $State.references
+            $unavailable[$planId] = @{}
+            $current[$planId] = Get-PlanEvidenceBasis $latest.record $Index $State.references $unavailable[$planId]
         }
-        $recordedPlan = $Index[$planId].versions[$event.revisionNumber - 1].record
+        $recordedPlan = $row.versions[$event.revisionNumber - 1].record
         $approvedRevision = $recordedPlan.revision
         $evidence = @(foreach ($observation in $event.entry.evidence) {
             $id = $observation.criterionId
             $recorded = if ($event.Contains('evidenceBasis')) { $event.evidenceBasis[$id] }
             $applicable = $null -ne $recorded -and $current[$planId][$id] -ceq $recorded
+            $missingReferences = $unavailable[$planId][$id]
             $basisStatus = if ($applicable) { 'current' }
-            elseif ($recorded -and $State.publishedRevision) { 'unverified' }
+            elseif ($missingReferences -or ($recorded -and $State.publishedRevision)) { 'unverified' }
             elseif ($recorded) { 'stale' }
             else { 'not-recorded' }
+            $basisReason = if ($applicable) { $null }
+            elseif ($State.publishedRevision) { 'historical-snapshot' }
+            elseif ($missingReferences) { 'reference-unavailable' }
+            elseif (!$recorded) { 'fingerprint-not-recorded' }
+            elseif ($latest.revisionNumber -eq $event.revisionNumber) { 'reference-or-dependency-changed' }
+            else {
+                if (!$structural.ContainsKey($planId)) {
+                    $structural[$planId] = @{ current = Get-PlanEvidenceBasis $latest.record; recorded = @{} }
+                }
+                $materials = $structural[$planId]
+                if (!$materials.recorded.ContainsKey($event.revisionNumber)) {
+                    $materials.recorded[$event.revisionNumber] = Get-PlanEvidenceBasis $recordedPlan
+                }
+                if (!$materials.current.Contains($id)) { 'criterion-no-longer-approved' }
+                elseif ($materials.current[$id] -cne $materials.recorded[$event.revisionNumber][$id]) { 'criterion-scope-changed' }
+                else { 'reference-or-dependency-changed' }
+            }
             [ordered]@{
                 criterionId = $id
                 observation = $observation.observation
@@ -855,6 +942,8 @@ function Get-PlanProgressView($State, $Index, $PlanIds) {
                 evidenceBasis = $recorded
                 applicable = $applicable
                 basisStatus = $basisStatus
+                basisReason = $basisReason
+                unavailableReferences = @($missingReferences | Where-Object { $_ })
                 provenance = [ordered]@{
                     source = 'self-reported'
                     approvedRevision = $approvedRevision
@@ -879,11 +968,13 @@ function Get-WorkingPlanMetrics($Snapshot) {
     $latest = @{}
     $evidenceByPlan = @{}
     $staleByPlan = @{}
+    $reasonsByPlan = @{}
     foreach ($event in $Snapshot.progress) {
         $id = $event.planId
         if (!$latest.ContainsKey($id)) { $latest[$id] = $event }
         if (!$evidenceByPlan.ContainsKey($id)) { $evidenceByPlan[$id] = @{} }
         if (!$staleByPlan.ContainsKey($id)) { $staleByPlan[$id] = @{} }
+        if (!$reasonsByPlan.ContainsKey($id)) { $reasonsByPlan[$id] = @{} }
         $evidence = $evidenceByPlan[$id]
         foreach ($observation in $event.evidence) {
             if ($observation.result -cnotin @('PASS','FAIL')) { continue }
@@ -891,8 +982,12 @@ function Get-WorkingPlanMetrics($Snapshot) {
             $criterionId = $observation.criterionId
             if ($observation.applicable -eq $true -and $basis -ceq 'current') {
                 if (!$evidence.ContainsKey($criterionId)) { $evidence[$criterionId] = $observation.result }
-            } elseif ($basis -ceq 'stale') {
-                $staleByPlan[$id][$criterionId] = $basis
+            } else {
+                if ($basis -ceq 'stale') { $staleByPlan[$id][$criterionId] = $basis }
+                if (!$reasonsByPlan[$id].ContainsKey($criterionId) -or
+                    ($basis -ceq 'stale' -and $reasonsByPlan[$id][$criterionId].basisStatus -cne 'stale')) {
+                    $reasonsByPlan[$id][$criterionId] = $observation
+                }
             }
         }
     }
@@ -916,6 +1011,14 @@ function Get-WorkingPlanMetrics($Snapshot) {
         $results = $evidenceByPlan[$record.id]
         $passed = $failed = $stale = 0
         $historical = $staleByPlan[$record.id]
+        $reasons = $reasonsByPlan[$record.id]
+        $criteriaIssues = @(foreach ($criterion in $record.acceptanceCriteria) {
+            if ($results -and $results.ContainsKey($criterion.id)) { continue }
+            if (!$reasons -or !$reasons.ContainsKey($criterion.id)) { continue }
+            $reason = $reasons[$criterion.id]
+            @{ criterionId = $criterion.id; basisStatus = $reason.basisStatus
+               basisReason = $reason['basisReason']; unavailableReferences = @($reason['unavailableReferences'] | Where-Object { $_ }) }
+        })
         foreach ($criterion in $record.acceptanceCriteria) {
             $result = if ($results) { $results[$criterion.id] }
             if ($result -ceq 'PASS') { $passed++ }
@@ -943,6 +1046,7 @@ function Get-WorkingPlanMetrics($Snapshot) {
             revisionNumber = $revisionNumber
             state = $state; criteriaPassed = $passed; criteriaFailed = $failed; criteriaTotal = $total
             criteriaStale = $stale; criteriaUnverified = $total - $passed - $failed - $stale
+            criteriaIssues = $criteriaIssues
             technicallyVerified = [bool]$technicallyVerified
             recent = if ($event) { @{
                 recordedAt = $event['recordedAt']; summary = $event.entry['summary']
@@ -1014,10 +1118,19 @@ function Get-PlanReadResult($State, $Index, [string]$Id, [bool]$Context) {
         $result['dependencies'] = @(foreach ($key in $record.dependencies) { $Index[$key].versions[-1].record })
     }
     $result['progress'] = @(Get-PlanProgressView $State $Index $planIds)
+    $result['planMetric'] = if ($record.kind -ceq 'plan' -and $record.status -ceq 'approved' -and $lifecycle -ceq 'active') {
+        $metricRecord = @{ meta = $result.recordMeta; lifecycle = $lifecycle }
+        foreach ($field in $recordFields) { $metricRecord[$field] = $record[$field] }
+        (Get-WorkingPlanMetrics @{ records = @($metricRecord); progress = $result.progress }).planMetrics[0]
+    }
     $result['affectedEvidence'] = @(foreach ($event in $result.progress) {
         foreach ($item in $event.evidence) {
             if (-not $item.applicable) {
-                [ordered]@{ planId = $event.planId; progressId = $event.entry.id; criterionId = $item.criterionId; evidenceBasis = $item.evidenceBasis }
+                [ordered]@{
+                    planId = $event.planId; progressId = $event.entry.id; criterionId = $item.criterionId
+                    evidenceBasis = $item.evidenceBasis; basisStatus = $item.basisStatus
+                    basisReason = $item.basisReason; unavailableReferences = $item.unavailableReferences
+                }
             }
         }
     })

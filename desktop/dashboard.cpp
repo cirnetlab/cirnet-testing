@@ -1319,7 +1319,6 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     }
     activeQuery_.clear();
     activeCheckpoint_.clear();
-    activeWorkingPlans_ = {};
     requests_.clear();
     foregroundRequests_.clear();
     responses_.clear();
@@ -1457,6 +1456,7 @@ QStringList Dashboard::visibleQueryGroup() const
         if (!connection_.profile.isEmpty()) group.append("Evidence");
         return group;
     }
+    if (query == "Evidence" && !connection_.fixture) return {query, "WorkingPlans"};
     return {query};
 }
 
@@ -1560,18 +1560,11 @@ void Dashboard::requestNext()
     }
     activeQuery_ = requests_.takeFirst();
     activeCheckpoint_ = activeQuery_ == "Continuity" ? selectedCheckpoint_ : QString{};
-    activeWorkingPlans_ = {};
-    if (!connection_.fixture && activeQuery_ == "Evidence"
-        && !queryErrors_.contains("WorkingPlans")
-        && QDateTime::currentMSecsSinceEpoch() - observations_.value("WorkingPlans") < 60000) {
-        const auto plans = responses_.value("WorkingPlans").value("sections").toArray();
-        if (plans.size() == 1 && plans.first().toObject().value("status") == "PASS")
-            activeWorkingPlans_ = plans.first().toObject();
-    }
     const auto loading = foregroundRequests_.contains(activeQuery_) ? DashboardLoad::Foreground : DashboardLoad::Background;
     updateChrome();
     updateTaskLoading();
-    client_.request(connection_, activeQuery_, activeCheckpoint_, loading, !activeWorkingPlans_.isEmpty());
+    client_.request(connection_, activeQuery_, activeCheckpoint_, loading,
+                    !connection_.fixture && activeQuery_ == "Evidence");
 }
 
 void Dashboard::receivePage(const QJsonObject &response, const QString &error)
@@ -1580,7 +1573,6 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
     if (query.isEmpty()) return;
     const bool foreground = foregroundRequests_.remove(query);
     const auto checkpoint = std::exchange(activeCheckpoint_, QString{});
-    const auto workingPlans = std::exchange(activeWorkingPlans_, QJsonObject{});
     if (query == "Continuity" && (checkpointDetailPending_ || checkpoint != selectedCheckpoint_)) {
         requestNext();
         return;
@@ -1589,16 +1581,8 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
     const bool support = showsCurrentDevelopment() && (query == "Continuity" || query == "Evidence");
     const auto beforeFailure = queryErrors_.value(query);
     observations_.insert(query, QDateTime::currentMSecsSinceEpoch());
-    auto observation = response;
+    const auto &observation = response;
     if (error.isEmpty()) {
-        if (!workingPlans.isEmpty()) {
-            auto sections = observation.value("sections").toArray();
-            const bool supplied = std::any_of(sections.cbegin(), sections.cend(), [](const auto &section) {
-                return section.toObject().value("id") == "Working plans";
-            });
-            if (!supplied) sections.append(workingPlans);
-            observation.insert("sections", sections);
-        }
         queryErrors_.remove(query);
         responses_.insert(query, observation);
     } else {
@@ -1607,15 +1591,22 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
     }
     const bool changed = error.isEmpty() && (previous.isEmpty() || previous.value("sections") != observation.value("sections"));
     if (changed) search_->observeCatalog(query, observation);
-    if (query == "WorkingPlans" && changed) {
+    if (query == "WorkingPlans" && (changed || beforeFailure != error)) {
         QJsonObject plans;
         if (error.isEmpty())
             for (const auto &item : observation.value("sections").toArray())
                 if (item.toObject().value("id") == "Working plans") { plans = item.toObject(); break; }
         if (activity_) activity_->setPlanObservation(plans);
         search_->observePlans(plans);
+        const auto basis = plans.value("data").toObject().value("basis").toString();
+        if (!basis.isEmpty()) {
+            if (auto *roadmap = workspaces_.value("Roadmap"))
+                reloadPlanningWorkspace(roadmap->findChild<QWidget *>("planningWorkspace"), basis);
+            synchronizeProgressView(workspaces_.value("Progress"), basis);
+        }
     }
-    if ((showsCurrentDevelopment() && query == visibleQuery()) || support
+    if ((query == "WorkingPlans" && pageKey() == "Evidence" && !visibleActivity() && (changed || beforeFailure != error))
+        || (showsCurrentDevelopment() && query == visibleQuery()) || support
         || (query == visibleQuery() && (changed || beforeFailure != error)))
         renderPage();
     requestNext();
@@ -2141,7 +2132,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
         } else if (key == "Progress") {
-            page = makeProgressView(connection_, vietnamese_, preferences_, surface_);
+            page = makeProgressView(connection_, vietnamese_, preferences_, surface_, [this] {
+                enqueueQuery("WorkingPlans", true, DashboardLoad::Background);
+                requestNext();
+            });
         }
     }
     if (page) {
@@ -2368,7 +2362,21 @@ void Dashboard::renderPage()
                 appearance_.effectiveBackground().lightness() >= 128, more && more->isChecked(),
                 [this](const OverviewLink &link) { openOverviewLink(link); });
         } else {
-            const QHash<QString, QJsonObject> observations{{key, responses_.value(key)}};
+            auto snapshot = responses_.value(key);
+            if (key == "Evidence" && !connection_.fixture && responses_.contains("WorkingPlans")) {
+                auto sections = snapshot.value("sections").toArray();
+                for (auto i = sections.size(); i > 0; --i)
+                    if (sections.at(i - 1).toObject().value("id") == "Working plans") sections.removeAt(i - 1);
+                if (queryErrors_.contains("WorkingPlans")) {
+                    sections.append(QJsonObject{{"id", "Working plans"}, {"status", "BLOCKED"},
+                        {"reason", queryErrors_.value("WorkingPlans")}});
+                } else {
+                    for (const auto &item : responses_.value("WorkingPlans").value("sections").toArray())
+                        if (item.toObject().value("id") == "Working plans") sections.append(item);
+                }
+                snapshot.insert("sections", sections);
+            }
+            const QHash<QString, QJsonObject> observations{{key, snapshot}};
             if (sameLanguage && renderedSnapshots_.contains(scroller) && renderedSnapshots_.value(scroller) == observations) {
                 if (scroller == dataPage_) surface_->setCurrentWidget(dataPage_);
                 return;

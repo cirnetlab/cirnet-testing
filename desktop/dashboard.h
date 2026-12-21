@@ -138,7 +138,6 @@ private:
     QHash<QString, qint64> observations_;
     QHash<QString, QString> queryErrors_;
     QString activeQuery_, activeCheckpoint_;
-    QJsonObject activeWorkingPlans_;
     QTimer backgroundTimer_;
     QStringList backgroundReads_;
     struct CapabilityObservation {
