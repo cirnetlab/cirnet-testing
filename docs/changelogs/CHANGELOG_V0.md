@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Correct Development Overview evidence applicability and owner acceptance.
+  Show segmented progress, scoped source coverage, grouped workload warnings,
+  and reproducible benchmark regressions separately from slower readings.
+
 - Refine Development Overview with source timestamps and scope, separate
   criterion evidence states, compatible benchmark comparisons, expandable
   attention rows, and links to verification workspaces and reports.

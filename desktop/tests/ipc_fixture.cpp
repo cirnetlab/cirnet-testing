@@ -385,8 +385,15 @@ int main(int argc, char **argv)
     if (query == "Evidence") {
         const QJsonObject agent{{"mode", "Bound test report"}};
         const QJsonObject domains{{"agentBenchmark", agent}};
-        entries.append(QJsonObject{{"id", "Evidence report"}, {"status", "PASS"},
-                                   {"data", QJsonObject{{"domains", domains}}}});
+        QJsonObject report{{"domains", domains}};
+        if (profile.endsWith("scope-evidence.json")) {
+            report.insert("repository", get("-Repository"));
+            report.insert("candidate", get("-Revision"));
+            const bool pending = QFileInfo::exists(fixtureRoot.filePath("pending-owner-review"));
+            report.insert("acceptance", QJsonObject{{"ownerAccepted", !pending}, {"readyForOwnerAcceptance", pending}});
+            report = {{"schemaVersion", 1}, {"authority", "quality-read-model"}, {"status", "PASS"}, {"result", report}};
+        }
+        entries.append(QJsonObject{{"id", "Evidence report"}, {"status", "PASS"}, {"data", report}});
     }
     if (query == "Tasks") {
         QJsonArray records{

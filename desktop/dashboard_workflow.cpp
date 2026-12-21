@@ -2530,9 +2530,23 @@ public:
 
     QString discoveryKey() const override {
         const auto repo = target();
-        if (repo.repository.isEmpty() || repo.revision.isEmpty()) return {};
-        return QStringList{QDir::fromNativeSeparators(repo.repository), repo.revision,
-            engine_->text().trimmed(), productProfile_->text().trimmed()}.join(QChar(0));
+        return discoveryKey({repo.repository, repo.revision, productProfile_->text().trimmed()});
+    }
+
+    QString discoveryKey(const WorkspaceRepository &binding) const override {
+        if (binding.path.isEmpty() || binding.revision.isEmpty()) return {};
+        return QStringList{QDir::fromNativeSeparators(binding.path), binding.revision,
+            engine_->text().trimmed(), binding.profile}.join(QChar(0));
+    }
+
+    bool resolvingDiscoveryCompiler() const override { return resolvingDiscoveryCompiler_; }
+
+    DashboardProcess *inspectCapabilities(const WorkspaceRepository &binding, WorkspaceReply reply) override {
+        auto scope = target();
+        scope.repository = binding.path;
+        scope.revision = binding.revision;
+        return invoke(this, source_, copy_, Workflow::verification, "Discover", {}, engine_->text().trimmed(),
+                      std::move(reply), scope, binding.profile, DashboardLoad::Background);
     }
 
     bool preloadCapabilities(WorkspaceReply reply) override {
@@ -3622,6 +3636,7 @@ private:
 
     void discoverCompiler()
     {
+        resolvingDiscoveryCompiler_ = true;
         const auto compiler = std::make_shared<QString>();
         DashboardCommand command;
         command.loading = DashboardLoad::Background;
@@ -3633,8 +3648,10 @@ private:
         auto *lookup = new DashboardProcess(std::move(command), this);
         connect(lookup, &DashboardProcess::completed, this, [this, lookup, compiler](const auto &result) {
             lookup->deleteLater();
-            if (!engine_->text().isEmpty() || busy_ || running_) return;
-            if (result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
+            resolvingDiscoveryCompiler_ = false;
+            if (engine_->text().isEmpty() && !busy_ && !running_
+                && result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
+            if (discoveryCompilerResolved) discoveryCompilerResolved();
         });
     }
 
@@ -5114,6 +5131,7 @@ private:
     bool readingHistoryList_ = false;
     WorkspaceRepository deferredRepository_;
     bool backgroundDiscovering_ = false;
+    bool resolvingDiscoveryCompiler_ = false;
     bool foregroundDiscovery_ = false;
     unsigned backgroundDiscoveryGeneration_ = 0;
     QPointer<DashboardProcess> backgroundDiscovery_;

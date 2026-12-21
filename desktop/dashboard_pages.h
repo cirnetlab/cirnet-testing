@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -22,3 +23,6 @@ QWidget *makeDashboardPage(
 QWidget *makeDevelopmentOverview(
     const DevelopmentOverview &model, bool vietnamese, const QColor &ink, const QColor &accent, bool light, bool attentionExpanded,
     const std::function<void(const OverviewLink &link)> &open);
+
+QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnamese);
+QString overviewObservationTime(const DevelopmentOverview &model, bool vietnamese);

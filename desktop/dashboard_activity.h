@@ -3,6 +3,7 @@
 #include "core_client.h"
 
 #include <QWidget>
+#include <QHash>
 #include <QJsonArray>
 #include <functional>
 
@@ -25,7 +26,7 @@ public:
     DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, Mode mode, QWidget *parent);
     QVBoxLayout *contentLayout() const { return contentLayout_; }
     void setRepository(const QString &path, const QString &revision);
-    void setOverviewRevisions(const QJsonObject &revisions);
+    void setOverviewScope(const QString &path, const QString &revision, const QJsonObject &revisions);
     void setRepositoryChoices(const QStringList &paths);
     void retranslate(bool vietnamese);
     void refresh(DashboardLoad loading = DashboardLoad::Foreground);
@@ -81,6 +82,7 @@ private:
     QJsonArray runs_;
     QJsonObject aggregate_;
     QJsonObject overviewRevisions_;
+    QHash<QByteArray, QPair<QJsonObject, qint64>> overviewCache_;
     QJsonObject observation_;
     QString observationError_;
     QVBoxLayout *contentLayout_;

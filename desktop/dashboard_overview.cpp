@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QSet>
 #include <algorithm>
+#include <utility>
 
 void OverviewProgress::add(const OverviewProgress &progress)
 {
@@ -23,14 +24,18 @@ QJsonObject data(const QJsonObject &section)
     return section.value("data").toObject();
 }
 
+QString repositoryKey(const QString &path)
+{
+    auto key = QDir::cleanPath(QDir::fromNativeSeparators(path));
+#ifdef Q_OS_WIN
+    key = key.toCaseFolded();
+#endif
+    return key;
+}
+
 bool sameRepository(const QString &left, const QString &right)
 {
-#ifdef Q_OS_WIN
-    constexpr auto sensitivity = Qt::CaseInsensitive;
-#else
-    constexpr auto sensitivity = Qt::CaseSensitive;
-#endif
-    return QDir::cleanPath(left).compare(QDir::cleanPath(right), sensitivity) == 0;
+    return repositoryKey(left) == repositoryKey(right);
 }
 
 bool matchesPlan(const QJsonObject &plan, const OverviewSources &sources)
@@ -63,11 +68,7 @@ QString checkpointId(const QJsonObject &row)
 
 QString workloadKey(const QString &repository, const QJsonObject &row, const char *field)
 {
-    auto path = QDir::cleanPath(repository);
-#ifdef Q_OS_WIN
-    path = path.toCaseFolded();
-#endif
-    return path + QChar::Null + row.value("kind").toString() + QChar::Null + row.value(field).toString();
+    return repositoryKey(repository) + QChar::Null + row.value("kind").toString() + QChar::Null + row.value(field).toString();
 }
 
 void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
@@ -76,8 +77,6 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
     const auto metrics = plans.value("planMetrics");
     if (!metrics.isArray()) {
         overview.incomplete = true;
-        if (sources.plans.value("status") == "BLOCKED")
-            overview.issues.append({OverviewIssueKind::PlanBlocked, {}, sources.plans.value("reason").toString(), {"Roadmap", {}, {}}});
         return;
     }
 
@@ -101,12 +100,13 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
         const int passed = plan.value("criteriaPassed").toInt();
         const int total = plan.value("criteriaTotal").toInt();
         const auto recent = plan.value("recent").toObject();
+        const bool verified = plan.value("technicallyVerified").toBool(state == "verified" && total > 0 && passed == total);
         const int failed = plan.value("criteriaFailed").toInt();
         const int stale = plan.value("criteriaStale").toInt();
         const OverviewProgress metrics{{}, passed, total, failed, stale, qMax(0, total - passed - failed - stale)};
         const OverviewLink link{"Roadmap", id, {}};
         if (state == "in-progress") ++*overview.activePlans;
-        if (state == "verified" && total > 0 && passed == total) ++*overview.verifiedPlans;
+        if (verified) ++*overview.verifiedPlans;
         overview.progress->add(metrics);
         auto parent = plan.value("parentId").toString();
         // A plan contributes once to each of its containing roadmap groups.
@@ -127,14 +127,14 @@ void projectPlans(DevelopmentOverview &overview, const OverviewSources &sources)
             overview.issues.append({OverviewIssueKind::PlanBlocked, title, detail, link});
         } else if (failed > 0) {
             overview.issues.append({OverviewIssueKind::CriteriaFailed, title, {}, link, failed});
-        } else if (state == "verified" && total > 0 && passed == total) {
+        } else if (verified) {
             overview.issues.append({OverviewIssueKind::EvidenceReview, title, {}, link});
         }
         if (!recent.isEmpty()) {
             updates.append({recent.value("recordedAt").toString(),
                             {title, recent.value("status").toString(state), recent.value("summary").toString(),
                              {"Progress", id, {}}, recent.value("currentPlanRevision").toBool(true),
-                             recent.value("recordedAt").toString()}});
+                             recent.value("recordedAt").toString(), recent.value("currentlyVerified").toBool()}});
         }
     }
     for (const auto &value : roadmapProgress) {
@@ -157,11 +157,14 @@ void projectCheckpoints(DevelopmentOverview &overview, const OverviewSources &so
     const auto blocked = discovery.value("Status") == "BLOCKED" || sources.checkpoints.value("status") == "BLOCKED";
     overview.incomplete |= !candidates.isArray() || blocked;
     if (blocked) {
+        overview.checkpointRead.state = candidates.isArray() ? OverviewReadState::Incomplete : OverviewReadState::Unavailable;
         QStringList reasons;
-        for (const auto &value : discovery.value("Blockers").toArray())
+        for (const auto &value : discovery.value("Blockers").toArray()) {
             if (!value.toString().isEmpty() && !reasons.contains(value.toString())) reasons.append(value.toString());
-        overview.issues.append({OverviewIssueKind::CheckpointDiscovery, {},
-            reasons.isEmpty() ? sources.checkpoints.value("reason").toString() : reasons.join(" · "), {"Continuity", {}, {}}});
+        }
+        if (!reasons.isEmpty()) overview.checkpointRead.reason = reasons.join(" · ");
+    } else if (sources.multipleRepositories && overview.checkpointRead.state == OverviewReadState::Ready) {
+        overview.checkpointRead.state = OverviewReadState::Incomplete;
     }
     QSet<QString> open;
     QSet<QString> ambiguous;
@@ -207,13 +210,16 @@ void projectVerification(DevelopmentOverview &overview, const OverviewSources &s
     overview.benchmarkFailures = known("currentBenchmarkFailures");
     overview.benchmarkBlocked = known("currentBenchmarkBlocked");
     overview.benchmarkRegressions = known("currentBenchmarkRegressions");
+    overview.benchmarkSlower = known("currentBenchmarkSlower");
     overview.benchmarkMissingBaselines = known("currentBenchmarkMissingBaselines");
     overview.benchmarkNeedsBaseline = overview.benchmarkMissingBaselines.value_or(0) > 0;
 
     const auto evidence = [&](const char *field) {
         const auto run = summary.value(field).toObject();
-        if (overview.verificationRead.state == OverviewReadState::Stale || !run.value("runId").isString()) return OverviewLink{};
-        return OverviewLink{"Evidence", run.value("runId").toString(), run.value("repository").toString()};
+        const auto repository = run.value("repository").toString();
+        if (overview.verificationRead.state == OverviewReadState::Stale || !run.value("runId").isString()
+            || (!sources.repository.isEmpty() && !sameRepository(repository, sources.repository))) return OverviewLink{};
+        return OverviewLink{"Evidence", run.value("runId").toString(), repository};
     };
     overview.testEvidence = evidence("currentTestRun");
     overview.benchmarkEvidence = evidence("currentBenchmarkRun");
@@ -246,37 +252,89 @@ void projectCapabilities(DevelopmentOverview &overview, const OverviewSources &s
 {
     QSet<QString> workloads;
     for (const auto &issue : overview.issues) {
-        if (issue.link.route != "Evidence" || !issue.profile.isEmpty()) continue;
+        if (issue.link.route != "Evidence" || !issue.profile.isEmpty() ||
+            (issue.kind != OverviewIssueKind::VerificationFailed && issue.kind != OverviewIssueKind::VerificationBlocked)) continue;
         const QJsonObject workload{{"kind", issue.verificationType}, {"id", issue.subject}};
         workloads.insert(workloadKey(issue.link.repository, workload, "id"));
     }
-    const auto capabilities = sources.capabilities.value("result").toObject().value("capabilities").toArray();
-    QSet<QString> reasons;
-    for (const auto &value : capabilities) {
-        const auto capability = value.toObject();
-        if (capability.value("availability") != "BLOCKED" || capability.value("integration") != "native"
-            || workloads.contains(workloadKey(sources.capabilityRepository, capability, "id"))) continue;
-        const auto reason = capability.value("reason").toString();
-        const auto id = capability.value("id").toString();
-        const auto type = capability.value("kind").toString();
-        const auto key = type + QChar::Null + (reason.isEmpty() ? id : reason);
-        if (reasons.contains(key)) continue;
-        reasons.insert(key);
-        overview.issues.append({OverviewIssueKind::Prerequisite, capability.value("label").toString(id), reason,
-            {type == "software-benchmark" ? "Benchmark" : "Quality", id, sources.capabilityRepository}, 1, type});
+    auto reports = sources.scopedCapabilities;
+    if (!sources.capabilities.isEmpty()) reports.append(sources.capabilities);
+    for (const auto &reply : reports) {
+        const auto result = reply.value("result").toObject();
+        const auto repository = result.value("repository").toString(sources.capabilityRepository);
+        if (!sources.repository.isEmpty() && !sameRepository(repository, sources.repository)) continue;
+        for (const auto &value : result.value("capabilities").toArray()) {
+            const auto capability = value.toObject();
+            const auto key = workloadKey(repository, capability, "id");
+            if (capability.value("availability") != "BLOCKED" || capability.value("integration") != "native"
+                || workloads.contains(key)) continue;
+            workloads.insert(key);
+            const auto id = capability.value("id").toString();
+            const auto type = capability.value("kind").toString();
+            overview.issues.append({OverviewIssueKind::Prerequisite, capability.value("label").toString(id),
+                capability.value("reason").toString(),
+                {type == "software-benchmark" ? "Benchmark" : "Quality", id, repository}, 1, type});
+        }
     }
+}
+
+void groupRelatedIssues(DevelopmentOverview &overview)
+{
+    QHash<QString, qsizetype> groups;
+    QList<OverviewIssue> issues;
+    for (auto issue : std::as_const(overview.issues)) {
+        if (issue.detail.trimmed().isEmpty() ||
+            (issue.kind != OverviewIssueKind::Prerequisite && issue.kind != OverviewIssueKind::VerificationBlocked)) {
+            issues.append(std::move(issue));
+            continue;
+        }
+        const auto key = repositoryKey(issue.link.repository) + QChar::Null + issue.detail.simplified();
+        const auto index = groups.value(key, -1);
+        if (index < 0) {
+            groups.insert(key, issues.size());
+            issues.append(std::move(issue));
+        } else {
+            auto &group = issues[index];
+            if (group.related.isEmpty()) group.related.append({group.subject, group.link});
+            group.related.append({issue.subject, issue.link});
+            group.count = int(group.related.size());
+        }
+    }
+    overview.issues = std::move(issues);
 }
 
 void projectAcceptance(DevelopmentOverview &overview, const OverviewSources &sources)
 {
-    // The working planning ledger has no owner decision. Use a matched committed evidence report only.
-    const auto report = data(sources.acceptance);
+    if (sources.acceptanceRead.state == OverviewReadState::Stale) return;
+    const auto envelope = data(sources.acceptance);
+    const auto report = envelope.value("result").toObject();
     const auto repository = report.value("repository").toString();
+    const auto candidate = report.value("candidate").toString();
+    if (envelope.value("schemaVersion") != 1 || envelope.value("authority") != "quality-read-model"
+        || repository.isEmpty() || candidate.isEmpty()) {
+        if (overview.acceptanceRead.state == OverviewReadState::Ready)
+            overview.acceptanceRead.state = OverviewReadState::Unavailable;
+        return;
+    }
+    overview.acceptanceRead.repository = repository;
+    const bool matches = [&] {
+        if (!sources.repository.isEmpty() && !sameRepository(repository, sources.repository)) return false;
+        for (auto scope = sources.revisions.constBegin(); scope != sources.revisions.constEnd(); ++scope)
+            if (sameRepository(scope.key(), repository) && scope.value() == candidate) return true;
+        return false;
+    }();
+    if (!matches) {
+        if (overview.acceptanceRead.state == OverviewReadState::Ready)
+            overview.acceptanceRead.state = OverviewReadState::OutOfScope;
+        return;
+    }
     const auto acceptance = report.value("acceptance").toObject();
-    if (!sources.repository.isEmpty() && sameRepository(repository, sources.repository)
-        && (acceptance.value("ownerAccepted").toBool() || acceptance.value("readyForOwnerAcceptance").toBool())) {
+    if (acceptance.value("ownerAccepted").toBool() ||
+        (acceptance.value("ownerAccepted").isBool() && acceptance.value("readyForOwnerAcceptance").toBool())) {
         overview.ownerAccepted = acceptance.value("ownerAccepted").toBool();
         overview.acceptanceEvidence = {"CommittedEvidence", {}, repository};
+    } else if (overview.acceptanceRead.state == OverviewReadState::Ready) {
+        overview.acceptanceRead.state = OverviewReadState::Empty;
     }
 }
 
@@ -290,6 +348,7 @@ DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
     overview.checkpointRead = sources.checkpointRead;
     overview.verificationRead = sources.verificationRead;
     overview.capabilityRead = sources.capabilityRead;
+    overview.acceptanceRead = sources.acceptanceRead;
     const auto project = [&](OverviewReadState state, auto operation) {
         const auto first = overview.issues.size();
         const int additional = overview.additionalIssues;
@@ -305,6 +364,7 @@ DevelopmentOverview projectDevelopmentOverview(const OverviewSources &sources)
     project(overview.verificationRead.state, projectVerification);
     project(overview.capabilityRead.state, projectCapabilities);
     projectAcceptance(overview, sources);
+    groupRelatedIssues(overview);
     if (!overview.checkpointsInScope) overview.checkpointRead.state = OverviewReadState::OutOfScope;
     if (overview.checkpointRead.state == OverviewReadState::Ready && overview.checkpoints == 0)
         overview.checkpointRead.state = OverviewReadState::Empty;

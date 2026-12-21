@@ -137,10 +137,13 @@ function Get-WorkingPlanMetrics($Snapshot) {
         if (!$staleByPlan.ContainsKey($id)) { $staleByPlan[$id] = @{} }
         $evidence = $evidenceByPlan[$id]
         foreach ($observation in $event.evidence) {
-            if ($observation.applicable -eq $true -and !$evidence.ContainsKey($observation.criterionId)) {
-                $evidence[$observation.criterionId] = $observation.result
-            } elseif ($observation.applicable -ne $true -and $observation.result -cin @('PASS','FAIL')) {
-                $staleByPlan[$id][$observation.criterionId] = $true
+            if ($observation.result -cnotin @('PASS','FAIL')) { continue }
+            $basis = $observation['basisStatus']
+            $criterionId = $observation.criterionId
+            if ($observation.applicable -eq $true -and $basis -ceq 'current') {
+                if (!$evidence.ContainsKey($criterionId)) { $evidence[$criterionId] = $observation.result }
+            } elseif (!$staleByPlan[$id].ContainsKey($criterionId)) {
+                $staleByPlan[$id][$criterionId] = $basis
             }
         }
     }
@@ -168,24 +171,29 @@ function Get-WorkingPlanMetrics($Snapshot) {
             $result = if ($results) { $results[$criterion.id] }
             if ($result -ceq 'PASS') { $passed++ }
             elseif ($result -ceq 'FAIL') { $failed++ }
-            elseif (!$result -and $historical -and $historical.ContainsKey($criterion.id)) { $stale++ }
+            elseif ($historical -and $historical[$criterion.id] -ceq "stale") { $stale++ }
         }
         $event = $latest[$record.id]
         $revisionNumber = if ($record['meta']) { $record['meta']['revisionNumber'] }
         $currentEvent = $event -and (!$revisionNumber -or $revisionNumber -eq $event['revisionNumber'])
         $state = if ($currentEvent) { $event.entry.status } else { 'not-recorded' }
+        $technicallyVerified = $event -and $event.entry.status -ceq 'verified' -and $total -gt 0 -and $passed -eq $total
         if ($state -ceq 'in-progress') { $active++ }
         if ($state -ceq 'blocked') { $blocked++ }
-        if ($state -ceq 'verified' -and $total -gt 0 -and $passed -eq $total) { $verified++ }
+        if ($technicallyVerified) { $verified++ }
         $criteriaPassed += $passed
         $criteriaTotal += $total
         $plans.Add([ordered]@{
             id = $record.id; title = $record.title; parentId = $record.parentId; repository = $record.repository
             state = $state; criteriaPassed = $passed; criteriaFailed = $failed; criteriaTotal = $total
             criteriaStale = $stale; criteriaUnverified = $total - $passed - $failed - $stale
+            technicallyVerified = [bool]$technicallyVerified
             recent = if ($event) { @{
                 recordedAt = $event['recordedAt']; summary = $event.entry['summary']
                 status = $event.entry.status; currentPlanRevision = [bool]$currentEvent
+                currentlyVerified = $technicallyVerified -and @(
+                    $event.evidence | Where-Object { $_.applicable -eq $true -and $_['basisStatus'] -ceq 'current' -and $_.result -ceq 'PASS' }
+                ).Count -gt 0
                 blockers = @($event.entry['blockers'] | Where-Object { $_ } | Select-Object -First 1)
             } }
         })

@@ -77,10 +77,13 @@ function Assert-WorkingPlanMetrics {
                 repository = 'cirnet-cli'; acceptanceCriteria = @($criterion) }
         )
         progress = @(
-            @{ planId = 'ready'; entry = @{ status = 'verified' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $true; result = 'PASS' }) }
-            @{ planId = 'blocked'; entry = @{ status = 'blocked' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $false; result = 'PASS' }) }
-            @{ planId = 'active'; entry = @{ status = 'in-progress' }; evidence = @() }
-            @{ planId = 'ready'; entry = @{ status = 'implemented' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $true; result = 'FAIL' }) }
+            @{ planId = 'ready'; entry = @{ status = 'verified' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $true; basisStatus = 'current'; result = 'PASS' }) }
+            @{ planId = 'blocked'; entry = @{ status = 'blocked' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $false; basisStatus = 'stale'; result = 'PASS' }) }
+            @{ planId = 'active'; entry = @{ status = 'in-progress' }; evidence = @(
+                @{ criterionId = 'criterion-1'; applicable = $false; basisStatus = 'unverified'; result = 'PASS' }) }
+            @{ planId = 'ready'; entry = @{ status = 'implemented' }; evidence = @(
+                @{ criterionId = 'criterion-1'; applicable = $true; basisStatus = 'current'; result = 'NOT_RUN' }) }
+            @{ planId = 'ready'; entry = @{ status = 'implemented' }; evidence = @(@{ criterionId = 'criterion-1'; applicable = $true; basisStatus = 'current'; result = 'FAIL' }) }
         )
     }
     $metrics = Get-WorkingPlanMetrics $snapshot
@@ -222,10 +225,29 @@ try {
     }
     $quality = (Activity @{ limit = 1 }).result.summary
     $regressions = @($quality.overviewIssues | Where-Object status -CEQ 'REGRESSION')
-    if ($quality.currentBenchmarkFailures -ne 1 -or $quality.currentBenchmarkRegressions -ne 1 -or
+    if ($quality.currentBenchmarkFailures -ne 1 -or $quality.currentBenchmarkRegressions -ne 0 -or
         $quality.currentBenchmarksMeasured -ne 4 -or $quality.currentBenchmarkMissingBaselines -ne 3 -or
-        $regressions.Count -ne 1 -or $regressions[0].changePercent -ne 50 -or $quality.overviewIssues[0].status -cne 'FAIL') {
-        throw 'Benchmark aggregation mixed failures with compatible measurements or chose a newer baseline.'
+        $regressions.Count -ne 0 -or $quality.currentBenchmarkSlower -ne 1 -or $quality.overviewIssues[0].status -cne 'FAIL') {
+        throw 'A slower median without variability or repeats should remain a slower reading.'
+    }
+    foreach ($name in 'separated','overlap') {
+        foreach ($i in 1..4) {
+            $isBaseline = $i -le 2
+            $run = New-ActivityRecord $name "2025-03-0$($i)T00:00:00Z" -Attempt "$i"
+            $run.kind = 'software-benchmark'
+            $run.revision = if ($isBaseline) { 'b' * 40 } else { $revision }
+            $run.benchmark = @{ measurementStatus='MEASURED'; compatibilityKey=$name; sampleCount=5
+                medianMs=if ($isBaseline) { 10 } else { 15 }
+                minMs=if ($isBaseline) { 9 } elseif ($name -ceq 'overlap') { 10 } else { 14 }
+                maxMs=if ($isBaseline) { 12 } else { 16 } }
+            $run | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($run.runId)/report.json")
+        }
+    }
+    $observed = (Activity @{ limit = 1 }).result.summary
+    $regressions = @($observed.overviewIssues | Where-Object status -CEQ 'REGRESSION')
+    if ($observed.currentBenchmarkRegressions -ne 1 -or $observed.currentBenchmarkSlower -ne 2 -or
+        $regressions.Count -ne 1 -or $regressions[0].checkId -cne 'separated' -or $regressions[0].changePercent -ne 50) {
+        throw 'Repeated non-overlapping runs must be separated from overlapping slower measurements.'
     }
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }

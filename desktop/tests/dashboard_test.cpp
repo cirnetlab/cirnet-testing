@@ -114,6 +114,7 @@ private slots:
     void nativeTestingListAndDetail();
     void developmentOverview();
     void developmentOverviewProjection();
+    void developmentOverviewRepositoryScope();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -3653,6 +3654,7 @@ void DashboardTest::developmentOverview()
     auto connection = connection_;
     connection.repository = isolated.path();
     const QDir checkout(connection.repository);
+    connection.profile = checkout.filePath("scope-evidence.json");
     QVERIFY(checkout.mkpath("desktop"));
     QVERIFY(checkout.mkpath("scripts"));
     const QStringList markers{"desktop/read-core.ps1", "scripts/run-verification.ps1", "large-catalog", "overview-fixture"};
@@ -3681,6 +3683,21 @@ void DashboardTest::developmentOverview()
     };
     const QString failedRun(32, 'e');
     QTRY_VERIFY(action("Evidence", failedRun));
+    const auto qualityStatus = [&window](const QString &value) {
+        const auto labels = window.findChildren<QLabel *>("overviewStatusBadge");
+        return std::any_of(labels.cbegin(), labels.cend(), [&](const auto *label) {
+            return label->isVisible() && label->text().startsWith(value);
+        });
+    };
+    QTRY_VERIFY(qualityStatus("Accepted"));
+    QTRY_VERIFY(qualityStatus("1 measured"));
+    QFile pending(checkout.filePath("pending-owner-review"));
+    QVERIFY(pending.open(QIODevice::WriteOnly));
+    pending.close();
+    auto *refresh = window.findChild<QPushButton *>("refresh");
+    QTRY_COMPARE(refresh->text(), "Refresh");
+    refresh->click();
+    QTRY_VERIFY(qualityStatus("Pending"));
     const auto checkpoint = QStringLiteral("codex@unfinished-task@") + QString(32, 'f');
     QTRY_VERIFY(action("Continuity", checkpoint) && action("Roadmap", "active-plan"));
     QTRY_VERIFY(action("Evidence", QString(32, 'b')) && action("Progress", "review-plan"));
@@ -3702,9 +3719,23 @@ void DashboardTest::developmentOverview()
         return progress.x() < quality.x() && progress.y() == quality.y();
     };
     QTRY_VERIFY(sideBySide());
+    auto *coverage = window.findChild<QToolButton *>("overviewCoverage");
+    auto *sourceDetails = window.findChild<QLabel *>("overviewSourceDetails");
+    QVERIFY(coverage && sourceDetails && !sourceDetails->isVisible());
+    coverage->click();
+    QVERIFY(sourceDetails->isVisible() && sourceDetails->text().contains("Planning ledger"));
+    QVERIFY(window.findChild<QLabel *>("overviewUpdated")->text().contains("Last updated"));
+    coverage->click();
+    QTRY_VERIFY(!sourceDetails->isVisible());
+    const auto *segments = scroll->widget()->findChild<QWidget *>("overviewCriteriaBar");
+    QVERIFY(segments && segments->accessibleName().contains("2 passed"));
+    QVERIFY(action("Progress", "review-plan")->accessibleDescription().contains("Historical verification"));
+
     const auto output = qEnvironmentVariable("CIRNET_DESKTOP_CORRECTIVE_EVIDENCE");
-    if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-light.png")));
+    if (!output.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(window.grab().save(QDir(output).filePath("final-overview-light.png")));
+    }
 
     action("Evidence", failedRun)->setFocus();
     QTest::keyClick(action("Evidence", failedRun), Qt::Key_Space);
@@ -3727,7 +3758,7 @@ void DashboardTest::developmentOverview()
     QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
     QTRY_VERIFY(!sideBySide());
     if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-narrow.png")));
+        QVERIFY(window.grab().save(QDir(output).filePath("final-overview-narrow.png")));
     scope->setCurrentIndex(1);
     QTRY_VERIFY(action("Evidence", failedRun));
     auto *history = window.findChild<QPushButton *>("overviewHistory");
@@ -3747,7 +3778,7 @@ void DashboardTest::developmentOverview()
     QTRY_VERIFY(action("Evidence", failedRun));
     QCOMPARE(action("Evidence", failedRun)->accessibleName(), QString::fromUtf8("Kiểm chứng thất bại"));
     if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-dark-vi.png")));
+        QVERIFY(window.grab().save(QDir(output).filePath("final-overview-dark-vi.png")));
 }
 
 void DashboardTest::developmentOverviewProjection()
@@ -3782,12 +3813,47 @@ void DashboardTest::developmentOverviewProjection()
     QCOMPARE(selected.progress->total, 1);
     QCOMPARE(selected.progress->failed, 1);
 
-    sources.acceptance = {{"status", "PASS"}, {"data", QJsonObject{
-        {"repository", repository}, {"acceptance", QJsonObject{{"ownerAccepted", true}}}}}};
+    const QString revision(40, 'a');
+    QJsonObject report{{"repository", repository}, {"candidate", QString(40, 'b')},
+                       {"acceptance", QJsonObject{{"ownerAccepted", true}}}};
+    const auto envelope = [](const QJsonObject &result) {
+        return QJsonObject{{"status", "PASS"}, {"data", QJsonObject{
+            {"schemaVersion", 1}, {"authority", "quality-read-model"}, {"result", result}}}};
+    };
+    sources.revisions = {{repository, revision}};
+    sources.acceptanceRead.state = OverviewReadState::Ready;
+    sources.acceptance = envelope(report);
+    const auto wrongCandidate = projectDevelopmentOverview(sources);
+    QVERIFY(!wrongCandidate.ownerAccepted.has_value());
+    QCOMPARE(wrongCandidate.acceptanceRead.state, OverviewReadState::OutOfScope);
+    report.insert("candidate", revision);
+    report.insert("repository", repository + "-other");
+    sources.acceptance = envelope(report);
+    const auto wrongRepository = projectDevelopmentOverview(sources);
+    QVERIFY(!wrongRepository.ownerAccepted.has_value());
+    QCOMPARE(wrongRepository.acceptanceRead.state, OverviewReadState::OutOfScope);
+    report.insert("repository", repository);
+    sources.acceptance = envelope(report);
     const auto accepted = projectDevelopmentOverview(sources);
     QVERIFY(accepted.ownerAccepted.value_or(false));
     QCOMPARE(accepted.acceptanceEvidence.route, "CommittedEvidence");
     QCOMPARE(accepted.progress->passed, 0);
+    sources.acceptanceRead.state = OverviewReadState::Stale;
+    QVERIFY(!projectDevelopmentOverview(sources).ownerAccepted.has_value());
+    auto other = capability;
+    other.insert("id", "other-check");
+    other.insert("reason", "Compiler unavailable");
+    auto benchmark = other;
+    benchmark.insert("id", "benchmark");
+    benchmark.insert("kind", "software-benchmark");
+    sources.capabilities = {{"result", QJsonObject{{"capabilities", QJsonArray{other, benchmark, benchmark}}}}};
+    const auto grouped = projectDevelopmentOverview(sources);
+    const auto group = std::find_if(grouped.issues.cbegin(), grouped.issues.cend(), [](const auto &issue) {
+        return issue.kind == OverviewIssueKind::Prerequisite;
+    });
+    QVERIFY(group != grouped.issues.cend());
+    QCOMPARE(group->related.size(), 2);
+    QCOMPARE(group->related.last().second.route, "Benchmark");
 
     sources.repository.clear();
     sources.activity.insert("truncated", true);
@@ -3802,6 +3868,65 @@ void DashboardTest::developmentOverviewProjection()
     QVERIFY(std::none_of(stale.issues.cbegin(), stale.issues.cend(), [](const auto &issue) {
         return issue.kind == OverviewIssueKind::VerificationFailed;
     }));
+}
+
+void DashboardTest::developmentOverviewRepositoryScope()
+{
+    QTemporaryDir workspace(root_.filePath("overview-workspace-XXXXXX"));
+    QTemporaryDir product(root_.filePath("overview-product-XXXXXX"));
+    QVERIFY(workspace.isValid() && product.isValid());
+    const QDir source(workspace.path());
+    const QDir target(product.path());
+    QVERIFY(source.mkpath("desktop") && source.mkpath("scripts"));
+    for (const auto &file : {"desktop/read-core.ps1", "scripts/run-verification.ps1", "large-catalog",
+                             "overview-fixture", "trace-background"}) {
+        QFile marker(source.filePath(file));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+    }
+    QFile trace(target.filePath("trace-background"));
+    QVERIFY(trace.open(QIODevice::WriteOnly));
+    trace.close();
+    QCOMPARE(QProcess::execute("git", {"-C", product.path(), "init", "--quiet", "--template="}), 0);
+    QCOMPARE(QProcess::execute("git", {"-C", product.path(), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                       "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "Fixture"}), 0);
+    QSettings preferences(source.filePath("preferences.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("workspace/repositories", QJsonDocument(QJsonArray{QJsonObject{{"path", product.path()}}}).toJson());
+    auto connection = connection_;
+    connection.repository = workspace.path();
+    Dashboard window(connection, preferences);
+    window.show();
+
+    auto *scope = window.findChild<QComboBox *>("overviewRepository");
+    auto *details = window.findChild<QLabel *>("overviewSourceDetails");
+    QVERIFY(scope && details);
+    const int productIndex = scope->findData(product.path());
+    const int workspaceIndex = scope->findData(workspace.path());
+    QVERIFY(productIndex > 0 && workspaceIndex > 0);
+    scope->setCurrentIndex(workspaceIndex);
+    const auto hasFailure = [&window] {
+        for (const auto *button : window.findChildren<QPushButton *>("overviewAction"))
+            if (button->isVisible() && button->property("record") == QString(32, 'e')) return true;
+        return false;
+    };
+    QTRY_VERIFY(hasFailure());
+    auto *coverage = window.findChild<QToolButton *>("overviewCoverage");
+    coverage->click();
+    QTRY_VERIFY(details->text().contains("Testing workspace"));
+    const auto requests = [](const QDir &repository, const QByteArray &action) {
+        QFile log(repository.filePath("background-requests.log"));
+        return log.open(QIODevice::ReadOnly) ? log.readAll().count(action) : qsizetype(0);
+    };
+    const auto workspaceReads = requests(source, "action:Activity\n");
+    QVERIFY(workspaceReads > 0);
+    scope->setCurrentIndex(productIndex);
+    QTRY_VERIFY(!hasFailure());
+    QTRY_VERIFY(details->text().contains("Outside selected scope"));
+    QTRY_VERIFY(details->text().contains(QFileInfo(product.path()).fileName()));
+    QTRY_VERIFY(requests(target, "action:Discover\n") > 0);
+    scope->setCurrentIndex(workspaceIndex);
+    QTRY_VERIFY(hasFailure());
+    QCOMPARE(requests(source, "action:Activity\n"), workspaceReads);
 }
 
 void DashboardTest::shellAndMonitoring()

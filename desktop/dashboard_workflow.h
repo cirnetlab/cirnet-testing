@@ -7,6 +7,7 @@
 #include <functional>
 
 class QSettings;
+struct WorkspaceRepository;
 
 using WorkspaceReply = std::function<void(const QJsonObject &, const QString &)>;
 
@@ -19,11 +20,15 @@ public:
     virtual bool isRunning() const = 0;
     virtual void retranslate(bool vietnamese) = 0;
     virtual QString discoveryKey() const = 0;
+    virtual QString discoveryKey(const WorkspaceRepository &binding) const = 0;
+    virtual bool resolvingDiscoveryCompiler() const = 0;
+    virtual DashboardProcess *inspectCapabilities(const WorkspaceRepository &binding, WorkspaceReply reply) = 0;
     virtual bool preloadCapabilities(WorkspaceReply reply) = 0;
     virtual void applyCachedCapabilities(const QString &key, const QJsonObject &response, const QString &error) = 0;
     virtual unsigned historyGeneration() const = 0;
     virtual void applyCachedHistory(const QString &repository, unsigned generation, const QJsonArray &runs) = 0;
     std::function<void(QString)> recoveryRequested;
+    std::function<void()> discoveryCompilerResolved;
     std::function<void(QString, QString, QString)> runFinished;
 };
 

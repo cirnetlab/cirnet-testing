@@ -128,20 +128,25 @@ sát thấy hoàn tất trong phiên. Chọn thông báo của lượt chạy đ
 **Bảng điều khiển** mở một trang **Tổng quan phát triển**. Dùng bộ chọn kho mã
 để đặt phạm vi, rồi mở kế hoạch đang làm, checkpoint, phép kiểm hoặc bằng
 chứng liên quan từ **Cần xử lý**. **Mọi kho mã** bao gồm sổ kế hoạch đang làm
-và kết quả kiểm chứng của các liên kết kho mã đã xác minh. Các vấn đề kiểm
-chứng dựa trên revision chính xác đã chọn và được theo dõi riêng theo loại
-và hồ sơ phép kiểm. **Phạm vi nguồn dữ liệu** hiển thị trạng thái và thời
-điểm quan sát của từng nguồn. Checkpoint được tìm trong không gian làm việc
-Testing. Điều kiện kiểm chứng được dò cho liên kết kiểm chứng đang dùng.
+và kết quả kiểm chứng của các liên kết kho mã đã xác minh. Các vấn đề kiểm chứng dựa trên revision chính xác đã chọn và được theo dõi
+riêng theo loại và hồ sơ phép kiểm. Cảnh báo điều kiện được nhóm theo kho mã
+và nguyên nhân. Menu phép kiểm mở từng phép kiểm hoặc báo cáo liên quan.
+Thanh công cụ hiển thị lần cập nhật gần nhất và có thể mở rộng để xem phạm
+vi cùng thời điểm quan sát của từng nguồn. Checkpoint được tìm trong không
+gian làm việc Testing. Điều kiện kiểm chứng được dò theo liên kết đã chọn.
+Màn hình mọi kho mã hiển thị phạm vi một phần khi chưa quan sát đủ các liên kết.
 
-Tiến độ phát triển hiển thị riêng bằng chứng PASS còn áp dụng, tiêu chí chưa
-đạt, bằng chứng đã cũ và tiêu chí chưa kiểm chứng. Từ Chất lượng kỹ thuật có
-thể mở Kiểm thử, Đo kiểm và báo cáo liên quan. Xu hướng đo kiểm so sánh phép
-đo thành công mới nhất tại revision đã chọn với phép đo tương thích gần nhất
-trước đó. Mức tăng trung vị sau khi làm tròn đến hai chữ số thập phân được
-hiển thị là chậm hơn. Trạng thái nghiệm thu của chủ sở hữu chỉ xuất hiện khi
-có báo cáo có thẩm quyền khớp với phạm vi. **Lịch sử** mở nhiệm vụ lịch sử,
-bằng chứng đã commit và tài liệu lưu trữ ở chế độ chỉ đọc.
+Thanh tiến độ phân đoạn hiển thị kết quả PASS và FAIL còn áp dụng, bằng chứng
+đã xác định là quá hạn, và tiêu chí chưa kiểm chứng. Kết quả vẫn áp dụng qua
+các phiên bản kế hoạch nếu cơ sở tiêu chí có thẩm quyền vẫn khớp. Hoạt động
+gần đây phân biệt kiểm chứng lịch sử với bằng chứng còn áp dụng. Từ Chất lượng
+kỹ thuật có thể mở Kiểm thử, Đo kiểm và báo cáo liên quan. Trung vị chậm hơn
+được hiển thị dưới dạng xu hướng đo. Màn hình chỉ xác nhận suy giảm hiệu năng
+khi các phép đo tương thích và lặp lại ở hai revision có khoảng giá trị quan
+sát không chồng lấn và ứng viên luôn chậm hơn. Nghiệm thu của chủ sở hữu đến
+từ báo cáo chất lượng đã cấu hình, khớp với kho mã và revision ứng viên.
+**Lịch sử** mở nhiệm vụ lịch sử, bằng chứng đã commit và tài liệu lưu trữ ở
+chế độ chỉ đọc.
 
 Mở **Báo cáo & Bằng chứng → Theo dõi lượt chạy** để xem hoạt động và dùng
 **Tùy chỉnh thẻ** để hiện, ẩn hoặc đổi thứ tự thẻ. Mở lộ trình hoặc báo cáo
@@ -712,4 +717,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 2971a0e9f8ee7912c771ff645c039eee96e409d7f6c03446d821f698d5f492c6 -->
+<!-- source-sha256: 78c7fb053fc00820171b1716eb9bfb0d8d339ada5fcf3d68aa37bd1053037860 -->

@@ -726,14 +726,36 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     else cancelActivityRead();
 }
 
-void DashboardActivity::setOverviewRevisions(const QJsonObject &revisions)
+void DashboardActivity::setOverviewScope(const QString &path, const QString &revision, const QJsonObject &revisions)
 {
-    if (overviewRevisions_ == revisions) return;
+    if (target_.repository == path && target_.revision == revision && overviewRevisions_ == revisions) return;
+    const auto key = [this] {
+        return QJsonDocument(QJsonArray{target_.repository, target_.revision, overviewRevisions_}).toJson(QJsonDocument::Compact);
+    };
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    for (auto i = overviewCache_.begin(); i != overviewCache_.end();) {
+        if (now - i.value().second >= 30000) i = overviewCache_.erase(i);
+        else ++i;
+    }
+    if (!stale_ && !observation_.isEmpty() && now - observedAt_ < 30000) {
+        if (overviewCache_.size() >= 8) overviewCache_.erase(overviewCache_.begin());
+        overviewCache_.insert(key(), {observation_, observedAt_});
+    }
     overviewRevisions_ = revisions;
+    setRepository(path, revision);
     cancelActivityRead();
     observation_ = {};
     observationError_.clear();
     filtersChanged();
+    const auto cached = overviewCache_.value(key());
+    if (!cached.first.isEmpty()) {
+        observation_ = cached.first;
+        aggregate_ = observation_.value("summary").toObject();
+        runs_ = observation_.value("runs").toArray();
+        nextOffset_ = observation_.value("nextOffset").toInt(-1);
+        observedAt_ = cached.second;
+        stale_ = false;
+    }
 }
 
 QJsonObject DashboardActivity::selected() const
@@ -846,6 +868,7 @@ bool DashboardActivity::reuseObservation(const DashboardActivity &other)
 
 void DashboardActivity::expireObservation()
 {
+    overviewCache_.clear();
     observedAt_ = 0;
     stale_ = true;
     ++observationGeneration_;

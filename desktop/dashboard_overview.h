@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <optional>
 
@@ -12,7 +13,7 @@ struct OverviewLink {
 
 enum class OverviewIssueKind {
     PlanBlocked, VerificationFailed, CriteriaFailed, PerformanceRegression, Prerequisite, VerificationBlocked,
-    CheckpointDiscovery, CheckpointReview, UnfinishedCheckpoint, Baseline, EvidenceReview
+    CheckpointReview, UnfinishedCheckpoint, Baseline, EvidenceReview
 };
 
 struct OverviewIssue {
@@ -22,6 +23,7 @@ struct OverviewIssue {
     int count = 1;
     QString verificationType, profile;
     double changePercent = 0;
+    QList<QPair<QString, OverviewLink>> related;
     bool operator==(const OverviewIssue &) const = default;
 };
 
@@ -37,6 +39,7 @@ struct OverviewUpdate {
     OverviewLink link;
     bool currentPlanRevision = true;
     QString recordedAt;
+    bool currentlyVerified = false;
     bool operator==(const OverviewUpdate &) const = default;
 };
 
@@ -55,11 +58,15 @@ struct OverviewSources {
     QString repositoryIdentity;
     OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead;
     QJsonObject acceptance;
+    QJsonObject revisions;
+    OverviewObservation acceptanceRead;
+    bool multipleRepositories = false;
+    QList<QJsonObject> scopedCapabilities;
 };
 
 struct DevelopmentOverview {
     std::optional<int> activePlans, verifiedPlans, checkpoints, testsPassed, testsFailed, benchmarks;
-    std::optional<int> testsBlocked, benchmarkFailures, benchmarkBlocked, benchmarkRegressions, benchmarkMissingBaselines;
+    std::optional<int> testsBlocked, benchmarkFailures, benchmarkBlocked, benchmarkRegressions, benchmarkMissingBaselines, benchmarkSlower;
     OverviewLink testEvidence, benchmarkEvidence;
     std::optional<bool> ownerAccepted;
     OverviewLink acceptanceEvidence;
@@ -70,7 +77,7 @@ struct DevelopmentOverview {
     int additionalIssues = 0;
     bool incomplete = false, checkpointsInScope = false, benchmarkNeedsBaseline = false;
     QString repository;
-    OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead;
+    OverviewObservation planRead, checkpointRead, verificationRead, capabilityRead, acceptanceRead;
     bool operator==(const DevelopmentOverview &) const = default;
 };
 
