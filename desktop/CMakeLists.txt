@@ -20,7 +20,7 @@ set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies d
 add_library(cirnet_dashboard STATIC
     core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_overview.cpp dashboard_registry.cpp
     dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
-    dashboard_cards.cpp dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp)
+    dashboard_cards.cpp dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp dashboard_revision_picker.cpp)
 target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
 qt_add_resources(cirnet_dashboard "dashboard_glyphs"
     PREFIX "/cirnet"
@@ -68,11 +68,12 @@ if(BUILD_TESTING)
     set_tests_properties(dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     add_test(NAME dashboard-testing-layout COMMAND dashboard_test testingListAndDetail)
     add_test(NAME dashboard-repository-registry COMMAND dashboard_test repositoryRegistry)
-    set_tests_properties(dashboard-repository-registry PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    add_test(NAME dashboard-revision-picker COMMAND dashboard_test revisionPickerHistory verificationConfigurationChoices)
+    set_tests_properties(dashboard-repository-registry dashboard-revision-picker PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     add_test(NAME dashboard-ui-ipc COMMAND dashboard_test backendFailures supersededRequest navigationAndFiltering failedSectionClearsCounts homeDoesNotReuseFailedEvidence workspaceSettingsAndResize backgroundPreloadAndRefresh operationalControls developmentOverview developmentOverviewProjection developmentOverviewRepositoryScope shellAndMonitoring loadingIndicatorTracksOperations boundedProcessQueue responsiveWhileBackendBusy)
     set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs dashboard-testing-layout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     if(WIN32)
-        set_tests_properties(dashboard-repository-registry PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        set_tests_properties(dashboard-repository-registry dashboard-revision-picker PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs dashboard-testing-layout dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         # Qt's offscreen backend needs actual fonts for the bilingual width assertions.
         set_property(TEST dashboard-localized-text APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")

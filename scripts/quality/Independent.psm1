@@ -27,7 +27,7 @@ $script:prerequisites = @(
 $script:environmentNames = @('SystemRoot', 'SystemDrive', 'ComSpec', 'WINDIR', 'PATH', 'LIB', 'LIBPATH', 'INCLUDE',
     'WindowsSdkDir', 'WindowsSDKVersion', 'VCINSTALLDIR', 'VCToolsInstallDir')
 $script:requestKeys = @{
-    Discover = @(); ConfigurationChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
+    Discover = @(); ConfigurationChoices = @('profilePaths'); ProfileChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
     Status = @('runId'); Cancel = @('runId'); History = @(); Export = @('runId')
     Compare = @('runId', 'baselineRunId')
     Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories', 'workingRevisions')
@@ -282,19 +282,19 @@ function Read-VerificationRecord([string]$Storage, [string]$RunId, [string]$Name
     $record
 }
 
-function Get-VerificationConfigurationChoices($Repository, [string]$StorageRoot, $ProfilePaths) {
+function Get-VerificationConfigurationChoices($Repository, [string]$StorageRoot, $ProfilePaths, [bool]$ProfilesOnly) {
     if ($ProfilePaths -isnot [array] -or $ProfilePaths.Count -gt 24 -or
         @($ProfilePaths | Where-Object { $_ -isnot [string] -or $_.Length -gt 1024 }).Count) {
         throw 'Expected up to 24 previously selected profile paths.'
     }
     $head = Get-ContinuityHead $Repository
-    $commits = @(foreach ($record in (Get-GitRecords (Invoke-ContinuityGit $Repository.root @(
+    $commits = @(if (!$ProfilesOnly) { foreach ($record in (Get-GitRecords (Invoke-ContinuityGit $Repository.root @(
         'log', '-z', '--all', '--reflog', '--max-count=60', '--format=%H%x09%cs%x09%s') @(0, 128)))) {
         $parts = $record.Split([char]9, 3)
         if ($parts.Count -eq 3 -and $parts[0] -cmatch '^[a-f0-9]{40}\z') {
             [ordered]@{ hash = $parts[0]; date = $parts[1]; subject = $parts[2].Substring(0, [Math]::Min(160, $parts[2].Length)) }
         }
-    })
+    } })
     $directories = [Collections.Generic.List[string]]::new()
     if ($StorageRoot) {
         try {
@@ -1467,8 +1467,8 @@ function Invoke-CirnetIndependentVerification {
 
     $request = Read-VerificationRequest $Action $RequestFile
     $selected = Get-ContinuityRepository $Repository
-    if ($Action -ceq 'ConfigurationChoices') {
-        return New-VerificationResponse 'PASS' (Get-VerificationConfigurationChoices $selected $StorageRoot $request.profilePaths)
+    if ($Action -cin @('ConfigurationChoices', 'ProfileChoices')) {
+        return New-VerificationResponse 'PASS' (Get-VerificationConfigurationChoices $selected $StorageRoot $request.profilePaths ($Action -ceq 'ProfileChoices'))
     }
     if ($Action -ceq 'GenerateProfile') {
         return New-VerificationResponse 'PASS' (New-CirnetSoftwareProfile $selected $Revision)

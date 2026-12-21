@@ -141,6 +141,10 @@ test('benchmark fixture receives verified, local artifact inputs', () => {
     $unrelated.repository = $root
     Write-TestJson $unrelatedProfile $unrelated
     $choices = Invoke-Product 'ConfigurationChoices' @{ profilePaths = @($unrelatedProfile, $profile, $profile) }
+    $profileChoices = Invoke-Product 'ProfileChoices' @{ profilePaths = @($unrelatedProfile, $profile, $profile) }
+    Assert-Test ($profileChoices.status -ceq 'PASS' -and $profileChoices.result.head -ceq $revision -and
+        @($profileChoices.result.commits).Count -eq 0 -and $profileChoices.result.profiles.Count -eq 1 -and
+        $profileChoices.result.profiles[0].path -ceq $profile) 'Profile discovery did not preserve the binding independently of history.'
     Assert-Test ($choices.status -ceq 'PASS' -and $choices.result.head -ceq $revision -and
         $choices.result.commits[0].hash -ceq $revision -and $choices.result.profiles.Count -eq 1 -and
         $choices.result.profiles[0].path -ceq $profile -and $choices.result.profiles[0].revision -ceq $revision) 'Configuration scan did not retain the local commit and matching profile only.'

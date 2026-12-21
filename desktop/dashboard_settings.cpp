@@ -1,5 +1,6 @@
 #include "dashboard_settings.h"
 #include "dashboard_typography.h"
+#include "dashboard_revision_picker.h"
 #include "dashboard_color_contrast.h"
 #include "dashboard_color_picker.h"
 #include "dashboard_columns.h"
@@ -622,8 +623,10 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     workspace->addWidget(useSuggestions_, 0, Qt::AlignLeft);
 
     const auto field = [this, workspace](const char *name, const QString &value,
-                                        const char *english, const char *vietnamese, QPushButton *action) {
-        auto *entry = new QLineEdit(value);
+                                        const char *english, const char *vietnamese, QPushButton *action,
+                                        DashboardRevisionPicker *picker = nullptr) {
+        auto *entry = picker ? picker->editor() : new QLineEdit;
+        entry->setText(value);
         entry->setObjectName(name);
         entry->setMinimumWidth(75);
         entry->setClearButtonEnabled(true);
@@ -635,7 +638,7 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
         row->addWidget(title);
         auto *controls = new DashboardControlRow;
         controls->setSpacing(8);
-        controls->addWidget(entry, 1);
+        controls->addWidget(picker ? static_cast<QWidget *>(picker) : entry, 1);
         controls->addWidget(action);
         row->addLayout(controls);
         workspace->addLayout(row);
@@ -659,7 +662,9 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
 
     resolveHead_ = button("workspaceResolveHead");
     caption(resolveHead_, "Use current HEAD", "Dùng HEAD hiện tại");
-    revision_ = field("workspaceRevision", connection.revision, "Pinned source &commit", "&Commit nguồn đã cố định", resolveHead_);
+    revisionPicker_ = new DashboardRevisionPicker("workspaceRevision", vietnamese);
+    revisionPicker_->setRepository(connection.repository);
+    revision_ = field("workspaceRevision", connection.revision, "Pinned source &commit", "&Commit nguồn đã cố định", resolveHead_, revisionPicker_);
     auto *browseEngine = browseAction("workspaceBrowseEngine");
     engine_ = field("workspaceEngine", connection.engine, "Task &Engine", "Task &Engine", browseEngine);
     auto *browseShell = browseAction("workspaceBrowsePowerShell");
@@ -734,6 +739,7 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     });
     connect(useSuggestions_, &QPushButton::clicked, this, &DashboardSettings::useSuggestions);
     connect(resolveHead_, &QPushButton::clicked, this, [this] { resolveRevision(); });
+    connect(revisionPicker_, &DashboardRevisionPicker::commitSelected, this, [this] { connectionSaveTimer_.start(); });
     connectionSaveTimer_.setSingleShot(true);
     connect(&connectionSaveTimer_, &QTimer::timeout, this, [this] { saveConnection(); });
     for (auto *entry : {repository_, revision_, engine_, shell_, profile_})
@@ -744,13 +750,11 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     connect(language_, &QComboBox::currentIndexChanged, this, savePreferences);
     connect(autoRefresh_, &QCheckBox::toggled, this, savePreferences);
     connect(repository_, &QLineEdit::textChanged, this, [this] {
-        if (!inferredRevision_.isEmpty() && revision_->text() == inferredRevision_)
+        if (revisionPicker_->setRepository(repository_->text()))
             revision_->clear();
-        inferredRevision_.clear();
         connectionEdited();
     });
     connect(revision_, &QLineEdit::textChanged, this, [this] {
-        inferredRevision_.clear();
         connectionEdited();
     });
     for (auto *entry : {engine_, shell_, profile_})
@@ -783,7 +787,7 @@ void DashboardSettings::retranslate(bool vietnamese)
     for (const auto &setCaption : captions_)
         setCaption(vietnamese_);
 
-    revision_->setPlaceholderText(text("40-character commit SHA", "Mã SHA của commit gồm 40 ký tự"));
+    revisionPicker_->retranslate(vietnamese_);
     updateAppearanceControls();
     showMessage(message_);
 }
@@ -955,7 +959,6 @@ void DashboardSettings::runGit(bool verifyRoot)
         }
         stopGit();
         if (lookupRevision_.isEmpty()) {
-            inferredRevision_ = result;
             const QSignalBlocker revisionSignals(revision_);
             revision_->setText(result);
         }

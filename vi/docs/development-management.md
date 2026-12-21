@@ -244,8 +244,14 @@ hoặc SHA đầy đủ.
 
 - Checkout chọn trong Kiểm thử hoặc Đo kiểm áp dụng cho phiên kiểm chứng
   tương ứng. Các checkout dùng gần đây được lưu riêng với danh sách đăng ký.
-- Danh sách commit lấy từ lịch sử Git cục bộ. Commit thay đổi hoặc fetch ref
-  cần dùng rồi làm mới. Có thể dán SHA đầy đủ của commit cục bộ cũ hơn.
+- **Sửa liên kết**, Kiểm thử, Đo kiểm và cài đặt không gian làm việc dùng cùng
+  bộ chọn commit. Danh sách gồm các commit có thể truy cập từ HEAD và các ref
+  cục bộ, sắp từ mới đến cũ. Tìm theo nội dung hoặc một phần SHA. Bộ chọn đánh
+  dấu HEAD và lưu SHA đầy đủ của commit đã chọn. Dùng nút làm mới trong bộ
+  chọn để đọc lại các ref cục bộ.
+- Trong **Sửa liên kết**, **Theo HEAD** xác định HEAD khi registry đọc checkout.
+  **Ghim commit chính xác** mở bộ chọn và xác minh commit trước khi lưu.
+  Các màn hình cấu hình khác dùng một commit chính xác.
 - Danh sách hồ sơ lọc theo kho và commit đã chọn. Bấm **Tạo hồ sơ kiểm thử
   phần mềm**, lưu và gắn hồ sơ đã rà soát trong **Công cụ & Môi trường**,
   hoặc dùng **Duyệt…** để thêm tệp JSON tương thích.
@@ -735,4 +741,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 711d4879a92c62290ff1497b141e7494e544efdb69a976965adff1dd423df050 -->
+<!-- source-sha256: 3442d0de252176ed83a168e9db1d031431e407c2d03b43350a2a14a9485218ec -->

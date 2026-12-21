@@ -1,6 +1,7 @@
 #include "dashboard_registry.h"
 #include "dashboard_columns.h"
 #include "dashboard_icons.h"
+#include "dashboard_revision_picker.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_process.h"
@@ -791,13 +792,14 @@ struct RepositoryWorkspace::State : QObject {
         auto *form = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         auto *mode = new DashboardComboBox;
+        mode->setObjectName("repositoryRevisionMode");
         mode->addItem(txt("Track HEAD", "Theo HEAD"), false);
         mode->addItem(txt("Pin exact commit", "Ghim commit chính xác"), true);
-        auto *revision = new QLineEdit(entries.at(row).pinned);
-        revision->setObjectName("repositoryPinnedRevision");
+        auto *picker = new DashboardRevisionPicker("repositoryPinnedRevision", vietnamese);
+        picker->setRepository(path);
+        auto *revision = picker->editor();
+        revision->setText(entries.at(row).pinned);
         mode->setCurrentIndex(revision->text().isEmpty() ? 0 : 1);
-        revision->setEnabled(mode->currentData().toBool());
-        connect(mode, &QComboBox::currentIndexChanged, revision, [mode, revision] { revision->setEnabled(mode->currentData().toBool()); });
         auto *profile = new QLineEdit(QDir::toNativeSeparators(entries.at(row).binding.profile));
         profile->setObjectName("repositoryBindingProfile");
         auto *profileRow = new DashboardControlRow;
@@ -810,7 +812,14 @@ struct RepositoryWorkspace::State : QObject {
             if (!chosen.isEmpty()) profile->setText(QDir::toNativeSeparators(chosen));
         });
         form->addRow(txt("Revision mode", "Chế độ revision"), mode);
-        form->addRow(txt("Exact commit", "Commit chính xác"), revision);
+        form->addRow(txt("Exact commit", "Commit chính xác"), picker);
+        const auto showCommit = [form, mode, picker] {
+            const bool pinned = mode->currentData().toBool();
+            form->setRowVisible(picker, pinned);
+            if (pinned) picker->refresh();
+        };
+        connect(mode, &QComboBox::currentIndexChanged, picker, showCommit);
+        showCommit();
         form->addRow(txt("Product profile", "Hồ sơ sản phẩm"), profileRow);
         layout->addLayout(form);
         auto *message = note("repositoryBindingError");
@@ -818,13 +827,7 @@ struct RepositoryWorkspace::State : QObject {
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            const auto pinned = mode->currentData().toBool() ? revision->text().trimmed() : QString{};
-            const auto profilePath = QDir::fromNativeSeparators(profile->text().trimmed());
-            if ((mode->currentData().toBool() && !exactRevision(pinned)) || (!profilePath.isEmpty() && !localPath(profilePath))) {
-                message->setText(txt("Enter a full commit SHA and an absolute local profile path.", "Nhập SHA commit đầy đủ và đường dẫn hồ sơ cục bộ tuyệt đối."));
-                return;
-            }
+        const auto save = [&](const QString &pinned, const QString &profilePath) {
             const int current = find(path);
             if (current < 0) { dialog.reject(); return; }
             auto &entry = entries[current];
@@ -838,6 +841,32 @@ struct RepositoryWorkspace::State : QObject {
             enqueue(path);
             refill();
             dialog.accept();
+        };
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            const bool pin = mode->currentData().toBool();
+            const auto pinned = pin ? revision->text().trimmed() : QString{};
+            const auto profilePath = QDir::fromNativeSeparators(profile->text().trimmed());
+            if ((pin && !exactRevision(pinned)) || (!profilePath.isEmpty() && !localPath(profilePath))) {
+                message->setText(txt("Choose a commit and use an absolute local profile path.", "Chọn commit và dùng đường dẫn hồ sơ cục bộ tuyệt đối."));
+                return;
+            }
+            if (!pin) { save({}, profilePath); return; }
+            auto *submit = buttons->button(QDialogButtonBox::Save);
+            submit->setEnabled(false);
+            mode->setEnabled(false);
+            picker->setEnabled(false);
+            profile->setEnabled(false);
+            browse->setEnabled(false);
+            message->setText(txt("Checking the commit…", "Đang xác minh commit…"));
+            picker->checkCommit(pinned, [&, pinned, profilePath, submit](bool valid) {
+                if (valid) { save(pinned, profilePath); return; }
+                mode->setEnabled(true);
+                picker->setEnabled(true);
+                profile->setEnabled(true);
+                browse->setEnabled(true);
+                submit->setEnabled(true);
+                message->setText(txt("This commit is unavailable in the selected checkout.", "Commit này không khả dụng trong checkout đã chọn."));
+            });
         });
         dialog.resize(560, dialog.sizeHint().height());
         dialog.exec();
@@ -1402,6 +1431,8 @@ QString dashboardRegistryExecutable(const QString &toolId, const QString &config
     }
     return {};
 }
+
+QString dashboardLocalGit() { return installed("git"); }
 
 struct ToolsWorkspace::State : QObject {
     State(ToolsWorkspace *parent, const DashboardConnection &workbench, QSettings &preferences, bool vi)

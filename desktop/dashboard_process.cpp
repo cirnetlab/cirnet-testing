@@ -128,12 +128,13 @@ private:
         const auto output = process_->readAllStandardOutput();
         const auto diagnostics = process_->readAllStandardError();
         if (cancelled_ || result_.failure != DashboardCommandResult::Failure::None) return;
-        if (output.size() > command_.outputLimit - result_.output.size() ||
+        if ((!command_.consumeOutput && output.size() > command_.outputLimit - result_.output.size()) ||
             diagnostics.size() > command_.diagnosticLimit - result_.diagnostics.size()) {
             stop(DashboardCommandResult::Failure::OutputLimit);
             return;
         }
-        result_.output.append(output);
+        if (command_.consumeOutput) command_.consumeOutput(output);
+        else result_.output.append(output);
         result_.diagnostics.append(diagnostics);
     }
 

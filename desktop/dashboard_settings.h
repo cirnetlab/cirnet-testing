@@ -15,6 +15,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class DashboardRevisionPicker;
 class QPushButton;
 class QSettings;
 
@@ -92,6 +93,7 @@ private:
     QSettings *tablePreferences_ = nullptr;
     QLineEdit *repository_ = nullptr;
     QLineEdit *revision_ = nullptr;
+    DashboardRevisionPicker *revisionPicker_ = nullptr;
     QLineEdit *engine_ = nullptr;
     QLineEdit *shell_ = nullptr;
     QLineEdit *profile_ = nullptr;
@@ -119,7 +121,6 @@ private:
 
     bool vietnamese_ = false;
     Message message_ = Message::None;
-    QString inferredRevision_;
     QString gitProgram_;
     QString lookupRepository_, lookupRevision_;
     bool pendingConnection_ = false;

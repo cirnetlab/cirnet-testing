@@ -55,7 +55,7 @@ int main(int argc, char **argv)
         QFile completed(fixtureRoot.filePath("delayed-discovery-finished"));
         if (!completed.open(QIODevice::WriteOnly)) return 74;
     }
-    if (action == "ConfigurationChoices") {
+    if (action == "ConfigurationChoices" || action == "ProfileChoices") {
         const QDir root(get("-Repository"));
         const auto head = root.dirName() == "Other checkout" ? QString(40, 'c') : QString(40, 'a');
         const auto previous = QString(40, 'b');

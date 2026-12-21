@@ -249,8 +249,14 @@ changes again. Selecting an item fills the full path or SHA.
 
 - A checkout selected in Testing or Benchmark applies to that verification
   session. Recent checkout choices are stored separately from the registry.
-- Commits come from local Git history. Commit changes or fetch the refs you need,
-  then refresh. Paste the full SHA for an older local commit.
+- The commit picker is shared by **Edit binding**, Testing, Benchmark and
+  Workspace settings. It lists commits reachable from local HEAD and available
+  refs in newest-first order. Search by subject or any part of the SHA. The
+  picker marks HEAD and stores the full SHA when you choose a commit. Use the
+  refresh control in the picker to read changed local refs.
+- In **Edit binding**, **Track HEAD** resolves HEAD when the registry observes
+  the checkout. **Pin exact commit** opens the picker and verifies the commit
+  before saving. Other configuration screens use an exact commit.
 - Profiles are listed for the selected checkout and exact commit. Use **Generate
   software profile**, save and associate a reviewed profile in **Tools &
   Environments**, or browse to an existing compatible JSON file.

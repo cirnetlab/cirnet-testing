@@ -21,6 +21,8 @@ struct DashboardCommand {
     std::optional<QProcessEnvironment> environment;
     // A nonempty result prevents launch and becomes the failure detail.
     std::function<QString()> preflight;
+    // Stream stdout on the process thread instead of retaining it in the bounded result buffer.
+    std::function<void(const QByteArray &)> consumeOutput;
     int timeoutMs = 0;
     qsizetype outputLimit = 2 * 1024 * 1024;
     qsizetype diagnosticLimit = 16 * 1024;

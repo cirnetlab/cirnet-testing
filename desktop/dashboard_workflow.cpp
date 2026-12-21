@@ -6,6 +6,7 @@
 #include "dashboard_process.h"
 #include "dashboard_icons.h"
 #include "dashboard_registry.h"
+#include "dashboard_revision_picker.h"
 #include "dashboard_telemetry.h"
 #include <QResizeEvent>
 
@@ -198,7 +199,7 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
         args << "-Revision" << selection.revision;
         if (!engine.isEmpty())
             args << "-Engine" << QDir::toNativeSeparators(engine);
-        if (!source.verificationStorage.isEmpty() && (action == "ConfigurationChoices"
+        if (!source.verificationStorage.isEmpty() && (action == "ProfileChoices"
             || QDir::cleanPath(QDir::fromNativeSeparators(source.repository))
                 == QDir::cleanPath(QDir::fromNativeSeparators(selection.repository))))
             args << "-StorageRoot" << QDir::toNativeSeparators(source.verificationStorage);
@@ -2210,8 +2211,10 @@ public:
         }
         repositoryChoices_ = editableChoices("verificationRepository", source_.repository);
         repository_ = repositoryChoices_->lineEdit();
-        revisionChoices_ = editableChoices("verificationRevision", source_.revision);
-        revision_ = revisionChoices_->lineEdit();
+        revisionChoices_ = new DashboardRevisionPicker("verificationRevision", copy_.vietnamese);
+        revisionChoices_->setRepository(source_.repository);
+        revision_ = revisionChoices_->editor();
+        revision_->setText(source_.revision);
         const auto savedCompiler = preferences_.value("verificationRustc").toString();
         const auto registryBinding = preferences_.value("workspace/tools/rustc").toString();
         engineChoices_ = editableChoices("verificationEngine", registryBinding.isEmpty() ? savedCompiler : registryBinding);
@@ -2224,7 +2227,7 @@ public:
         productProfile_ = profileChoices_->lineEdit();
         productProfile_->setPlaceholderText(copy_("Optional reviewed product JSON", "Hồ sơ JSON sản phẩm đã duyệt, tùy chọn"));
         if (benchmark_) {
-            for (auto *choice : {repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
+            for (QWidget *choice : QList<QWidget *>{repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
                 choice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         }
         addPicker(form, copy_("Product profile", "Hồ sơ sản phẩm"), profileChoices_, "verificationBrowseProfile", false);
@@ -2235,7 +2238,10 @@ public:
         scanRow->addWidget(configurationChoicesStatus_, 1);
         auto *refreshChoices = button(scanRow, copy_("Refresh lists", "Làm mới danh sách"), "verificationRefreshChoices");
         form->addRow(scanRow);
-        connect(refreshChoices, &QPushButton::clicked, this, [this] { refreshConfigurationChoices(); });
+        connect(refreshChoices, &QPushButton::clicked, this, [this] {
+            revisionChoices_->refresh(true);
+            refreshConfigurationChoices();
+        });
         auto *generate = new QPushButton(copy_("Generate software profile", "Tạo hồ sơ kiểm thử phần mềm"));
         generate->setObjectName("verificationGenerateProfile");
         form->addRow(generate);
@@ -2464,10 +2470,12 @@ public:
         configurationChoicesTimer_.setInterval(350);
         connect(&configurationChoicesTimer_, &QTimer::timeout, this, [this] { refreshConfigurationChoices(); });
         connect(repository_, &QLineEdit::textChanged, this, [this] {
-            revisionBeforeCheckoutEdit_ = revision_->text().trimmed();
+            if (revisionChoices_->setRepository(repository_->text())) {
+                revision_->clear();
+                productProfile_->clear();
+            }
             ++configurationChoicesGeneration_;
             scannedProfiles_ = {};
-            setChoices(revisionChoices_, {});
             setChoices(profileChoices_, {});
             scheduleConfigurationChoices();
             ++historyGeneration_;
@@ -2477,6 +2485,10 @@ public:
             if (reportsTable_) updateTestingHistoryStatus();
         });
         connect(revision_, &QLineEdit::textChanged, this, [this] { updateProfileChoices(true); });
+        connect(revisionChoices_, &DashboardRevisionPicker::commitSelected, this, [this] {
+            registryContext_ = false;
+            updateProfileChoices(true);
+        });
         connect(repositoryChoices_, &QComboBox::activated, this, [this] { chooseCheckout(); });
         connect(repository_, &QLineEdit::textEdited, this, [this] { registryContext_ = false; });
         connect(revision_, &QLineEdit::textEdited, this, [this] { registryContext_ = false; });
@@ -2503,6 +2515,7 @@ public:
     void retranslate(bool vietnamese) override {
         if (copy_.vietnamese == vietnamese) return;
         copy_.vietnamese = vietnamese;
+        revisionChoices_->retranslate(vietnamese);
         translateControls(this, translations_, vietnamese);
         if (explorer_) {
             updateTestingContext();
@@ -2618,7 +2631,6 @@ public:
         repository_->setText(path);
         revision_->setText(revision);
         productProfile_->setText(profile);
-        configurationChoiceRevision_ = revision;
         scheduleConfigurationChoices();
     }
 
@@ -3672,10 +3684,14 @@ private:
         auto *lookup = new DashboardProcess(std::move(command), this);
         connect(lookup, &DashboardProcess::completed, this, [this, lookup, compiler](const auto &result) {
             lookup->deleteLater();
+            const auto pending = std::exchange(discoveryAfterCompiler_, std::nullopt);
+            const bool discoverCurrent = pending && *pending == discoveryKey() && !busy_ && !running_;
             resolvingDiscoveryCompiler_ = false;
             if (engine_->text().isEmpty() && !busy_ && !running_
                 && result.failure == DashboardCommandResult::Failure::None && !compiler->isEmpty()) engine_->setText(*compiler);
             if (discoveryCompilerResolved) discoveryCompilerResolved();
+            if (discoverCurrent) { discover(); return; }
+            if (pending) controls();
             startWorkloadDiscovery();
         });
     }
@@ -3813,6 +3829,7 @@ private:
 
     void refreshConfigurationChoices() {
         configurationChoicesTimer_.stop();
+        if (configurationDialog_->isVisible()) revisionChoices_->refresh();
         loadCheckoutChoices();
         const auto generation = ++configurationChoicesGeneration_;
         const auto compilerPaths = recentChoices("compilers") + QStringList{
@@ -3839,7 +3856,7 @@ private:
             configurationChoicesStatus_->clear();
             return;
         }
-        configurationChoicesStatus_->setText(copy_("Scanning commits and profiles…", "Đang quét commit và hồ sơ…"));
+        configurationChoicesStatus_->setText(copy_("Scanning compatible profiles…", "Đang dò hồ sơ tương thích…"));
         QStringList paths = recentChoices("profiles");
         for (const auto &value : registeredCheckouts()) {
             const auto item = value.toObject();
@@ -3857,45 +3874,29 @@ private:
             if (payload > 12000) break;
             candidates.append(path);
         }
-        invoke(this, source_, copy_, Workflow::verification, "ConfigurationChoices", {{"profilePaths", candidates}}, {},
-            [this, generation, key, selection, profileAtStart](const auto &response, const auto &error) {
+        invoke(this, source_, copy_, Workflow::verification, "ProfileChoices", {{"profilePaths", candidates}}, {},
+            [this, generation, key, selection](const auto &response, const auto &error) {
                 if (generation != configurationChoicesGeneration_ || key != checkoutKey(repository_->text())) return;
                 const auto result = response.value("result").toObject();
                 if (!error.isEmpty() || response.value("status") != "PASS") {
-                    configurationChoicesStatus_->setText(copy_("Could not scan. You can enter paths and commit manually.",
-                        "Quét chưa thành công. Có thể nhập tay đường dẫn và commit."));
+                    configurationChoicesStatus_->setText(copy_("Could not scan profiles. You can enter a profile path manually.",
+                        "Không dò được hồ sơ. Có thể nhập đường dẫn hồ sơ thủ công."));
                     configurationChoicesStatus_->setToolTip(responseMessage(response, error));
                     return;
                 }
-                const bool changedCheckout = !configurationChoicesRepository_.isEmpty() && configurationChoicesRepository_ != key;
                 configurationChoicesRepository_ = key;
                 configurationChoicesStatus_->setToolTip({});
                 rememberChoice("checkouts", QDir::toNativeSeparators(key));
                 loadCheckoutChoices();
                 const auto head = result.value("head").toString();
-                Fields commits;
                 const QRegularExpression exact("\\A[a-f0-9]{40}\\z");
-                if (exact.match(head).hasMatch()) commits.append({head, "HEAD  ·  " + head});
-                for (const auto &value : result.value("commits").toArray()) {
-                    const auto entry = value.toObject();
-                    const auto hash = entry.value("hash").toString();
-                    if (!exact.match(hash).hasMatch()) continue;
-                    commits.append({hash, hash.left(12) + "  ·  " + entry.value("date").toString()
-                        + "  ·  " + entry.value("subject").toString().simplified()});
-                }
-                setChoices(revisionChoices_, commits);
                 scannedProfiles_ = result.value("profiles").toArray();
-                const auto currentRevision = revision_->text().trimmed();
-                const bool staleRevision = changedCheckout && currentRevision == revisionBeforeCheckoutEdit_ && currentRevision != configurationChoiceRevision_;
                 if (!busy_ && !running_ && !registryContext_ && exact.match(head).hasMatch()
-                    && currentRevision == selection.revision && (currentRevision.isEmpty() || staleRevision)) {
-                    if (staleRevision && productProfile_->text() == profileAtStart) productProfile_->clear();
+                    && selection.revision.isEmpty() && revision_->text().trimmed().isEmpty()) {
                     revision_->setText(head);
                 }
-                configurationChoiceRevision_.clear();
                 updateProfileChoices(!busy_ && !running_);
-                configurationChoicesStatus_->setText(copy_("%1 commits · Profiles follow the exact commit",
-                    "%1 commit · Hồ sơ theo commit đã chọn").arg(revisionChoices_->count()));
+                configurationChoicesStatus_->setText(copy_("Profiles follow the exact commit", "Hồ sơ theo commit đã chọn"));
             }, selection, {}, DashboardLoad::Background);
     }
 
@@ -3940,11 +3941,11 @@ private:
             QTimer::singleShot(0, this, &VerificationPage::startWorkloadDiscovery);
         const bool idle = !busy_ && !running_;
         const bool editable = idle && !historyBusy_;
-        for (auto *box : {repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
+        for (QWidget *box : QList<QWidget *>{repositoryChoices_, revisionChoices_, engineChoices_, profileChoices_})
             box->setEnabled(editable);
         for (const auto &name : {"verificationBrowseRepository", "verificationBrowseEngine", "verificationBrowseProfile", "verificationGenerateProfile", "verificationRefreshChoices"})
             findChild<QPushButton *>(name)->setEnabled(editable);
-        discover_->setEnabled(idle && (!registryContext_ || !revision_->text().trimmed().isEmpty()));
+        discover_->setEnabled(idle && !discoveryAfterCompiler_ && (!registryContext_ || !revision_->text().trimmed().isEmpty()));
         capabilities_->setEnabled(idle && capabilities_->count() > 0);
         preview_->setEnabled(idle && !capabilities_->currentData().toString().isEmpty());
         run_->setEnabled(idle && !fingerprint_.isEmpty());
@@ -4728,6 +4729,13 @@ private:
     }
 
     void discover() {
+        if (resolvingDiscoveryCompiler_ && engine_->text().trimmed().isEmpty()) {
+            // A compiler arriving after discovery would invalidate the discovered capabilities.
+            discoveryAfterCompiler_ = discoveryKey();
+            controls();
+            setOperationStatus(State::Loading, copy_("Checking the local compiler…", "Đang kiểm tra trình biên dịch cục bộ…"));
+            return;
+        }
         if (explorer_) {
             discoveryBusy_ = true;
             discoveryError_.clear();
@@ -5203,6 +5211,7 @@ private:
     bool registryContext_ = false;
     bool backgroundDiscovering_ = false;
     bool resolvingDiscoveryCompiler_ = false;
+    std::optional<QString> discoveryAfterCompiler_;
     bool foregroundDiscovery_ = false;
     unsigned backgroundDiscoveryGeneration_ = 0;
     QPointer<DashboardProcess> backgroundDiscovery_;
@@ -5214,11 +5223,12 @@ private:
     bool cancelPending_ = false;
     bool cancellable_ = false;
     bool statusPending_ = false;
-    QComboBox *repositoryChoices_ = nullptr, *revisionChoices_ = nullptr, *engineChoices_ = nullptr, *profileChoices_ = nullptr;
+    QComboBox *repositoryChoices_ = nullptr, *engineChoices_ = nullptr, *profileChoices_ = nullptr;
+    DashboardRevisionPicker *revisionChoices_ = nullptr;
     QLabel *configurationChoicesStatus_ = nullptr;
     QTimer configurationChoicesTimer_;
     unsigned configurationChoicesGeneration_ = 0;
-    QString configurationChoicesRepository_, configurationChoiceRevision_, revisionBeforeCheckoutEdit_;
+    QString configurationChoicesRepository_;
     QJsonArray scannedProfiles_;
     QLineEdit *repository_ = nullptr;
     QLineEdit *revision_ = nullptr;

@@ -6,6 +6,9 @@
 
 ### Changed
 
+- Share a searchable local revision picker across Dashboard configuration.
+  Validate exact repository pins before saving and keep HEAD tracking explicit.
+
 - Discover and reconcile local repositories at startup and on refresh. Show
   Git state and verification bindings in a list and detail workspace with
   explicit activation of the shared verification context.

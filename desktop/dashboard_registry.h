@@ -11,6 +11,7 @@ class QColor;
 
 QStringList dashboardRustCompilerChoices(const QStringList &preferred);
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath);
+QString dashboardLocalGit();
 
 struct WorkspaceRepository {
     QString path;

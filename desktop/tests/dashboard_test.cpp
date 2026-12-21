@@ -5,6 +5,7 @@
 #include "dashboard_columns.h"
 #include "dashboard_color_contrast.h"
 #include "dashboard_pages.h"
+#include "dashboard_revision_picker.h"
 #include "dashboard_process.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
@@ -32,6 +33,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QListView>
 #include <QMessageBox>
 #include <QMenu>
 #include <QMouseEvent>
@@ -112,6 +114,7 @@ private slots:
     void popupAndSingleObservationTheme();
     void benchmarkWorkspaceLayout();
     void verificationConfigurationChoices();
+    void revisionPickerHistory();
     void testingListAndDetail();
     void nativeTestingListAndDetail();
     void developmentOverview();
@@ -2208,18 +2211,18 @@ void DashboardTest::verificationConfigurationChoices()
         page->show();
         page->findChild<QToolButton *>("verificationConfiguration")->click();
         auto *checkout = page->findChild<QComboBox *>("verificationRepositoryChoices");
-        auto *commit = page->findChild<QComboBox *>("verificationRevisionChoices");
+        auto *commit = page->findChild<QLineEdit *>("verificationRevision");
         auto *profile = page->findChild<QComboBox *>("verificationProductProfileChoices");
         auto *compiler = page->findChild<QComboBox *>("verificationEngineChoices");
-        QVERIFY(checkout->isEditable() && commit->isEditable() && profile->isEditable() && compiler->isEditable());
+        QVERIFY(checkout->isEditable() && commit && !commit->isReadOnly() && profile->isEditable() && compiler->isEditable());
         const auto current = QDir(connection_.repository).filePath("current.json");
         const auto previous = QDir(connection_.repository).filePath("previous.json");
         QTRY_COMPARE(profile->count(), 1);
         QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(current));
         profile->setCurrentIndex(0);
         QCOMPARE(profile->currentText(), QDir::toNativeSeparators(current));
-        commit->setCurrentIndex(commit->findText(QString(40, 'b')));
-        QCOMPARE(commit->currentText(), QString(40, 'b'));
+        commit->setText(QString(40, 'b'));
+        QCOMPARE(commit->text(), QString(40, 'b'));
         QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(previous));
         QVERIFY(profile->currentText().isEmpty());
         profile->setEditText(root_.filePath("manually-entered.json"));
@@ -2227,17 +2230,113 @@ void DashboardTest::verificationConfigurationChoices()
         checkout->setCurrentIndex(checkout->findText(QDir::toNativeSeparators(other)));
         QVERIFY(checkout->currentIndex() >= 0);
         emit checkout->activated(checkout->currentIndex());
-        QTRY_COMPARE(commit->currentText(), QString(40, 'c'));
+        QTRY_COMPARE(commit->text(), QString(40, 'c'));
         QTRY_COMPARE(profile->count(), 1);
         QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(QDir(other).filePath("current.json")));
-        commit->setEditText(QString(40, 'd'));
-        QCOMPARE(commit->currentText(), QString(40, 'd'));
+        commit->setText(QString(40, 'd'));
+        QCOMPARE(commit->text(), QString(40, 'd'));
         QCOMPARE(profile->count(), 0);
         checkout->setEditText(connection_.repository);
-        QTRY_COMPARE(commit->currentText(), QString(40, 'a'));
+        QTRY_COMPARE(commit->text(), QString(40, 'a'));
         QTRY_COMPARE(profile->count(), 1);
         QCOMPARE(profile->itemText(0), QDir::toNativeSeparators(current));
     }
+}
+
+static QByteArray revisionFixtureGit(const QString &path, const QStringList &args, const QByteArray &input = {})
+{
+    QProcess git;
+    git.setWorkingDirectory(path);
+    git.start("git", args);
+    if (!input.isEmpty()) git.write(input);
+    git.closeWriteChannel();
+    if (!git.waitForFinished(25000) || git.exitStatus() != QProcess::NormalExit || git.exitCode() != 0) return {};
+    return "OK\n" + git.readAllStandardOutput().trimmed();
+}
+
+static bool importRevisionFixture(const QString &path, int count)
+{
+    if (revisionFixtureGit(path, {"init", "--quiet", "--template="}).isEmpty()
+        || revisionFixtureGit(path, {"symbolic-ref", "HEAD", "refs/heads/main"}).isEmpty()) return false;
+    QByteArray stream;
+    const auto commit = [&stream](const char *ref, qint64 time, const QByteArray &subject) {
+        stream += QByteArray("commit ") + ref + "\ncommitter Fixture <fixture@example.invalid> "
+            + QByteArray::number(time) + " +0000\ndata " + QByteArray::number(subject.size()) + '\n' + subject + "\n\n";
+    };
+    for (int i = 0; i < count; ++i)
+        commit("refs/heads/main", 1700000000 + i, i == 0 ? QByteArray("Old searchable subject") : "Fixture change " + QByteArray::number(i));
+    commit("refs/remotes/local/archived", 1700100000, "Ref-only revision");
+    stream += "done\n";
+    return !revisionFixtureGit(path, {"fast-import", "--quiet", "--done"}, stream).isEmpty();
+}
+
+void DashboardTest::revisionPickerHistory()
+{
+    QTemporaryDir large(root_.filePath("revision-large-XXXXXX"));
+    QTemporaryDir other(root_.filePath("revision-other-XXXXXX"));
+    QTemporaryDir unborn(root_.filePath("revision-empty-XXXXXX"));
+    QVERIFY(large.isValid() && other.isValid() && unborn.isValid());
+    QVERIFY(importRevisionFixture(large.path(), 3000));
+    QVERIFY(importRevisionFixture(other.path(), 2));
+    QVERIFY(!revisionFixtureGit(unborn.path(), {"init", "--quiet", "--template="}).isEmpty());
+    const auto gitSha = [](const QString &path, const QString &ref) {
+        return QString::fromLatin1(revisionFixtureGit(path, {"rev-parse", ref}).mid(3));
+    };
+    const auto head = gitSha(large.path(), "HEAD");
+    const auto oldest = gitSha(large.path(), "HEAD~2999");
+    QCOMPARE(head.size(), 40);
+    QCOMPARE(oldest.size(), 40);
+
+    DashboardRevisionPicker picker("fixtureRevision", false);
+    picker.resize(570, 36);
+    picker.setRepository(large.path());
+    picker.editor()->setText(head);
+    picker.show();
+    picker.findChild<QToolButton *>("fixtureRevisionDropdown")->click();
+    auto *list = picker.findChild<QListView *>("revisionCommitList");
+    auto *search = picker.findChild<QLineEdit *>("revisionSearch");
+    auto *status = picker.findChild<QLabel *>("revisionPickerStatus");
+    QVERIFY(list && search && status);
+    bool heartbeat = false;
+    QTimer::singleShot(0, &picker, [&] { heartbeat = true; });
+    QTRY_VERIFY(heartbeat);
+    QTRY_COMPARE(list->model()->rowCount(), 3001);
+    const auto first = [&] { return list->model()->index(0, 0); };
+    QVERIFY(first().data().toString().contains("Ref-only revision"));
+    QCOMPARE(list->model()->index(1, 0).data(Qt::UserRole).toString(), head);
+    QVERIFY(list->model()->index(1, 0).data().toString().startsWith("HEAD"));
+    search->setText("SEARCHABLE subject");
+    QTRY_COMPARE(list->model()->rowCount(), 1);
+    QCOMPARE(first().data(Qt::UserRole).toString(), oldest);
+    search->setText(oldest.toUpper());
+    QTRY_COMPARE(status->text(), "1 commit");
+    QCOMPARE(first().data(Qt::UserRole).toString(), oldest);
+    search->setText(oldest.mid(14, 18));
+    QTRY_COMPARE(status->text(), "1 commit");
+    QCOMPARE(first().data(Qt::UserRole).toString(), oldest);
+    QTest::keyClick(search, Qt::Key_Return);
+    QTRY_COMPARE(picker.editor()->text(), oldest);
+    picker.findChild<QToolButton *>("fixtureRevisionDropdown")->click();
+    search->setText("no matching local revision");
+    QTRY_COMPARE(status->text(), "No matching commits.");
+    search->clear();
+    picker.refresh(true);
+    picker.setRepository(other.path());
+    QTRY_COMPARE(list->model()->rowCount(), 3);
+    if (!list->isVisible()) picker.findChild<QToolButton *>("fixtureRevisionDropdown")->click();
+    const auto otherHead = gitSha(other.path(), "HEAD");
+    QCOMPARE(list->model()->index(1, 0).data(Qt::UserRole).toString(), otherHead);
+    QVERIFY(!revisionFixtureGit(other.path(), {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "--allow-empty", "--no-gpg-sign", "-m", "Fresh local commit"}).isEmpty());
+    picker.findChild<QToolButton *>("revisionRefresh")->click();
+    QTRY_COMPARE(list->model()->rowCount(), 4);
+    search->setText("FRESH LOCAL");
+    QTRY_COMPARE(list->model()->rowCount(), 1);
+    QVERIFY(first().data().toString().startsWith("HEAD"));
+    picker.setRepository(unborn.path());
+    QTRY_COMPARE(status->text(), "This checkout has no commits.");
+    picker.setRepository(unborn.filePath("unavailable"));
+    QTRY_VERIFY(status->text().startsWith("Unable to read"));
 }
 
 void DashboardTest::benchmarkWorkspaceLayout()
@@ -2279,7 +2378,7 @@ void DashboardTest::benchmarkWorkspaceLayout()
     auto *preview = page->findChild<QPushButton *>("verificationPreview");
     auto *run = page->findChild<QPushButton *>("verificationRun");
     page->findChild<QPushButton *>("verificationDiscover")->click();
-    QTRY_VERIFY(preview->isEnabled());
+    QTRY_VERIFY2(preview->isEnabled(), qPrintable(page->findChild<QLabel *>("verificationStatus")->text()));
     preview->click();
     QTRY_VERIFY(run->isEnabled());
     const auto *exactPreview = dialog->findChild<QPlainTextEdit *>("benchmarkConfigurationPreview");
@@ -2429,6 +2528,8 @@ void DashboardTest::telemetryCharts()
 
 void DashboardTest::popupAndSingleObservationTheme()
 {
+    QTemporaryDir history(root_.filePath("revision-appearance-XXXXXX"));
+    QVERIFY(history.isValid() && importRevisionFixture(history.path(), 3));
     const QDir checkout(connection_.repository);
     QVERIFY(checkout.mkpath("scripts"));
     QFile script(checkout.filePath("scripts/run-verification.ps1"));
@@ -2479,19 +2580,21 @@ void DashboardTest::popupAndSingleObservationTheme()
             QVERIFY(compiler && compiler->isVisible());
             QVERIFY(browseCompiler && browseCompiler->isVisible());
             QVERIFY(!page->findChild<QPushButton *>("verificationUseRegistry"));
-            auto *commit = page->findChild<QComboBox *>("verificationRevisionChoices");
+            auto *commit = page->findChild<DashboardRevisionPicker *>();
             QVERIFY(commit && commit->isVisible());
-            QTRY_VERIFY(commit->count() >= 2);
-            const auto original = commit->currentText();
-            auto *view = commit->view();
-            commit->showPopup();
+            commit->setRepository(history.path());
+            const auto original = commit->editor()->text();
+            commit->findChild<QToolButton *>("verificationRevisionDropdown")->click();
+            auto *view = commit->findChild<QListView *>("revisionCommitList");
             QTRY_VERIFY(view->isVisible());
+            QTRY_VERIFY(view->model()->rowCount() >= 2);
             const auto target = view->model()->index(1,0);
+            QTest::keyClick(commit->findChild<QLineEdit *>("revisionSearch"), Qt::Key_Down);
+            QTest::keyClick(view, Qt::Key_Down);
+            QTRY_COMPARE(view->currentIndex(),target);
             view->scrollTo(target);
             const QRect row = view->visualRect(target);
             QVERIFY(row.isValid());
-            QTest::mouseMove(view->viewport(),row.center());
-            QTRY_COMPARE(view->currentIndex(),target);
             QTest::qWait(50);
 
             const QPixmap rendered = view->viewport()->grab();
@@ -2513,8 +2616,8 @@ void DashboardTest::popupAndSingleObservationTheme()
             QVERIFY2(readablePixels > 20,qPrintable(mode+" "+workspace+" selected row must have visible text"));
             if (!evidence.isEmpty())
                 QVERIFY(view->window()->grab().save(QDir(evidence).filePath(workspace+"-popup-hover-"+mode+".png")));
-            commit->hidePopup();
-            commit->setEditText(original);
+            view->window()->hide();
+            QCOMPARE(commit->editor()->text(), original);
             auto *dialog = page->findChild<QDialog *>(pageIndex == 6 ? "testingConfigurationDialog" : "benchmarkConfigurationDialog");
             QVERIFY(dialog && dialog->isVisible());
             if (pageIndex == 6) {
@@ -4182,19 +4285,42 @@ void DashboardTest::repositoryRegistry()
     QTimer::singleShot(0, &window, [&] {
         auto *dialog = window.findChild<QDialog *>("repositoryBindingDialog");
         QVERIFY(dialog);
-        dialog->findChild<QLineEdit *>("repositoryPinnedRevision")->setText(QString(40, 'f'));
-        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        const auto close = qScopeGuard([dialog] { dialog->reject(); });
+        auto *revision = dialog->findChild<QLineEdit *>("repositoryPinnedRevision");
+        auto *mode = dialog->findChild<QComboBox *>("repositoryRevisionMode");
+        mode->setCurrentIndex(0);
+        QVERIFY(revision->isHidden() || !revision->isVisible());
+        mode->setCurrentIndex(1);
+        QVERIFY(revision->isVisible());
+        QCOMPARE(revision->text(), pinned);
+        revision->setText(QString(40, 'f'));
+        auto *saveCommit = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+        saveCommit->click();
+        QTRY_VERIFY(saveCommit->isEnabled());
+        QVERIFY(dialog->findChild<QLabel *>("repositoryBindingError")->text().contains("commit is unavailable"));
+        QCOMPARE(activeRevision(), pinned);
+        auto *dropdown = dialog->findChild<QToolButton *>("repositoryPinnedRevisionDropdown");
+        dropdown->click();
+        auto *list = dialog->findChild<QListView *>("revisionCommitList");
+        QTRY_VERIFY(list->model()->rowCount() >= 2);
+        auto *search = dialog->findChild<QLineEdit *>("revisionSearch");
+        search->setText(newHead.toUpper());
+        QTRY_COMPARE(list->model()->rowCount(), 1);
+        QTest::keyClick(search, Qt::Key_Return);
+        QTRY_COMPARE(revision->text(), newHead);
+        saveCommit->click();
+        QTRY_VERIFY(!dialog->isVisible());
     });
     edit->click();
-    QTRY_VERIFY(reason->text().contains("pinned commit is unavailable"));
-    QVERIFY(activeRevision().isEmpty());
-    const auto saved = QJsonDocument::fromJson(preferences.value("workspace/repositories").toByteArray()).array();
+    QTRY_COMPARE(activeRevision(), newHead);
+    auto saved = QJsonDocument::fromJson(preferences.value("workspace/repositories").toByteArray()).array();
     QCOMPARE(saved.size(), 3);
-    QCOMPARE(saved.first().toObject().value("revision").toString(), QString(40, 'f'));
+    QCOMPARE(saved.first().toObject().value("revision").toString(), newHead);
     QCOMPARE(saved.first().toObject().value("profile").toString(), profile);
-    nav->setCurrentRow(6);
-    auto *testing = window.findChild<QWidget *>("testingWorkspace");
-    QTRY_VERIFY(!testing->findChild<QPushButton *>("verificationDiscover")->isEnabled());
+    auto obsolete = saved.first().toObject();
+    obsolete.insert("revision", QString(40, 'f'));
+    saved.replace(0, obsolete);
+    preferences.setValue("workspace/repositories", QJsonDocument(saved).toJson());
     preferences.setValue("appearance/mode", "dark");
     preferences.setValue("vietnamese", true);
     Dashboard restarted(connection, preferences);
@@ -4207,6 +4333,10 @@ void DashboardTest::repositoryRegistry()
     QVERIFY(reloaded->selection().revision.isEmpty());
     QCOMPARE(reloaded->selection().profile, profile);
     QTRY_VERIFY(reloaded->findChild<QLabel *>("repositoryIssue")->text().contains(QString::fromUtf8("Commit đã ghim")));
+    restarted.findChild<QListWidget *>("navigation")->setCurrentRow(6);
+    auto *testing = restarted.findChild<QWidget *>("testingWorkspace");
+    QTRY_VERIFY(!testing->findChild<QPushButton *>("verificationDiscover")->isEnabled());
+    restarted.findChild<QListWidget *>("navigation")->setCurrentRow(1);
     QCOMPARE(reloaded->findChild<QSplitter *>("repositorySplitter")->orientation(), Qt::Vertical);
     if (!evidence.isEmpty()) QVERIFY(restarted.grab().save(QDir(evidence).filePath("repository-registry-dark-vi.png")));
 }

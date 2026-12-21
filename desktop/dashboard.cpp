@@ -3203,6 +3203,19 @@ void Dashboard::applyAppearance()
             background-color: @selection@; color: @selectionInk@; border-color: @selection@;
         }
         QMenu::item:selected { background-color: @selection@; color: @selectionInk@; }
+        QFrame#revisionPickerPopup, QFrame#revisionPickerPopup QListView {
+            background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 7px;
+        }
+        QToolButton[revisionPickerControl="true"] {
+            background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 7px;
+            padding: @controlPadding@;
+        }
+        QToolButton[revisionPickerControl="true"]:hover { background: @selection@; }
+        QToolButton[revisionPickerControl="true"]:focus { border-color: @focus@; }
+        QFrame#revisionPickerPopup QListView::item { padding: 5px 7px; }
+        QFrame#revisionPickerPopup QListView::item:hover, QFrame#revisionPickerPopup QListView::item:selected {
+            background: @selection@; color: @selectionInk@;
+        }
         QToolTip { background-color: @panel@; color: @ink@; border: 1px solid @line@; padding: 5px; }
         QFrame#panelDivider { color: @line@; }
         QPushButton#settingsColorDefault {
