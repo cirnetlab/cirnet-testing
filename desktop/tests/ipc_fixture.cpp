@@ -185,6 +185,8 @@ int main(int argc, char **argv)
                 records.append(plan);
                 metrics.append(QJsonObject{{"id", id}, {"state", i == 1 ? "verified" : i == 2 ? "reverification-needed" : "unverified"}});
             }
+            records.append(QJsonObject{{"id", "retired-roadmap"}, {"title", "Retired roadmap"},
+                {"kind", "roadmap"}, {"lifecycle", "archived"}});
             result.insert("records", records);
             result.insert("planningState", QJsonObject{{"planMetrics", metrics}});
             result.insert("progress", QJsonArray{QJsonObject{{"planId", "plan-2"}, {"entry", QJsonObject{{"status", "verified"}}}}});

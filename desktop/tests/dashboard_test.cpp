@@ -4198,8 +4198,32 @@ void DashboardTest::planningTree()
     QCOMPARE(row("plan-2")->text(2), "Reverification needed");
     QCOMPARE(row("plan-3")->text(2), "Unverified");
     QCOMPARE(row("milestone")->childCount(), 399);
-    const auto *tab = window.findChild<QTabBar *>("planListTabs");
+    const auto readableRow = [tree](QTreeWidgetItem *item) {
+        tree->scrollToItem(item, QAbstractItemView::PositionAtTop);
+        const auto bounds = tree->visualItemRect(item);
+        const QPoint click(bounds.left() + 55, bounds.center().y());
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, click);
+        if (tree->currentItem() != item || !item->isSelected()) return false;
+        const auto image = tree->viewport()->grab().toImage();
+        const auto ratio = image.devicePixelRatio();
+        const auto pixel = [&](int x, int y) { return image.pixelColor(qFloor(x * ratio), qFloor(y * ratio)); };
+        const int end = qMin(bounds.left() + 170, tree->header()->sectionSize(0) - 20);
+        const auto background = pixel(end + 5, bounds.center().y());
+        int upper = 0, lower = 0;
+        for (int y = bounds.top() + 3; y < bounds.bottom() - 3; ++y) {
+            for (int x = bounds.left() + 33; x < end; ++x) {
+                if (DashboardColorContrast::contrastRatio(pixel(x, y), background) >= 2.5)
+                    ++(y < bounds.center().y() ? upper : lower);
+            }
+        }
+        return upper > 12 && lower > 12;
+    };
+    QVERIFY2(readableRow(row("plan-1")), "Selecting a plan must keep both its title and metadata legible");
+    auto *tab = window.findChild<QTabBar *>("planListTabs");
     QVERIFY(tab->tabText(3).endsWith("400"));
+    tab->setCurrentIndex(4);
+    QVERIFY2(readableRow(row("retired-roadmap")), "Archived rows must stay legible with selection focus");
+    tab->setCurrentIndex(0);
     filters->setCurrentIndex(filters->findData("cirnetlab/cirnet-testing"));
     QVERIFY(!row("plan-0")->isHidden() && !row("plan-1")->isHidden() && row("plan-399")->isHidden());
     QVERIFY(tab->tabText(3).endsWith("399"));
@@ -4210,8 +4234,13 @@ void DashboardTest::planningTree()
     QVERIFY(!row("plan-1")->isHidden() && row("plan-2")->isHidden());
     status->setCurrentIndex(0);
     auto *roadmap = row("roadmap");
+    tree->scrollToItem(roadmap, QAbstractItemView::PositionAtTop);
+    const auto roadmapBounds = tree->visualItemRect(roadmap);
+    const QPoint disclosure(roadmapBounds.left() - tree->indentation() / 2, roadmapBounds.center().y());
+    QVERIFY(roadmap->isExpanded());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, disclosure);
+    QVERIFY(!roadmap->isExpanded());
     tree->setCurrentItem(roadmap);
-    roadmap->setExpanded(false);
     refresh->click();
     QTRY_VERIFY(refresh->isEnabled());
     QCOMPARE(tree->currentItem(), roadmap);

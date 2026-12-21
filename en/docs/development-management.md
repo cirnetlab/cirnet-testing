@@ -55,8 +55,10 @@ enables that same scope. Imported Context records are read-only. See
 
 ### Archive, delete and restore planning records
 
-The working catalog shows roadmaps, milestones and plans in a tree. Plans
-can also stand alone. Search opens ancestors of matching plans. Refresh
+In **All records**, roadmaps and milestones appear above standalone plans.
+Branch lines connect parents to their children. Use the arrow beside a branch
+to expand or collapse it. Double-click a record or press Enter or Space on
+the selected row to open its details. Search opens ancestors of matching plans. Refresh
 preserves selection, scroll position and expanded branches. Use the record
 tabs and the repository, development status and planning status filters
 to narrow the list. Repository shorthand and its CIRNETLAB-qualified

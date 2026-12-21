@@ -531,6 +531,38 @@ public:
     }
 };
 
+class PlanningTree final : public QTreeWidget {
+protected:
+    void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
+        QTreeWidget::drawBranches(painter, rect, index);
+        if (!index.parent().isValid()) return;
+
+        const auto hasFollowingSibling = [this](const QModelIndex &item) {
+            const int count = model()->rowCount(item.parent());
+            for (int row = item.row() + 1; row < count; ++row)
+                if (!isRowHidden(row, item.parent())) return true;
+            return false;
+        };
+        const bool rtl = layoutDirection() == Qt::RightToLeft;
+        const int step = rtl ? -indentation() : indentation();
+        const int edge = rtl ? rect.left() : rect.right();
+        const int middle = rect.center().y();
+        int x = edge - step - step / 2;
+        auto stroke = palette().color(QPalette::Text);
+        stroke.setAlphaF(0.38);
+        painter->save();
+        painter->setPen(stroke);
+        painter->drawLine(x, rect.top(), x, hasFollowingSibling(index) ? rect.bottom() + 1 : middle);
+        const int branch = model()->hasChildren(index) ? edge - step / 2 - (rtl ? -6 : 6) : edge;
+        painter->drawLine(x, middle, branch, middle);
+        for (auto parent = index.parent(); parent.parent().isValid(); parent = parent.parent()) {
+            x -= step;
+            if (hasFollowingSibling(parent)) painter->drawLine(x, rect.top(), x, rect.bottom() + 1);
+        }
+        painter->restore();
+    }
+};
+
 class PlanningRows final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -540,26 +572,44 @@ public:
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        if (index.column() != RecordColumn) {
-            auto cell = option;
-            if (!(option.state & QStyle::State_Selected) && index.column() == DevelopmentColumn) {
-                const auto state = index.data(DevelopmentRole).toString();
-                const bool dark = cell.palette.color(QPalette::Base).lightness() < 128;
-                if (state == "verified") cell.palette.setColor(QPalette::Text, QColor(dark ? "#99edbb" : "#08683b"));
-                if (state == "reverification-needed" || state == "blocked")
-                    cell.palette.setColor(QPalette::Text, QColor(dark ? "#ffce91" : "#8e4505"));
-            }
-            QStyledItemDelegate::paint(painter, cell, index);
+        if (index.column() == RepositoryColumn) {
+            QStyledItemDelegate::paint(painter, option, index);
             return;
         }
         QStyleOptionViewItem cell(option);
         initStyleOption(&cell, index);
         const auto title = cell.text;
-        cell.text.clear();
         const auto *style = cell.widget ? cell.widget->style() : QApplication::style();
         const auto area = style->subElementRect(QStyle::SE_ItemViewItemText, &cell, cell.widget).adjusted(4, 0, -5, 0);
+        cell.text.clear();
         style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
-        const auto ink = cell.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
+        const bool selected = option.state & QStyle::State_Selected;
+        const auto ink = cell.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        if (index.column() != RecordColumn) {
+            if (title.isEmpty() || area.isEmpty()) return;
+            auto tone = ink;
+            const auto state = index.data(DevelopmentRole).toString();
+            const bool dark = cell.palette.color(QPalette::Base).lightness() < 128;
+            if (!selected && state == "verified") tone = QColor(dark ? "#99edbb" : "#08683b");
+            if (!selected && (state == "reverification-needed" || state == "blocked"))
+                tone = QColor(dark ? "#ffce91" : "#8e4505");
+            const int width = qMin(area.width(), cell.fontMetrics.horizontalAdvance(title) + 16);
+            const int height = qMin(area.height(), cell.fontMetrics.height() + 8);
+            const int left = index.column() == ActionColumn ? area.center().x() - width / 2 : area.left();
+            const QRect tag(left, area.center().y() - height / 2, width, height);
+            auto fill = tone;
+            fill.setAlphaF(dark ? 0.16 : 0.09);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(fill);
+            painter->drawRoundedRect(tag, 5, 5);
+            painter->setFont(cell.font);
+            painter->setPen(tone);
+            painter->drawText(tag, Qt::AlignCenter, cell.fontMetrics.elidedText(title, Qt::ElideRight, qMax(0, width - 10)));
+            painter->restore();
+            return;
+        }
         painter->save();
         painter->setClipRect(area);
         auto heading = cell.font;
@@ -571,7 +621,7 @@ public:
         painter->drawText(QRect(area.left(), top, area.width(), height), Qt::AlignVCenter,
                           QFontMetrics(heading).elidedText(title, Qt::ElideRight, area.width()));
         auto muted = ink;
-        muted.setAlphaF(0.78);
+        if (!selected) muted.setAlphaF(0.78);
         painter->setPen(muted);
         painter->setFont(cell.font);
         painter->drawText(QRect(area.left(), top + height, area.width(), height), Qt::AlignVCenter,
@@ -736,9 +786,12 @@ private:
         tabs_->setUsesScrollButtons(true);
         for (int i = AllRecords; i <= History; ++i) tabs_->addTab({});
         layout->addWidget(tabs_);
-        catalog_ = new QTreeWidget;
+        catalog_ = new PlanningTree;
         catalog_->setObjectName("planGroupedList");
         catalog_->setColumnCount(4);
+        catalog_->setIndentation(23);
+        catalog_->setIconSize(QSize(17, 17));
+        catalog_->setAllColumnsShowFocus(true);
         catalog_->setSelectionBehavior(QAbstractItemView::SelectRows);
         catalog_->setUniformRowHeights(true);
         catalog_->setMouseTracking(true);
@@ -1390,7 +1443,15 @@ QString kindName(const QString &kind) const {
         const auto lifecycleFilter = archived ? lifecycleFilter_->currentData().toString() : QString{};
         const auto sort = sort_->currentData().toString();
         auto records = planningRecords_.values();
-        std::sort(records.begin(), records.end(), [&sort](const auto &a, const auto &b) {
+        std::sort(records.begin(), records.end(), [&sort, mode](const auto &a, const auto &b) {
+            if (mode == AllRecords) {
+                const auto kindRank = [](const QJsonObject &record) {
+                    const auto kind = record.value("kind");
+                    return kind == "roadmap" ? 0 : kind == "milestone" ? 1 : 2;
+                };
+                const int left = kindRank(a), right = kindRank(b);
+                if (left != right) return left < right;
+            }
             if (sort == "title") {
                 const int title = QString::localeAwareCompare(a.value("title").toString(), b.value("title").toString());
                 if (title != 0) return title < 0;
@@ -1493,6 +1554,8 @@ QString kindName(const QString &kind) const {
                 : copy_("%1 milestones", "%1 mốc").arg(childCount));
             else metadata += " · " + (childCount == 1 ? copy_("1 plan", "1 kế hoạch")
                 : copy_("%1 plans", "%1 kế hoạch").arg(childCount));
+            if (mode == AllRecords && kind == "plan" && parentId.isEmpty())
+                metadata += " · " + copy_("Standalone", "Độc lập");
             const auto title = record.value("title").toString(id);
             const auto repository = planningRepositoryKey(record.value("repository").toString());
             const auto scope = record.value("scope").toString(repository.isEmpty() ? "organization" : "repository");
@@ -1518,7 +1581,9 @@ QString kindName(const QString &kind) const {
             item->setIcon(RecordColumn, dashboardOutlineIcon(glyph, palette().color(QPalette::WindowText)));
             item->setText(RepositoryColumn, repositoryName);
             item->setToolTip(RepositoryColumn, repository.isEmpty() ? repositoryName : repository);
-            item->setText(DevelopmentColumn, archived ? lifecycleName(lifecycle) : progressName(development));
+            item->setText(DevelopmentColumn, archived ? lifecycleName(lifecycle)
+                : kind == "plan" ? progressName(development) : QString{});
+            item->setToolTip(DevelopmentColumn, item->text(DevelopmentColumn));
             item->setData(DevelopmentColumn, DevelopmentRole, archived ? QString{} : development);
             item->setText(ActionColumn, "⋯");
             item->setTextAlignment(ActionColumn, Qt::AlignCenter);

@@ -53,8 +53,10 @@ phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. 
 
 ### Lưu trữ, xóa mềm và khôi phục hồ sơ kế hoạch
 
-Danh sách làm việc trình bày lộ trình, mốc và kế hoạch theo cây. Kế hoạch
-có thể đứng độc lập. Tìm kiếm mở các nhánh cha của kế hoạch phù hợp. Làm
+Trong **Mọi hồ sơ**, lộ trình và mốc nằm trên các kế hoạch độc lập. Đường
+nhánh nối hồ sơ cha với hồ sơ con. Dùng mũi tên bên cạnh nhánh để mở hoặc
+thu gọn. Nhấp đúp vào hồ sơ hoặc nhấn Enter hay Space trên dòng đang chọn
+để mở chi tiết. Tìm kiếm mở các nhánh cha của kế hoạch phù hợp. Làm
 mới giữ mục đang chọn, vị trí cuộn và các nhánh đã mở. Dùng tab loại hồ sơ
 và các bộ lọc kho mã, trạng thái phát triển, trạng thái kế hoạch để thu hẹp
 danh sách. Tên ngắn và định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung
@@ -773,4 +775,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 0b8c7accf88984742a1347abd2b50474424d6c0339c141ffb4cf91d0db366662 -->
+<!-- source-sha256: e2070bb3ac794fd90e4a0757521f2b4ff1a83fe49cb6442f6b6ac925edb391e8 -->

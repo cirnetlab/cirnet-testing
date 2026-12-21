@@ -3097,7 +3097,13 @@ void Dashboard::applyAppearance()
         }
         QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
-        QTreeWidget#planGroupedList { background: @panel@; border: 1px solid @line@; border-radius: 6px; }
+        QTreeWidget#planGroupedList {
+            background: @panel@; border: 1px solid @line@; border-radius: 6px;
+            selection-background-color: @selection@; selection-color: @selectionInk@; show-decoration-selected: 1;
+        }
+        QTreeWidget#planGroupedList::item { border: 0; border-bottom: 1px solid @line@; }
+        QTreeWidget#planGroupedList::item:selected { background: @selection@; color: @selectionInk@; }
+        QTreeWidget#planGroupedList::item:focus { border-bottom-color: @focus@; }
         QFrame#progressSummary, QFrame#progressDetailPanel {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
