@@ -125,12 +125,14 @@ Dùng **Tìm kiếm** hoặc **Ctrl+K** để tìm trang, ID kế hoạch đang 
 đúng hồ sơ. **Thông báo** lưu các thông điệp gần đây và các lượt chạy đã quan
 sát thấy hoàn tất trong phiên. Chọn thông báo của lượt chạy để mở báo cáo.
 
-**Bảng điều khiển** mở **Tổng quan phát triển**. Bắt đầu từ **Cần xử lý**
-để mở kế hoạch, kết quả kiểm chứng, đo kiểm hoặc checkpoint liên quan.
-**Phát triển hiện hành** tổng hợp kế hoạch đang làm, checkpoint cục bộ
-và vấn đề kiểm chứng tại revision đã chọn của kho mã. **Bản đã commit**
-hiển thị commit đã ghim. **Lịch sử** dẫn đến nhiệm vụ và tài liệu lưu trữ ở
-chế độ chỉ đọc.
+**Bảng điều khiển** mở một trang **Tổng quan phát triển**. Dùng bộ chọn kho mã
+để đặt phạm vi, rồi mở kế hoạch đang làm, checkpoint, phép kiểm hoặc bằng
+chứng liên quan từ **Cần xử lý**. **Mọi kho mã** bao gồm sổ kế hoạch đang làm
+và kết quả kiểm chứng của các liên kết kho mã đã xác minh. Các vấn đề kiểm
+chứng dựa trên revision chính xác đã chọn và được theo dõi riêng theo hồ sơ
+phép kiểm. Checkpoint được tìm trong không gian làm việc Testing. Di chuột
+lên **Trạng thái hiện hành** để xem nguồn dữ liệu. **Lịch sử** mở nhiệm vụ
+lịch sử, bằng chứng đã commit và tài liệu lưu trữ ở chế độ chỉ đọc.
 
 Mở **Báo cáo & Bằng chứng → Theo dõi lượt chạy** để xem hoạt động và dùng
 **Tùy chỉnh thẻ** để hiện, ẩn hoặc đổi thứ tự thẻ. Mở lộ trình hoặc báo cáo
@@ -570,8 +572,9 @@ Dùng `--verification-storage <path>` để chọn thư mục bằng chứng c�
 theo đường dẫn tuyệt đối nằm ngoài worktree Git cho các lượt chạy độc lập.
 CLI nhận cùng thư mục qua `-StorageRoot`.
 
-Bảng điều khiển hiển thị không gian làm việc đã ghim, kế hoạch đã duyệt và
-hoạt động kiểm chứng quan sát được. Tiến độ mốc chỉ tính bằng chứng tiêu chí
+Tổng quan phát triển hiển thị kế hoạch đang làm và kết quả kiểm chứng quan
+sát được tại các revision kho mã đã xác minh. Các chỉ số phân biệt dữ liệu
+không khả dụng với giá trị bằng không. Tiến độ mốc chỉ tính bằng chứng tiêu chí
 hiện hành và còn áp dụng. Tiến độ đã ghi của kế hoạch được hiển thị riêng với
 lượt kiểm chứng thực sự đang chạy. Trạng thái nghiệm thu của chủ dự án và
 lịch sử đo xuất hiện khi có bằng chứng từ nguồn có thẩm quyền.
@@ -700,4 +703,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 894f09360613d484c080be6de56e0984937fa7d856cb467745049b96d0be6164 -->
+<!-- source-sha256: 71b6c40edc14e162667e51b6e1e16216ce04f273c3bd65fae5c1aa5bd8e82350 -->

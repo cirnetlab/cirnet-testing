@@ -18,7 +18,7 @@ endif()
 set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies discovered")
 
 add_library(cirnet_dashboard STATIC
-    core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_registry.cpp
+    core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_overview.cpp dashboard_registry.cpp
     dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
     dashboard_cards.cpp dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp)
 target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
@@ -67,7 +67,7 @@ if(BUILD_TESTING)
     add_test(NAME dashboard-benchmark-layout COMMAND dashboard_test benchmarkWorkspaceLayout)
     set_tests_properties(dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     add_test(NAME dashboard-testing-layout COMMAND dashboard_test testingListAndDetail)
-    add_test(NAME dashboard-ui-ipc COMMAND dashboard_test backendFailures supersededRequest navigationAndFiltering failedSectionClearsCounts homeDoesNotReuseFailedEvidence workspaceSettingsAndResize backgroundPreloadAndRefresh operationalControls developmentOverview shellAndMonitoring loadingIndicatorTracksOperations boundedProcessQueue responsiveWhileBackendBusy)
+    add_test(NAME dashboard-ui-ipc COMMAND dashboard_test backendFailures supersededRequest navigationAndFiltering failedSectionClearsCounts homeDoesNotReuseFailedEvidence workspaceSettingsAndResize backgroundPreloadAndRefresh operationalControls developmentOverview developmentOverviewProjection shellAndMonitoring loadingIndicatorTracksOperations boundedProcessQueue responsiveWhileBackendBusy)
     set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs dashboard-testing-layout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     if(WIN32)
         set_tests_properties(dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs dashboard-testing-layout dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

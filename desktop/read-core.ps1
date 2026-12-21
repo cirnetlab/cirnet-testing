@@ -131,7 +131,7 @@ function Get-WorkingPlanMetrics($Snapshot) {
     $evidenceByPlan = @{}
     foreach ($event in $Snapshot.progress) {
         $id = $event.planId
-        if (!$latest.ContainsKey($id)) { $latest[$id] = $event.entry.status }
+        if (!$latest.ContainsKey($id)) { $latest[$id] = $event }
         if (!$evidenceByPlan.ContainsKey($id)) { $evidenceByPlan[$id] = @{} }
         $evidence = $evidenceByPlan[$id]
         foreach ($observation in $event.evidence) {
@@ -164,7 +164,10 @@ function Get-WorkingPlanMetrics($Snapshot) {
             if ($results[$criterion.id] -ceq 'PASS') { $passed++ }
             if ($results[$criterion.id] -ceq 'FAIL') { $failed++ }
         }
-        $state = $latest[$record.id] ?? 'not-recorded'
+        $event = $latest[$record.id]
+        $revisionNumber = if ($record['meta']) { $record['meta']['revisionNumber'] }
+        $currentEvent = $event -and (!$revisionNumber -or $revisionNumber -eq $event['revisionNumber'])
+        $state = if ($currentEvent) { $event.entry.status } else { 'not-recorded' }
         if ($state -ceq 'in-progress') { $active++ }
         if ($state -ceq 'blocked') { $blocked++ }
         if ($state -ceq 'verified' -and $total -gt 0 -and $passed -eq $total) { $verified++ }
@@ -173,6 +176,11 @@ function Get-WorkingPlanMetrics($Snapshot) {
         $plans.Add([ordered]@{
             id = $record.id; title = $record.title; parentId = $record.parentId; repository = $record.repository
             state = $state; criteriaPassed = $passed; criteriaFailed = $failed; criteriaTotal = $total
+            recent = if ($event) { @{
+                recordedAt = $event['recordedAt']; summary = $event.entry['summary']
+                status = $event.entry.status; currentPlanRevision = [bool]$currentEvent
+                blockers = @($event.entry['blockers'] | Where-Object { $_ } | Select-Object -First 1)
+            } }
         })
         for ($parent = $record.parentId; $parent; $parent = $group.parentId) {
             $group = $groups[$parent]
@@ -368,14 +376,20 @@ function Read-Continuity {
             @{ TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$selection.Family; Root=$selection.Root }
         }
     })
-    $candidates = @($located | ForEach-Object { @{TaskId=$_.TaskId; CheckpointId=$_.CheckpointId; AgentFamily=$_.AgentFamily} })
+    $identities = [ordered]@{}
+    foreach ($entry in $located) {
+        $id = "$($entry.AgentFamily)@$($entry.TaskId)@$($entry.CheckpointId)"
+        if ($identities.Contains($id)) { $identities[$id].Ambiguous = $true; continue }
+        $identities[$id] = @{TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$entry.AgentFamily; Ambiguous=$false}
+    }
+    $candidates = @($identities.psbase.Values)
     $blockers = @(foreach ($selection in $selections) {
         if ($selection.Result.Status -ceq 'BLOCKED') {
             foreach ($message in $selection.Result.Blockers) { "$($selection.Family): $message" }
         }
     })
     $status = if ($blockers.Count) { 'BLOCKED' }
-        elseif ($candidates.Count -gt 1) { 'AMBIGUOUS' }
+        elseif ($located.Count -gt 1) { 'AMBIGUOUS' }
         elseif ($candidates.Count -eq 1) { 'SELECTED' } else { 'NONE' }
     if (!$task -and $options['checkpointRoot']) {
         $task = ($selections | Where-Object Family -CEQ $family | Select-Object -First 1).Result.TaskId

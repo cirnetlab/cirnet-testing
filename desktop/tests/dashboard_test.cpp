@@ -113,6 +113,7 @@ private slots:
     void testingListAndDetail();
     void nativeTestingListAndDetail();
     void developmentOverview();
+    void developmentOverviewProjection();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -366,40 +367,48 @@ void DashboardTest::navigationAndFiltering()
 
 void DashboardTest::failedSectionClearsCounts()
 {
-    QSettings preferences(root_.filePath("refresh-preferences.ini"), QSettings::IniFormat);
-    auto settings = connection_;
-    settings.profile = root_.filePath("missing-engine.json");
-    Dashboard window(settings, preferences);
+    QTemporaryDir fixture(root_.filePath("overview-stale-XXXXXX"));
+    QVERIFY(fixture.isValid());
+    auto connection = connection_;
+    connection.repository = fixture.path();
+    const QDir checkout(fixture.path());
+    QVERIFY(checkout.mkpath("desktop"));
+    for (const auto *path : {"desktop/read-core.ps1", "large-catalog", "overview-fixture"}) {
+        QFile marker(checkout.filePath(path));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+    }
+    connection.profile = checkout.filePath("unavailable-ledger.json");
+    QSettings preferences(checkout.filePath("preferences.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    Dashboard window(connection, preferences);
     window.show();
-    auto *home = window.findChild<QTabWidget *>("dashboardTabs");
-    QCOMPARE(home->currentIndex(), 0);
-    home->setCurrentIndex(1);
-    const auto firstMetric = [&window] {
-        const auto cards = window.findChildren<QLabel *>("metric");
-        return cards.isEmpty() ? QString{} : cards.first()->text();
+    const auto verified = [&window] {
+        for (const auto *value : window.findChildren<QLabel *>("overviewMetric"))
+            if (value->isVisible() && value->accessibleName().startsWith("Verified plans")) return value->text();
+        return QString{};
     };
+    QTRY_COMPARE(verified(), "1");
     auto *refresh = window.findChild<QPushButton *>("refresh");
-    QTRY_COMPARE(firstMetric(), "5");
-    QTRY_COMPARE(refresh->text(), "Refresh");
-    QFile marker(settings.profile);
+    QFile marker(connection.profile);
     QVERIFY(marker.open(QIODevice::WriteOnly));
     marker.close();
-    QTest::mouseClick(refresh, Qt::LeftButton);
-    QTRY_COMPARE(firstMetric(), QStringLiteral("—"));
     QTRY_COMPARE(refresh->text(), "Refresh");
-    QVERIFY(window.findChild<QLabel *>("availability")->text().contains("unavailable"));
+    refresh->click();
+    QTRY_COMPARE(verified(), QStringLiteral("—"));
+    QTRY_COMPARE(refresh->text(), "Refresh");
 }
 
 void DashboardTest::homeDoesNotReuseFailedEvidence()
 {
     QSettings preferences(root_.filePath("supporting-evidence.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
     auto settings = connection_;
     settings.profile = root_.filePath("block-supporting-evidence.json");
     Dashboard window(settings, preferences);
     window.show();
-    auto *home = window.findChild<QTabWidget *>("dashboardTabs");
-    QCOMPARE(home->currentIndex(), 0);
-    home->setCurrentIndex(1);
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    nav->setCurrentRow(8);
+    window.findChild<QTabWidget *>("reportTabs")->setCurrentIndex(1);
     auto *refresh = window.findChild<QPushButton *>("refresh");
     const auto showsBoundReport = [&window] {
         const auto labels = window.findChildren<QLabel *>();
@@ -413,14 +422,12 @@ void DashboardTest::homeDoesNotReuseFailedEvidence()
     QVERIFY(marker.open(QIODevice::WriteOnly));
     marker.close();
     refresh->click();
-    QTRY_COMPARE(refresh->text(), "Refresh");
-    QVERIFY(!showsBoundReport());
     auto *status = window.findChild<QLabel *>("availability");
-    QVERIFY(status->text().contains("Some data is unavailable"));
-
-    window.findChild<QListWidget *>("navigation")->setCurrentRow(8);
     QTRY_VERIFY(status->text().startsWith("Stale observation"));
     QVERIFY(showsBoundReport());
+    nav->setCurrentRow(0);
+    QVERIFY(!showsBoundReport());
+    QVERIFY(!window.findChild<QTabWidget *>("dashboardTabs"));
 }
 
 void DashboardTest::presentationPolish()
@@ -666,8 +673,7 @@ void DashboardTest::backgroundPreloadAndRefresh()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *nav = window.findChild<QListWidget *>("navigation");
     QVERIFY(nav);
-    auto *home = window.findChild<QTabWidget *>("dashboardTabs");
-    QVERIFY(home);
+    QVERIFY(window.findChild<QScrollArea *>("developmentOverviewScroll"));
     nav->setCurrentRow(11);
     QTRY_VERIFY_WITH_TIMEOUT(requests().contains("query:Continuity"), 12000);
     QTRY_VERIFY(requests().count("action:List\n") >= 2);
@@ -1889,12 +1895,13 @@ void DashboardTest::nativeAppearance()
     QVERIFY(capture("search-empty-light.png"));
     window.findChild<QPushButton *>("workspaceSearchClose")->click();
     QVERIFY(!query->isVisible());
-    auto *overview = window.findChild<QTabWidget *>("dashboardTabs");
-    QVERIFY(overview);
-    overview->setCurrentIndex(1);
+    navigation->setCurrentRow(8);
+    auto *historicalEvidence = window.findChild<QTabWidget *>("reportTabs");
+    QVERIFY(historicalEvidence);
+    historicalEvidence->setCurrentIndex(1);
     QVERIFY(refresh->isVisible());
     QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith("Observed") && refresh->text() == "Refresh", 35000);
-    QVERIFY(capture("01b-committed-overview-light.png"));
+    QVERIFY(capture("01b-committed-evidence-light.png"));
 
     navigation->setCurrentRow(1);
     QVERIFY(window.findChild<QLabel *>("repositoryDiscoveryRoot")->isVisible());
@@ -1950,7 +1957,7 @@ void DashboardTest::nativeAppearance()
         QVERIFY2(button->width() >= button->sizeHint().width(), name);
     }
     navigation->setCurrentRow(0);
-    QTRY_COMPARE(heading->text(), QString::fromUtf8("Tổng quan"));
+    QTRY_COMPARE(heading->text(), QString::fromUtf8("Tổng quan phát triển"));
     QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith(QString::fromUtf8("Đã quan sát"))
                               && refresh->text() == QString::fromUtf8("Làm mới"), 65000);
     QVERIFY(capture("10-dashboard-dark-vi.png"));
@@ -3656,14 +3663,16 @@ void DashboardTest::developmentOverview()
     QSettings preferences(root_.filePath("development-overview.ini"), QSettings::IniFormat);
     preferences.setValue("autoRefresh", false);
     Dashboard window(connection, preferences);
-    window.resize(1180, 780);
+    window.resize(1440, 900);
     window.show();
     auto *nav = window.findChild<QListWidget *>("navigation");
-    auto *tabs = window.findChild<QTabWidget *>("dashboardTabs");
-    QVERIFY(nav && tabs);
+    auto *scroll = window.findChild<QScrollArea *>("developmentOverviewScroll");
+    auto *scope = window.findChild<QComboBox *>("overviewRepository");
+    QVERIFY(nav && scroll && scope);
+    QVERIFY(!window.findChild<QTabWidget *>("dashboardTabs"));
     QCOMPARE(nav->item(0)->data(Qt::AccessibleTextRole).toString(), "Dashboard");
-    QCOMPARE(tabs->tabText(0), "Current development");
-    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(scope->currentText(), "All repositories");
+    QCOMPARE(scope->count(), 2);
     const auto action = [&window](const QString &route, const QString &id = {}) -> QPushButton * {
         for (auto *button : window.findChildren<QPushButton *>("overviewAction"))
             if (button->isVisible() && button->property("route") == route && button->property("record") == id)
@@ -3672,22 +3681,23 @@ void DashboardTest::developmentOverview()
     };
     const QString failedRun(32, 'e');
     QTRY_VERIFY(action("Evidence", failedRun));
-    QTRY_VERIFY(action("Continuity") && action("Roadmap", "active-plan") && action("Roadmap", "review-plan"));
-    QTRY_VERIFY(action("Benchmark"));
-    QVERIFY(tabs->currentWidget()->findChildren<QTableView *>().isEmpty());
-    QVERIFY(tabs->currentWidget()->findChildren<QComboBox *>().isEmpty());
-    const auto sideBySide = [tabs] {
+    const auto checkpoint = QStringLiteral("codex@unfinished-task@") + QString(32, 'f');
+    QTRY_VERIFY(action("Continuity", checkpoint) && action("Roadmap", "active-plan") && action("Roadmap", "review-plan"));
+    QTRY_VERIFY(action("Evidence", QString(32, 'b')) && action("Progress", "review-plan"));
+    QVERIFY(scroll->widget()->findChildren<QTableView *>().isEmpty());
+    QVERIFY(scroll->widget()->findChildren<QComboBox *>().isEmpty());
+    const auto sideBySide = [scroll] {
         QPoint progress, quality;
-        for (const auto *title : tabs->currentWidget()->findChildren<QLabel *>("panelTitle")) {
-            if (title->text() == "Development progress") progress = title->mapTo(tabs, QPoint{});
-            if (title->text() == "Engineering quality") quality = title->mapTo(tabs, QPoint{});
+        for (const auto *title : scroll->widget()->findChildren<QLabel *>("overviewPanelTitle")) {
+            if (title->text() == "Development progress") progress = title->mapTo(scroll, QPoint{});
+            if (title->text() == "Engineering quality") quality = title->mapTo(scroll, QPoint{});
         }
         return progress.x() < quality.x() && progress.y() == quality.y();
     };
     QTRY_VERIFY(sideBySide());
     const auto output = qEnvironmentVariable("CIRNET_DESKTOP_CORRECTIVE_EVIDENCE");
     if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-wide.png")));
+        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-light.png")));
 
     action("Evidence", failedRun)->setFocus();
     QTest::keyClick(action("Evidence", failedRun), Qt::Key_Space);
@@ -3698,33 +3708,70 @@ void DashboardTest::developmentOverview()
 
     nav->setCurrentRow(0);
     window.resize(780, 620);
-    auto *scroll = qobject_cast<QScrollArea *>(tabs->currentWidget());
-    QVERIFY(scroll);
     QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
     QTRY_VERIFY(!sideBySide());
     if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-en.png")));
-    tabs->setCurrentIndex(1);
-    QCOMPARE(tabs->tabText(1), "Committed snapshot");
-    QVERIFY(window.findChild<QLabel *>("source")->text().contains("Pinned commit"));
-    QVERIFY(!action("Evidence", failedRun));
-    tabs->setCurrentIndex(2);
-    QVERIFY(window.findChild<QLabel *>("source")->text().contains("Read-only"));
-    QVERIFY(!window.findChild<QPushButton *>("refresh")->isVisible());
-    const auto buttons = tabs->currentWidget()->findChildren<QPushButton *>();
-    QCOMPARE(buttons.size(), 2);
-    buttons.first()->click();
+        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-narrow.png")));
+    scope->setCurrentIndex(1);
+    QTRY_VERIFY(action("Evidence", failedRun));
+    auto *history = window.findChild<QPushButton *>("overviewHistory");
+    QVERIFY(history && history->menu());
+    history->menu()->findChild<QAction *>("CommittedEvidence")->trigger();
+    QCOMPARE(nav->currentRow(), 8);
+    QCOMPARE(window.findChild<QTabWidget *>("reportTabs")->currentIndex(), 1);
+    nav->setCurrentRow(0);
+    history->menu()->findChild<QAction *>("Tasks")->trigger();
     QCOMPARE(nav->currentRow(), 3);
     nav->setCurrentRow(11);
+    window.findChild<QAbstractButton *>("settingsDark")->click();
     auto *vietnamese = window.findChild<QComboBox *>("settingsLanguage");
     QVERIFY(vietnamese);
     vietnamese->setCurrentIndex(1);
     nav->setCurrentRow(0);
-    tabs->setCurrentIndex(0);
     QTRY_VERIFY(action("Evidence", failedRun));
     QCOMPARE(action("Evidence", failedRun)->accessibleName(), QString::fromUtf8("Kiểm chứng thất bại"));
     if (!output.isEmpty())
-        QVERIFY(window.grab().save(QDir(output).filePath("development-overview-vi.png")));
+        QVERIFY(window.grab().save(QDir(output).filePath("unified-overview-dark-vi.png")));
+}
+
+void DashboardTest::developmentOverviewProjection()
+{
+    const QString workspace = "E:/cirnet-testing";
+    const QString repository = "E:/product";
+    const QJsonObject checkpoint{{"TaskId", "example"}, {"CheckpointId", QString(32, 'a')}, {"AgentFamily", "codex"}};
+    const QJsonObject run{{"checkId", "test-build"}, {"repository", repository}, {"kind", "test"},
+                          {"status", "FAIL"}, {"runId", QString(32, 'b')}};
+    const QJsonObject capability{{"id", "test-build"}, {"kind", "test"}, {"availability", "BLOCKED"}, {"integration", "native"}};
+    const QJsonArray plans{
+        QJsonObject{{"id", "product-plan"}, {"repository", "product"}, {"state", "blocked"},
+                    {"criteriaFailed", 1}, {"criteriaTotal", 1}},
+        QJsonObject{{"id", "toolkit-plan"}, {"repository", "cirnet-testing"}, {"state", "verified"},
+                    {"criteriaPassed", 1}, {"criteriaTotal", 1}}
+    };
+    OverviewSources sources{
+        {{"status", "PASS"}, {"data", QJsonObject{{"planMetrics", plans}}}},
+        {{"status", "PASS"}, {"data", QJsonObject{{"discovery", QJsonObject{
+            {"Status", "AMBIGUOUS"}, {"Candidates", QJsonArray{checkpoint, checkpoint}}}}}}},
+        {{"summary", QJsonObject{{"currentTestsPassed", 0}, {"currentTestFailures", 1}, {"currentBenchmarksMeasured", 0},
+            {"workingIssueCount", 1}, {"workingIssues", QJsonArray{run}}}}},
+        {{"result", QJsonObject{{"capabilities", QJsonArray{capability}}}}},
+        repository, workspace, repository, true};
+    const auto selected = projectDevelopmentOverview(sources);
+    QCOMPARE(selected.issues.size(), 2);
+    QCOMPARE(selected.issues.at(0).link.record, "product-plan");
+    QCOMPARE(selected.issues.at(1).link.repository, repository);
+    QVERIFY(selected.testsPassed.has_value() && *selected.testsPassed == 0);
+    QVERIFY(!selected.checkpoints.has_value());
+    QVERIFY(!selected.ownerAccepted.has_value());
+    QCOMPARE(selected.progress->total, 1);
+
+    sources.repository.clear();
+    sources.activity.insert("truncated", true);
+    const auto all = projectDevelopmentOverview(sources);
+    QCOMPARE(all.checkpoints.value_or(-1), 1);
+    QCOMPARE(all.verifiedPlans.value_or(-1), 1);
+    QCOMPARE(all.progress->total, 2);
+    QVERIFY(all.incomplete && !all.testsPassed.has_value());
 }
 
 void DashboardTest::shellAndMonitoring()

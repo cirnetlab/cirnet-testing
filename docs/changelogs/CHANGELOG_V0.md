@@ -6,9 +6,10 @@
 
 ### Changed
 
-- Open Dashboard on Development Overview with direct actions for current
-  blockers, verification issues, checkpoints and evidence review. Keep committed
-  and historical views read-only, and move monitoring controls to Reports & Evidence.
+- Unify Development Overview with outline-icon navigation and status cards.
+  Project prioritized working issues from validated repository revisions and
+  applicable plan evidence. Open historical tasks and committed reports from
+  History, and retain monitoring in Reports & Evidence.
 - Prioritize Dashboard content, share compatible read requests, and bound
   background work and conflicting writes. Batch committed catalog and document
   reads, and refresh views without discarding their current observations.

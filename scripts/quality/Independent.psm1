@@ -30,7 +30,7 @@ $script:requestKeys = @{
     Discover = @(); ConfigurationChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
     Status = @('runId'); Cancel = @('runId'); History = @(); Export = @('runId')
     Compare = @('runId', 'baselineRunId')
-    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories')
+    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories', 'workingRevisions')
 }
 $script:logLimit = 256KB
 $script:reportLimit = 256KB
@@ -46,7 +46,7 @@ function New-VerificationResponse([string]$Status, $Result, [string]$Reason) {
 
 function Read-VerificationRequest([string]$Action, [string]$Path) {
     if ($Action -cnotin $script:requestKeys.Keys) { throw 'Unknown verification action.' }
-    $limit = 16KB
+    $limit = if ($Action -ceq 'Activity') { 64KB } else { 16KB }
     if ($Path) {
         $bytes = Read-ContinuityBytes (Resolve-CirnetRoot -Path $Path) $limit
     }
@@ -56,7 +56,7 @@ function Read-VerificationRequest([string]$Action, [string]$Path) {
         $data = [IO.MemoryStream]::new()
         try {
             while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-                if ($data.Length + $read -gt $limit) { throw 'Verification request exceeds 16 KiB.' }
+                if ($data.Length + $read -gt $limit) { throw "Verification request exceeds its $($limit / 1KB) KiB limit." }
                 $data.Write($buffer, 0, $read)
             }
             $bytes = $data.ToArray()
@@ -434,13 +434,17 @@ function Get-VerificationActivityRow([IO.DirectoryInfo]$Directory, [string[]]$Re
         }
         $stats
     }
+    $profile = if ($record['provenance'] -is [Collections.IDictionary] -and
+        $record['provenance']['profile'] -is [Collections.IDictionary] -and $record['provenance']['profile']['sha256'] -cmatch '^[a-f0-9]{64}$') {
+        $record['provenance']['profile']['sha256']
+    } elseif ($record['profileSha256'] -cmatch '^[a-f0-9]{64}$') { $record['profileSha256'] }
     [ordered]@{
         runId = $Directory.Name; checkId = $record['checkId']; repository = $record['repository']; revision = $record['revision']
         kind = $kind; status = $record['status']; state = $record['state']; completed = $completed
         startedAt = $started.ToString('o'); completedAt = $finished; durationMs = $record['durationMs']
         reportPath = if ($completed) { Join-Path $Directory.FullName 'report.json' }
         step = $record['step']; completedSteps = $record['completedSteps']; totalSteps = $record['totalSteps']
-        reason = $record['reason']; benchmark = $benchmark; counts = $record['counts']
+        reason = $record['reason']; benchmark = $benchmark; counts = $record['counts']; profile = $profile
     }
 }
 
@@ -488,6 +492,25 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         })
     }
 
+    $pathComparison = if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
+    $approvedRoots = [Collections.Generic.HashSet[string]]::new([string[]]$repositories, $pathComparison)
+    $revisions = [Collections.Generic.Dictionary[string,string]]::new($pathComparison)
+    if ($Revision -and $approvedRoots.Contains($Repository)) { $revisions[$Repository] = $Revision }
+    if ($Request.Contains('workingRevisions')) {
+        $bindings = $Request['workingRevisions']
+        if ($bindings -isnot [Collections.IDictionary] -or $bindings.Count -lt 1 -or $bindings.Count -gt $repositories.Count) {
+            throw 'Activity working revisions must bind approved repository roots.'
+        }
+        $revisions.Clear()
+        foreach ($root in $bindings.Keys) {
+            $path = [IO.Path]::GetFullPath($root)
+            $bound = $bindings[$root]
+            if (!$approvedRoots.Contains($path) -or $revisions.ContainsKey($path) -or $bound -isnot [string] -or
+                $bound -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid Activity working revision binding.' }
+            $revisions[$path] = $bound
+        }
+    }
+
     $scanned = $unreadable = 0
     $bytesLeft = 32MB
     $truncated = $false
@@ -521,20 +544,25 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $attempts = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $decisions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $currentIssues = [Collections.Generic.List[object]]::new()
-    $currentTestsPassed = $currentFailures = $currentBlocked = 0
+    $currentTestsPassed = $currentTestFailures = $currentFailures = $currentBlocked = 0
     foreach ($row in $ordered) {
-        if (!$Revision -or $row.repository -cne $Repository -or $row.revision -cne $Revision -or
+        if (!$revisions.ContainsKey($row.repository) -or $row.revision -cne $revisions[$row.repository] -or
             $row.status -cnotin @('PASS', 'FAIL', 'BLOCKED')) { continue }
-        $key = $row.kind + [char]0 + $row.checkId
+        $key = $row.repository + [char]0 + $row.kind + [char]0 + $row.checkId + [char]0 + $row.profile
         $latestAttempt = $attempts.Add($key)
         $latestDecision = $row.status -cne 'BLOCKED' -and $row.completed -and $decisions.Add($key)
         if ($latestDecision -and $row.kind -ceq 'test' -and $row.status -ceq 'PASS') { $currentTestsPassed++ }
         $blocked = $latestAttempt -and $row.status -ceq 'BLOCKED'
         $failed = $latestDecision -and $row.status -ceq 'FAIL'
         if ($blocked) { $currentBlocked++ }
-        if ($failed) { $currentFailures++ }
-        if (($blocked -and $currentBlocked -le 3) -or ($failed -and $currentFailures -le 3)) {
-            $currentIssues.Add(@{ runId = $row.runId; checkId = $row.checkId; kind = $row.kind; status = $row.status })
+        if ($failed) {
+            $currentFailures++
+            if ($row.kind -ceq 'test') { $currentTestFailures++ }
+        }
+        if ($blocked -or $failed) {
+            $reason = [string]$row.reason
+            $currentIssues.Add(@{ runId = $row.runId; checkId = $row.checkId; kind = $row.kind; profile = $row.profile
+                status = $row.status; repository = $row.repository; reason = $reason.Substring(0, [Math]::Min(240, $reason.Length)) })
         }
     }
     $active = $passed = $decided = 0
@@ -562,7 +590,9 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($row.status -cne 'PASS' -or !$measurement -or $measurement.measurementStatus -cne 'MEASURED' -or
             !$measurement.compatibilityKey -or !$row.completedAt -or $measurement.medianMs -le 0) { continue }
         $key = $row.repository + [char]10 + $measurement.compatibilityKey
-        if ($row.repository -ceq $Repository -and $row.revision -ceq $Revision) { $null = $currentSeries.Add($key) }
+        if ($revisions.ContainsKey($row.repository) -and $row.revision -ceq $revisions[$row.repository]) {
+            $null = $currentSeries.Add($key)
+        }
         $point = @{ completed = $row.completedAt; workload = $row.checkId; runId = $row.runId }
         foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p90Ms', 'p95Ms', 'p99Ms', 'totalMs', 'standardDeviationMs', 'sampleCount', 'unit')) {
             if ($measurement.Contains($metric)) { $point[$metric] = $measurement[$metric] }
@@ -581,17 +611,34 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         if ($series.Count -eq 2 -and (!$latest -or
             ($series[0].completed + $series[0].runId) -cgt ($latest[0].completed + $latest[0].runId))) { $latest = $series }
     }
-    $needsBaseline = $false
-    foreach ($key in $currentSeries) {
-        if ($pairs[$key].Count -lt 2) { $needsBaseline = $true; break }
-    }
+    $missingBaselines = @($currentSeries | Where-Object { $pairs[$_].Count -lt 2 } | Sort-Object | ForEach-Object {
+        $repository = $_.Split([char]10, 2)[0]
+        @{ repository = $repository; workload = $pairs[$_][0].workload; runId = $pairs[$_][0].runId }
+    })
+    $dedup = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    # A blocked retry of a known failure belongs to the same outstanding workload.
+    $workingIssues = @(foreach ($status in 'FAIL','BLOCKED') {
+        foreach ($issue in $currentIssues) {
+            if ($issue.status -ceq $status -and $dedup.Add($issue.repository + [char]0 + $issue.kind + [char]0 + $issue.checkId + [char]0 + $issue.profile)) {
+                $issue
+            }
+        }
+    })
     [ordered]@{
         summary = @{
             active = $active; oldestActiveAt = $oldestActive; testsPassed = $passed; testsDecided = $decided
             daily = $daily; benchmarkPair = @($latest | Where-Object { $_ })
-            currentBenchmarkNeedsBaseline = $needsBaseline
+            currentBenchmarkNeedsBaseline = $missingBaselines.Count -gt 0
+            currentBenchmarksMeasured = $currentSeries.Count
+            currentMissingBaselines = $missingBaselines
+            currentTestFailures = $currentTestFailures
             currentRevision = $Revision; currentTestsPassed = $currentTestsPassed
-            currentFailures = $currentFailures; currentBlocked = $currentBlocked; currentIssues = @($currentIssues)
+            currentFailures = $currentFailures; currentBlocked = $currentBlocked
+            currentIssues = @(foreach ($status in 'FAIL','BLOCKED') {
+                $currentIssues | Where-Object status -CEQ $status | Select-Object -First 3
+            })
+            workingIssues = @($workingIssues | Select-Object -First 24)
+            workingIssueCount = $workingIssues.Count
         }
         runs = @($ordered | Select-Object -Skip $offset -First $limit)
         offset = $offset; limit = $limit; total = $rows.Count
@@ -1013,6 +1060,7 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
     }
     finally { $self.Dispose() }
 
+    if ($Plan['profile']) { $active.profileSha256 = $Plan['profile'].sha256 }
     if ($Plan.benchmark -and $Plan.benchmark['sampleCount']) {
         $active.benchmarkProgress = [ordered]@{ plannedSamples = $Plan.benchmark.sampleCount; completedSamples = 0 }
     }

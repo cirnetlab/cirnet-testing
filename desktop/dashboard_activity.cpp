@@ -725,6 +725,15 @@ void DashboardActivity::setRepository(const QString &path, const QString &revisi
     else cancelActivityRead();
 }
 
+void DashboardActivity::setOverviewRevisions(const QJsonObject &revisions)
+{
+    if (overviewRevisions_ == revisions) return;
+    overviewRevisions_ = revisions;
+    cancelActivityRead();
+    observation_ = {};
+    filtersChanged();
+}
+
 QJsonObject DashboardActivity::selected() const
 {
     const auto rows = table_->selectionModel()->selectedRows(0);
@@ -806,6 +815,7 @@ bool DashboardActivity::sharesObservation(const DashboardActivity &other) const
 {
     const auto filters = requestFilters();
     return offset_ == other.offset_ && exactRun_.isEmpty() && other.exactRun_.isEmpty()
+        && overviewRevisions_ == other.overviewRevisions_
         && target_.repository == other.target_.repository && target_.revision == other.target_.revision
         && filters == other.requestFilters()
         && (filters.value("repository") != "*" || repositories_ == other.repositories_);
@@ -906,6 +916,10 @@ void DashboardActivity::refresh(DashboardLoad loading)
     const auto repository = filters.value("repository").toString();
     if (repository == "*") request.insert("repositories", QJsonArray::fromStringList(repositories_));
     else if (!repository.isEmpty()) request.insert("repositories", QJsonArray{repository});
+    if (!overviewRevisions_.isEmpty()) {
+        request.insert("repositories", QJsonArray::fromStringList(overviewRevisions_.keys()));
+        request.insert("workingRevisions", overviewRevisions_);
+    }
     const auto generation = observationGeneration_;
     activityRead_ = requestVerification(this, source_, target_, vietnamese_, "Activity", request, [this, generation](const auto &response, const auto &error) {
         activityRead_.clear();

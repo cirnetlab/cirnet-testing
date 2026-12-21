@@ -39,6 +39,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
@@ -62,6 +63,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <utility>
 
@@ -399,52 +401,128 @@ void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
     };
     switch (index) {
     case 0:
-        for (int y : {3, 11})
-            for (int x : {3, 11})
-                painter.drawRoundedRect(QRectF(x, y, 6, 6), 1, 1);
+        painter.drawPolyline(QPolygonF{{2, 9}, {10, 2}, {18, 9}});
+        painter.drawPolyline(QPolygonF{{4.5, 7.5}, {4.5, 17.5}, {8.2, 17.5}, {8.2, 12}, {11.8, 12}, {11.8, 17.5}, {15.5, 17.5}, {15.5, 7.5}});
         break;
     case 1:
-        painter.drawRoundedRect(QRectF(2.5, 5, 15, 11), 2, 2);
-        line(3, 8.5, 17, 8.5); line(4, 5, 7, 3);
+        painter.drawEllipse(QRectF(3, 2.5, 14, 5));
+        line(3, 5, 3, 15); line(17, 5, 17, 15);
+        for (int y : {7, 12}) painter.drawArc(QRectF(3, y, 14, 6), 0, -180 * 16);
         break;
     case 2:
-        line(5, 2.5, 5, 17.5); line(9, 5, 17, 5); line(9, 10, 14, 10); line(9, 15, 17, 15);
-        for (int y : {5, 10, 15}) {
-            painter.setBrush(ink);
-            painter.drawEllipse(QPointF(5, y), 1.2, 1.2);
-        }
+        painter.drawRoundedRect(QRectF(3, 5, 14, 12), 1.5, 1.5);
+        line(6.5, 2.5, 6.5, 6.5); line(13.5, 2.5, 13.5, 6.5); line(3, 9, 17, 9);
         break;
     case 3:
-        painter.drawRoundedRect(QRectF(4, 3, 13, 14), 2, 2);
-        line(7, 7, 9, 9); line(9, 9, 13, 6); line(7, 12.5, 13.5, 12.5);
+        painter.drawPolyline(QPolygonF{{3, 15}, {7, 10}, {12, 12}, {17, 5}});
+        painter.setBrush(ink);
+        for (const auto point : {QPointF(3, 15), QPointF(7, 10), QPointF(12, 12), QPointF(17, 5)})
+            painter.drawEllipse(point, .7, .7);
         break;
     case 4:
-        painter.drawRoundedRect(QRectF(3, 6, 14, 10), 3, 3);
-        line(10, 3, 10, 6); line(7, 10, 7, 11); line(13, 10, 13, 11);
+        painter.drawRoundedRect(QRectF(3, 3, 8.5, 8.5), 1.4, 1.4);
+        painter.drawRoundedRect(QRectF(8.5, 8.5, 8.5, 8.5), 1.4, 1.4);
         break;
     case 5:
-        painter.drawArc(QRectF(3.3, 3.3, 13, 13), 30 * 16, 295 * 16);
-        line(16.5, 4, 16.5, 8); line(16.5, 8, 12.5, 8);
+        painter.drawArc(QRectF(3, 3, 14, 14), 42 * 16, -310 * 16);
+        painter.drawPolyline(QPolygonF{{14.5, 2.5}, {15.8, 5.8}, {12.5, 5.5}});
+        line(10, 6.5, 10, 10); line(10, 10, 13, 12);
         break;
     case 6:
-        painter.drawEllipse(QRectF(3, 3, 14, 14));
-        line(6.5, 10, 9, 12.5); line(9, 12.5, 13.5, 7.5);
+        painter.drawPolyline(QPolygonF{{8, 3}, {8, 9}, {3.5, 16}, {4.2, 17.5},
+                                       {15.8, 17.5}, {16.5, 16}, {12, 9}, {12, 3}});
+        line(6.5, 3, 13.5, 3); line(6.5, 12, 13.5, 12);
         break;
     case 7:
-        line(3, 16.5, 17, 16.5); line(5, 13, 5, 9); line(10, 13, 10, 5); line(15, 13, 15, 7);
+        painter.drawRect(QRectF(3, 11, 4, 6));
+        painter.drawRect(QRectF(8, 7, 4, 10));
+        painter.drawRect(QRectF(13, 3, 4, 14));
         break;
     case 8:
-        painter.drawRoundedRect(QRectF(4, 2.5, 12, 15), 1.7, 1.7);
-        for (int y : {7, 10, 13}) line(7, y, 13, y);
+        painter.drawPolygon(QPolygonF{{4, 2.5}, {11, 2.5}, {16, 7.5}, {16, 17.5}, {4, 17.5}});
+        painter.drawPolyline(QPolygonF{{11, 2.5}, {11, 7.5}, {16, 7.5}});
+        line(7, 11, 13, 11); line(7, 14, 11, 14);
         break;
-    case 9:
-        painter.drawRoundedRect(QRectF(2.5, 4, 7.5, 12), 1, 1);
-        painter.drawRoundedRect(QRectF(10, 4, 7.5, 12), 1, 1);
+    case 9: {
+        QPainterPath book;
+        book.moveTo(10, 5);
+        book.cubicTo(7.5, 3, 4.5, 3, 2.5, 4);
+        book.lineTo(2.5, 16);
+        book.cubicTo(5, 15, 7.5, 15, 10, 17);
+        book.cubicTo(12.5, 15, 15, 15, 17.5, 16);
+        book.lineTo(17.5, 4);
+        book.cubicTo(15.5, 3, 12.5, 3, 10, 5);
+        painter.drawPath(book);
+        line(10, 5, 10, 17);
         break;
+    }
     case 10:
         painter.drawRoundedRect(QRectF(3.5, 7, 13, 10), 1.3, 1.3);
         painter.drawRoundedRect(QRectF(2.5, 3.5, 15, 4), 1, 1);
         line(8, 11, 12, 11);
+        break;
+    case 11: {
+        QPolygonF teeth;
+        for (int i = 0; i < 32; ++i) {
+            const qreal angle = qreal(i) * 3.141592653589793 / 16.0;
+            const qreal radius = i % 4 == 1 || i % 4 == 2 ? 8 : 6.4;
+            teeth.append({10 + radius * std::cos(angle), 10 + radius * std::sin(angle)});
+        }
+        painter.drawPolygon(teeth);
+        painter.drawEllipse(QRectF(7.3, 7.3, 5.4, 5.4));
+        break;
+    }
+    case 20:
+        painter.drawPolyline(QPolygonF{{2, 10}, {5.5, 10}, {8, 4}, {12, 16}, {14.5, 10}, {18, 10}});
+        break;
+    case 21:
+        painter.drawEllipse(QRectF(2.8, 2.8, 14.4, 14.4));
+        painter.drawPolyline(QPolygonF{{6.5, 10}, {9, 12.5}, {13.8, 7.5}});
+        break;
+    case 22:
+        painter.drawEllipse(QRectF(2.8, 2.8, 14.4, 14.4));
+        line(10, 6, 10, 10); line(10, 10, 13, 11.8);
+        break;
+    case 23:
+        painter.drawPolygon(QPolygonF{{10, 2.5}, {17, 6.5}, {10, 10.5}, {3, 6.5}});
+        for (qreal y : {10.0, 13.5}) painter.drawPolyline(QPolygonF{{3, y}, {10, y + 4}, {17, y}});
+        break;
+    case 24: {
+        QPainterPath shield;
+        shield.moveTo(10, 2.5);
+        shield.lineTo(17, 5);
+        shield.cubicTo(17, 11, 15, 15, 10, 17.5);
+        shield.cubicTo(5, 15, 3, 11, 3, 5);
+        shield.closeSubpath();
+        painter.drawPath(shield);
+        painter.drawPolyline(QPolygonF{{7, 9.5}, {9.2, 11.7}, {13, 7.9}});
+        break;
+    }
+    case 25:
+        for (int y : {5, 10, 15}) { line(3, y, 3.3, y); line(6, y, 17, y); }
+        break;
+    case 26:
+        painter.drawEllipse(QRectF(7, 2.5, 6, 6));
+        painter.drawArc(QRectF(3.7, 10.6, 12.6, 10), 0, 180 * 16);
+        line(3.7, 15.6, 3.7, 17); line(3.7, 17, 16.3, 17); line(16.3, 17, 16.3, 15.6);
+        break;
+    case 27:
+        painter.drawPolyline(QPolygonF{{8, 5}, {13, 10}, {8, 15}});
+        break;
+    case 28: {
+        QPainterPath bell;
+        bell.moveTo(3, 14); bell.lineTo(5, 11); bell.lineTo(5, 7);
+        bell.cubicTo(5, 1.7, 15, 1.7, 15, 7);
+        bell.lineTo(15, 11); bell.lineTo(17, 14); bell.closeSubpath();
+        painter.drawPath(bell);
+        painter.drawArc(QRectF(8, 14, 4, 4), 0, -180 * 16);
+        break;
+    }
+    case 29:
+        painter.drawArc(QRectF(3, 3, 14, 14), 20 * 16, 150 * 16);
+        painter.drawArc(QRectF(3, 3, 14, 14), 200 * 16, 150 * 16);
+        painter.drawPolyline(QPolygonF{{16.8, 2.8}, {16.8, 7.4}, {12.2, 7.4}});
+        painter.drawPolyline(QPolygonF{{3.2, 17.2}, {3.2, 12.6}, {7.8, 12.6}});
         break;
     case 16:
     case 17: {
@@ -476,11 +554,18 @@ void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
             line(11, 7.5, 14, 10); line(14, 10, 11, 12.5);
         }
         break;
-    case 12:
-        line(4, 16, 11, 9); line(5.5, 17.5, 12.5, 10.5);
-        painter.drawArc(QRectF(9, 2, 8, 8), 25 * 16, 260 * 16);
-        line(13, 5, 16, 3);
+    case 12: {
+        QPainterPath wrench;
+        wrench.moveTo(9, 9);
+        wrench.cubicTo(7, 5, 10, 2, 14, 2.7);
+        wrench.lineTo(11.6, 5.4); wrench.lineTo(14.3, 8.1); wrench.lineTo(17, 5.5);
+        wrench.cubicTo(18.4, 9, 15.5, 12.5, 11.5, 11.4);
+        wrench.lineTo(5.4, 17.5);
+        wrench.cubicTo(3.5, 19.2, 1, 16.5, 2.7, 14.9);
+        wrench.closeSubpath();
+        painter.drawPath(wrench);
         break;
+    }
     default:
         painter.drawEllipse(QRectF(3.5, 3.5, 13, 13));
         painter.drawEllipse(QRectF(7.5, 7.5, 5, 5));
@@ -541,6 +626,11 @@ QIcon navigationIcon(int index, const QColor &ink)
 }
 }
 
+QIcon dashboardOutlineIcon(DashboardGlyph glyph, const QColor &color)
+{
+    return navigationIcon(int(glyph), color);
+}
+
 QIcon dashboardFeatureIcon(QStyle::StandardPixmap symbol, const QWidget *widget)
 {
     int index = 8;
@@ -549,7 +639,7 @@ QIcon dashboardFeatureIcon(QStyle::StandardPixmap symbol, const QWidget *widget)
     case QStyle::SP_DirIcon:
     case QStyle::SP_DirOpenIcon: index = 1; break;
     case QStyle::SP_FileDialogListView: index = 2; break;
-    case QStyle::SP_DialogApplyButton: index = 6; break;
+    case QStyle::SP_DialogApplyButton: index = 21; break;
     case QStyle::SP_MessageBoxWarning: index = 18; break;
     case QStyle::SP_MessageBoxInformation: index = 19; break;
     default: break;
@@ -655,6 +745,43 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     status_ = plainLabel("availability");
     status_->setWordWrap(true);
     main->addWidget(status_);
+    overviewToolbar_ = new QWidget;
+    overviewToolbar_->setObjectName("overviewToolbar");
+    auto *overviewControls = new QVBoxLayout(overviewToolbar_);
+    overviewControls->setContentsMargins(0, 1, 0, 3);
+    auto *overviewActions = new DashboardControlRow;
+    overviewControls->addLayout(overviewActions);
+    overviewRepository_ = new DashboardComboBox;
+    overviewRepository_->setObjectName("overviewRepository");
+    overviewActions->addWidget(overviewRepository_);
+    overviewSource_ = plainLabel("overviewWorkingState");
+    overviewActions->addWidget(overviewSource_);
+    overviewHistory_ = new QPushButton;
+    overviewHistory_->setObjectName("overviewHistory");
+    overviewHistory_->setProperty("textAction", true);
+    auto *history = new QMenu(overviewHistory_);
+    for (const auto *route : {"Tasks", "CommittedEvidence", "Archive"}) {
+        auto *entry = history->addAction(QString{});
+        entry->setObjectName(route);
+        connect(entry, &QAction::triggered, this, [this, route] { openOverviewLink({route, {}, {}}); });
+    }
+    overviewHistory_->setMenu(history);
+    overviewActions->addWidget(overviewHistory_);
+    overviewActions->addStretch();
+    main->addWidget(overviewToolbar_);
+    overviewScopeTimer_.setSingleShot(true);
+    overviewScopeTimer_.setInterval(300);
+    connect(&overviewScopeTimer_, &QTimer::timeout, this, [this] {
+        if (!showsCurrentDevelopment()) return;
+        syncOverviewScope();
+        renderPage();
+        refreshActivity(overviewActivity_, false, DashboardLoad::Background);
+    });
+    connect(overviewRepository_, &QComboBox::currentIndexChanged, this, [this] {
+        syncOverviewScope();
+        renderPage();
+        refresh(false);
+    });
     toast_ = new QFrame(workspace);
     toast_->setObjectName("workspaceToast");
     auto *toastLayout = new QGridLayout(toast_);
@@ -1175,7 +1302,10 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     repositories_ = nullptr;
     tools_ = nullptr;
     activity_ = reports_ = overviewActivity_ = nullptr;
-    overviewPage_ = historyPage_ = nullptr;
+    overviewPage_ = nullptr;
+    renderedOverview_.reset();
+    const QSignalBlocker scopeSignals(overviewRepository_);
+    overviewRepository_->clear();
     cards_ = nullptr;
     connection_ = connection;
     target_ = {connection.repository, connection.revision, {}};
@@ -1230,11 +1360,7 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     if (overviewActivity_) overviewActivity_->retranslate(vietnamese_);
     if (activity_) activity_->retranslate(vietnamese_);
     if (reports_) reports_->retranslate(vietnamese_);
-    if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Overview"))) {
-        tabs->setTabText(0, label("Current development", "Phát triển hiện hành"));
-        tabs->setTabText(1, label("Committed snapshot", "Bản đã commit"));
-        tabs->setTabText(2, label("History", "Lịch sử"));
-    }
+    if (showsCurrentDevelopment()) syncOverviewScope();
     if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))) {
         tabs->setTabText(0, label("Independent runs", "Lượt chạy độc lập"));
         tabs->setTabText(1, label("Committed evidence", "Bằng chứng đã commit"));
@@ -1254,10 +1380,6 @@ QString Dashboard::visibleQuery() const
 {
     const auto key = pageKey();
     if (showsCurrentDevelopment()) return "WorkingPlans";
-    if (key == "Overview") {
-        auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value(key));
-        if (tabs && tabs->currentWidget() == historyPage_) return {};
-    }
     if (activity_ && visibleActivity() == activity_) return "WorkingPlans";
     if (visibleActivity() || key == "Settings" || key == "Progress" || key == "Repositories"
         || key == "Tools" || (key == "Roadmap" && !connection_.fixture) || key == "Quality" || key == "Benchmark") return {};
@@ -1268,8 +1390,11 @@ QStringList Dashboard::visibleQueryGroup() const
 {
     const auto query = visibleQuery();
     if (query.isEmpty()) return {};
-    if (query == "WorkingPlans" && showsCurrentDevelopment()) return {query, "Continuity"};
-    if (query == "Overview" && !connection_.fixture) return {query, "Roadmap", "Evidence"};
+    if (query == "WorkingPlans" && showsCurrentDevelopment()) {
+        const auto repository = overviewRepository_->currentData().toString();
+        if (repository.isEmpty() || QDir::cleanPath(repository) == QDir::cleanPath(connection_.repository))
+            return {query, "Continuity"};
+    }
     return {query};
 }
 
@@ -1312,6 +1437,17 @@ void Dashboard::enqueueQuery(const QString &query, bool force, DashboardLoad loa
 
 void Dashboard::refresh(bool force, DashboardLoad loading)
 {
+    if (showsCurrentDevelopment()) syncOverviewScope();
+    const auto repository = overviewRepository_->currentData().toString();
+    if (force && showsCurrentDevelopment() && !refreshTimer_.isActive()
+        && (repository.isEmpty() || repository == target_.path)) {
+        auto *workspace = static_cast<VerificationWorkspace *>(workspaceFor("Quality"));
+        const auto key = workspace->discoveryKey();
+        workspace->preloadCapabilities([this, workspace, key](const auto &reply, const auto &error) {
+            cacheCapabilities(key, reply, error);
+            if (!reply.isEmpty() || !error.isEmpty()) workspace->applyCachedCapabilities(key, reply, error);
+        });
+    }
     if (auto *view = showsCurrentDevelopment() ? overviewActivity_ : visibleActivity())
         refreshActivity(view, force, loading);
     if (pageKey() == "Progress")
@@ -1374,7 +1510,7 @@ void Dashboard::requestNext()
     const auto loading = foregroundRequests_.contains(activeQuery_) ? DashboardLoad::Foreground : DashboardLoad::Background;
     updateChrome();
     updateTaskLoading();
-    client_.request(connection_, activeQuery_, activeCheckpoint_, loading, (!connection_.fixture && activeQuery_ == "Overview") || !activeWorkingPlans_.isEmpty());
+    client_.request(connection_, activeQuery_, activeCheckpoint_, loading, !activeWorkingPlans_.isEmpty());
 }
 
 void Dashboard::receivePage(const QJsonObject &response, const QString &error)
@@ -1389,8 +1525,7 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
         return;
     }
     const auto previous = responses_.value(query);
-    const bool support = (visibleQuery() == "Overview" && !connection_.fixture && (query == "Roadmap" || query == "Evidence"))
-        || (showsCurrentDevelopment() && query == "Continuity");
+    const bool support = showsCurrentDevelopment() && query == "Continuity";
     const auto beforeFailure = queryErrors_.value(query);
     observations_.insert(query, QDateTime::currentMSecsSinceEpoch());
     auto observation = response;
@@ -1430,6 +1565,19 @@ void Dashboard::startBackgroundRefresh()
         backgroundReadPending_ || !backgroundReads_.isEmpty()) return;
     backgroundReads_ = {"History", "Quality", "Benchmark", "Reports", "Progress", "Planning", "Continuity"};
     backgroundTimer_.start();
+}
+
+void Dashboard::cacheCapabilities(const QString &key, const QJsonObject &reply, const QString &error)
+{
+    if (key.isEmpty()) return;
+    if (reply.value("status") == "PASS" && error.isEmpty()) {
+        discoveryKey_ = key;
+        discoveryResponse_ = reply;
+        discoveryObservedAt_ = QDateTime::currentMSecsSinceEpoch();
+    } else if (key == discoveryKey_ && (!reply.isEmpty() || !error.isEmpty())) {
+        discoveryObservedAt_ = 0;
+    }
+    if (showsCurrentDevelopment()) renderPage();
 }
 
 void Dashboard::nextBackgroundRead()
@@ -1485,13 +1633,7 @@ void Dashboard::nextBackgroundRead()
                     if (generation != workspaceGeneration_) return;
                     backgroundReadPending_ = false;
                     if (!refreshTimer_.isActive()) return;
-                    // Failed observations stay local to the workspace and do not replace known-good capabilities.
-                    if (error.isEmpty() && reply.value("status") == "PASS") {
-                        discoveryKey_ = key;
-                        discoveryResponse_ = reply;
-                        discoveryObservedAt_ = QDateTime::currentMSecsSinceEpoch();
-                        if (showsCurrentDevelopment()) renderPage();
-                    }
+                    cacheCapabilities(key, reply, error);
                     if (!reply.isEmpty() || !error.isEmpty()) workspace->applyCachedCapabilities(key, reply, error);
                     if (!backgroundReads_.isEmpty()) backgroundTimer_.start();
                 })) return;
@@ -1514,8 +1656,93 @@ void Dashboard::nextBackgroundRead()
 
 bool Dashboard::showsCurrentDevelopment() const
 {
-    const auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Overview"));
-    return pageKey() == "Overview" && tabs && tabs->currentWidget() == overviewPage_;
+    return pageKey() == "Overview" && overviewPage_;
+}
+
+void Dashboard::syncOverviewScope()
+{
+    if (!overviewActivity_) return;
+    if (repositories_) repositories_->observeRepositories(overviewRepository_->currentData().toString());
+    auto bindings = repositories_ ? repositories_->registeredRepositories() : QList<WorkspaceRepository>{};
+    const auto samePath = [](const WorkspaceRepository &binding, const QString &path) {
+#ifdef Q_OS_WIN
+        return QDir::cleanPath(binding.path).compare(QDir::cleanPath(path), Qt::CaseInsensitive) == 0;
+#else
+        return QDir::cleanPath(binding.path) == QDir::cleanPath(path);
+#endif
+    };
+    const auto selectedBinding = std::find_if(bindings.cbegin(), bindings.cend(), [&](const auto &binding) {
+        return samePath(binding, target_.path);
+    });
+    if (selectedBinding == bindings.cend() && !target_.path.isEmpty()) bindings.append(target_);
+    const auto prior = overviewRepository_->currentData().toString();
+    {
+        const QSignalBlocker scopeSignals(overviewRepository_);
+        const auto all = label("All repositories", "Mọi kho mã");
+        bool sameItems = overviewRepository_->count() == bindings.size() + 1 && overviewRepository_->itemText(0) == all;
+        for (int i = 0; sameItems && i < bindings.size(); ++i) {
+            const auto &binding = bindings.at(i);
+            sameItems = overviewRepository_->itemData(i + 1) == binding.path
+                && overviewRepository_->itemData(i + 1, Qt::UserRole + 1) == binding.identity
+                && overviewRepository_->itemData(i + 1, Qt::ToolTipRole) == binding.path + '\n' + binding.revision;
+        }
+        if (!sameItems) {
+            overviewRepository_->clear();
+            overviewRepository_->addItem(all, QString{});
+            for (const auto &binding : bindings) {
+                overviewRepository_->addItem(QFileInfo(binding.path).fileName(), binding.path);
+                overviewRepository_->setItemData(overviewRepository_->count() - 1, binding.identity, Qt::UserRole + 1);
+                overviewRepository_->setItemData(overviewRepository_->count() - 1,
+                                                 binding.path + '\n' + binding.revision, Qt::ToolTipRole);
+            }
+            overviewRepository_->setCurrentIndex(qMax(0, overviewRepository_->findData(prior)));
+        }
+        overviewRepository_->setAccessibleName(label("Repository scope", "Phạm vi kho mã"));
+    }
+
+    const auto selected = overviewRepository_->currentData().toString();
+    QJsonObject revisions;
+    WorkspaceRepository anchor;
+    overviewScopeComplete_ = !bindings.isEmpty();
+    for (const auto &binding : bindings) {
+        if (!selected.isEmpty() && !samePath(binding, selected)) continue;
+        if (binding.revision.isEmpty()) {
+            overviewScopeComplete_ = false;
+            continue;
+        }
+        const auto path = QDir::cleanPath(binding.path);
+        revisions.insert(path, binding.revision);
+        if (anchor.path.isEmpty() || samePath(binding, target_.path)) anchor = binding;
+    }
+    overviewActivity_->setRepository(anchor.path, anchor.revision);
+    overviewActivity_->setOverviewRevisions(revisions.size() > 1 ? revisions : QJsonObject{});
+}
+
+void Dashboard::openOverviewLink(const OverviewLink &link)
+{
+    if (link.route == "CommittedEvidence") {
+        navigate("Evidence");
+        if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))) tabs->setCurrentIndex(1);
+    } else if (link.route == "Continuity" && !link.record.isEmpty()) {
+        navigate(link.route);
+        requestDetail(link.route, link.record, true);
+    } else if (link.route == "Evidence" && !link.record.isEmpty()) {
+        openSearchResult(link.route, {});
+        if (reports_) reports_->focusRun(link.record, link.repository);
+    } else if (link.route == "Progress") {
+        navigate(link.route);
+        if (auto *page = workspaces_.value(link.route))
+            if (auto *search = page->findChild<QLineEdit *>("progressSearch")) search->setText(link.record);
+    } else if ((link.route == "Quality" || link.route == "Benchmark") && !link.record.isEmpty()) {
+        navigate(link.route);
+        if (auto *page = workspaces_.value(link.route)) {
+            if (auto *tabs = page->findChild<QTabWidget *>("testingWorkspaceTabs")) tabs->setCurrentIndex(0);
+            if (auto *checks = page->findChild<QComboBox *>("verificationCapability"))
+                if (const auto index = checks->findData(link.record); index >= 0) checks->setCurrentIndex(index);
+        }
+    } else {
+        openSearchResult(link.route, link.record);
+    }
 }
 
 DashboardActivity *Dashboard::visibleActivity() const
@@ -1548,6 +1775,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
     if (key == "Repositories") {
         repositories_ = new RepositoryWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         connect(repositories_, &RepositoryWorkspace::selectionChanged, this, &Dashboard::selectRepository);
+        connect(repositories_, &RepositoryWorkspace::repositoriesChanged, this, [this] {
+            if (showsCurrentDevelopment()) overviewScopeTimer_.start();
+        });
         page = repositories_;
     } else if (key == "Tools") {
         tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
@@ -1563,14 +1793,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         page = tools_;
     } else if (hasConnection() && !connection_.fixture) {
         if (key == "Overview") {
-            auto *tabs = new QTabWidget(surface_);
-            tabs->setObjectName("dashboardTabs");
-            tabs->setFont(font());
             overviewPage_ = scrollingPage();
-            historyPage_ = scrollingPage();
+            overviewPage_->setObjectName("developmentOverviewScroll");
             overviewActivity_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_,
                                                        DashboardActivity::Mode::Overview, overviewPage_);
-            overviewActivity_->setRepository(target_.path, target_.revision);
+            syncOverviewScope();
             overviewActivity_->runObservation = [this](const QJsonObject &result) {
                 observeRuns(result);
                 if (reports_) reports_->reuseObservation(*overviewActivity_);
@@ -1579,19 +1806,14 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             overviewActivity_->observationChanged = [this] {
                 if (showsCurrentDevelopment()) renderPage();
             };
-            auto *snapshot = scrollingPage();
-            snapshotPages_.insert(key, snapshot);
-            tabs->addTab(overviewPage_, label("Current development", "Phát triển hiện hành"));
-            tabs->addTab(snapshot, label("Committed snapshot", "Bản đã commit"));
-            tabs->addTab(historyPage_, label("History", "Lịch sử"));
-            page = tabs;
+            page = overviewPage_;
         } else if (key == "Roadmap") {
             auto *container = new QWidget(surface_);
             auto *layout = new QVBoxLayout(container);
             layout->setContentsMargins(0, 0, 0, 0);
             auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, [this] {
-                for (const auto *query : {"WorkingPlans", "Overview", "Evidence"}) observations_.remove(query);
-                if (activeQuery_ == "WorkingPlans" || activeQuery_ == "Overview" || activeQuery_ == "Evidence") {
+                for (const auto *query : {"WorkingPlans", "Evidence"}) observations_.remove(query);
+                if (activeQuery_ == "WorkingPlans" || activeQuery_ == "Evidence") {
                     foregroundRequests_.remove(activeQuery_);
                     activeQuery_.clear();
                     client_.cancel();
@@ -1692,7 +1914,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
     if (page) {
         workspaces_.insert(key, page);
         surface_->addWidget(page);
-        if (key == "Overview" || key == "Evidence") {
+        if (key == "Evidence") {
             connect(qobject_cast<QTabWidget *>(page), &QTabWidget::currentChanged, this, [this, key] {
                 if (pageKey() != key) return;
                 demoteSnapshotRefresh();
@@ -1716,7 +1938,7 @@ void Dashboard::selectRepository(const WorkspaceRepository &repository)
     updateSearchContext();
     if (tools_) tools_->setRepository(target_);
     const auto paths = repositories_ ? repositories_->registeredPaths() : QStringList{target_.path};
-    for (auto *panel : {overviewActivity_, activity_, reports_}) {
+    for (auto *panel : {activity_, reports_}) {
         if (!panel) continue;
         panel->setRepositoryChoices(paths);
         panel->setRepository(target_.path, target_.revision);
@@ -1731,8 +1953,7 @@ void Dashboard::selectRepository(const WorkspaceRepository &repository)
     }
     if (showsCurrentDevelopment() && (previous.path != target_.path || previous.revision != target_.revision
                                       || previous.profile != target_.profile)) {
-        renderPage();
-        refreshActivity(overviewActivity_, false, DashboardLoad::Background);
+        overviewScopeTimer_.start();
     }
     updateChrome();
 }
@@ -1767,7 +1988,7 @@ void Dashboard::renderPage()
     }
     if (auto *workspace = workspaceFor(key)) {
         surface_->setCurrentWidget(workspace);
-        if (!snapshotPages_.contains(key) || visibleActivity()) return;
+        if (key != "Overview" && (!snapshotPages_.contains(key) || visibleActivity())) return;
     }
     if (usesRecords() && hasConnection()) {
         surface_->setCurrentWidget(recordsPage_);
@@ -1776,9 +1997,7 @@ void Dashboard::renderPage()
     }
 
     const bool current = showsCurrentDevelopment();
-    const bool history = key == "Overview" && historyPage_
-        && qobject_cast<QTabWidget *>(workspaces_.value(key))->currentWidget() == historyPage_;
-    auto *scroller = current ? overviewPage_ : history ? historyPage_ : snapshotPages_.value(key, dataPage_);
+    auto *scroller = current ? overviewPage_ : snapshotPages_.value(key, dataPage_);
     const int previousScroll = scroller->verticalScrollBar()->value();
     const auto *focused = QApplication::focusWidget();
     const bool restoreAction = current && focused && scroller->isAncestorOf(focused)
@@ -1788,46 +2007,43 @@ void Dashboard::renderPage()
     const auto focusName = restoreAction ? focused->accessibleName() : QString{};
     QWidget *content = nullptr;
     if (hasConnection()) {
-        QHash<QString,QJsonObject> observations;
+        const bool sameLanguage = renderedSnapshotLanguage_.value(scroller) == vietnamese_;
         if (current) {
-            for (const auto *query : {"WorkingPlans", "Continuity"})
-                if (!queryErrors_.contains(query)) observations.insert(query, responses_.value(query));
-            const auto activity = overviewActivity_->observation();
-            const auto summary = activity.value("summary").toObject();
-            QJsonObject quality;
-            for (const auto *field : {"currentTestsPassed", "currentFailures", "currentBlocked", "currentIssues",
-                                     "currentBenchmarkNeedsBaseline"})
-                if (summary.contains(field)) quality.insert(field, summary.value(field));
-            if (!summary.isEmpty()) quality.insert("baselineAvailable", !summary.value("benchmarkPair").toArray().isEmpty());
-            observations.insert("Activity", {{"summary", quality}, {"truncated", activity.value("truncated")},
-                                            {"unreadable", activity.value("unreadable")}});
+            const auto find = [this](const QString &query, const QString &id) {
+                if (queryErrors_.contains(query)) return QJsonObject{};
+                for (const auto &value : responses_.value(query).value("sections").toArray()) {
+                    const auto source = value.toObject();
+                    if (source.value("id") == id) return source;
+                }
+                return QJsonObject{};
+            };
+            const auto scope = overviewRepository_->currentData().toString();
+            OverviewSources sources{find("WorkingPlans", "Working plans"), find("Continuity", "Task Continuity"),
+                overviewActivity_->observation(), {}, scope, connection_.repository, target_.path, overviewScopeComplete_,
+                overviewRepository_->currentData(Qt::UserRole + 1).toString()};
             const auto *testing = static_cast<VerificationWorkspace *>(workspaces_.value("Quality"));
-            if (testing && !discoveryKey_.isEmpty() && testing->discoveryKey() == discoveryKey_)
-                observations.insert("Capabilities", discoveryResponse_);
-        } else if (!history) {
-            observations.insert(key, responses_.value(key));
-            if (key == "Overview")
-                for (const auto *query : {"Roadmap", "Evidence"})
-                    if (!queryErrors_.contains(query)) observations.insert(query, responses_.value(query));
-        }
-        if (renderedSnapshots_.contains(scroller) && renderedSnapshots_.value(scroller) == observations && renderedSnapshotLanguage_.value(scroller) == vietnamese_) {
-            if (scroller == dataPage_) surface_->setCurrentWidget(dataPage_);
-            return;
-        }
-        renderedSnapshots_.insert(scroller, observations);
-        renderedSnapshotLanguage_.insert(scroller, vietnamese_);
-        if (current) {
-            content = makeDevelopmentOverview(observations, vietnamese_, [this](const QString &route, const QString &id) {
-                openSearchResult(route, route == "Evidence" ? QString{} : id);
-                if (route == "Evidence" && reports_ && !id.isEmpty()) reports_->focusRun(id, target_.path);
-            });
-        } else if (history) {
-            content = makeDashboardHistory(vietnamese_, [this](const QString &route) { navigate(route); });
+            if ((scope.isEmpty() || scope == target_.path) && testing && !discoveryKey_.isEmpty()
+                && testing->discoveryKey() == discoveryKey_
+                && QDateTime::currentMSecsSinceEpoch() - discoveryObservedAt_ < 60000)
+                sources.capabilities = discoveryResponse_;
+            auto view = projectDevelopmentOverview(sources);
+            if (sameLanguage && renderedOverview_ == view) return;
+            renderedOverview_ = view;
+            content = makeDevelopmentOverview(view, vietnamese_, appearance_.effectiveForeground(), appearance_.effectiveAccent(),
+                appearance_.effectiveBackground().lightness() >= 128,
+                [this](const OverviewLink &link) { openOverviewLink(link); });
         } else {
+            const QHash<QString, QJsonObject> observations{{key, responses_.value(key)}};
+            if (sameLanguage && renderedSnapshots_.contains(scroller) && renderedSnapshots_.value(scroller) == observations) {
+                if (scroller == dataPage_) surface_->setCurrentWidget(dataPage_);
+                return;
+            }
+            renderedSnapshots_.insert(scroller, observations);
             content = makeDashboardPage(key, observations, vietnamese_,
                 [this](const QString &target) { navigate(target); },
                 [this](const QString &query, const QString &record) { requestDetail(query, record, true); });
         }
+        renderedSnapshotLanguage_.insert(scroller, vietnamese_);
     } else {
         renderedSnapshots_.remove(scroller);
         renderedSnapshotLanguage_.remove(scroller);
@@ -2352,8 +2568,12 @@ void Dashboard::updateChrome()
         const auto &page = pages.at(index);
         auto *item = navigation_->item(index);
         const auto title = label(page.english, page.vietnamese);
-        if (item->icon().isNull())
-            item->setIcon(navigationIcon(index, QColor("#dceaff")));
+        if (item->icon().isNull()) {
+            const int glyph = index == 3 ? int(DashboardGlyph::History)
+                : index == 4 ? int(DashboardGlyph::Progress)
+                : index == 5 ? int(DashboardGlyph::Checkpoint) : index;
+            item->setIcon(navigationIcon(glyph, QColor("#f0f6ff")));
+        }
         item->setText(collapsed ? QString{} : title);
         item->setToolTip(title);
         item->setData(Qt::AccessibleTextRole, title);
@@ -2377,12 +2597,17 @@ void Dashboard::updateChrome()
     const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace;
     const bool independent = visibleActivity();
     const bool showWorking = showsCurrentDevelopment();
-    const auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Overview"));
-    const bool history = key == "Overview" && tabs && tabs->currentWidget() == historyPage_;
     if (key == "Overview") heading_->setText(label("Development Overview", "Tổng quan phát triển"));
-    refresh_->setVisible(showCore && key != "Progress" && !independent && !history);
-    source_->setVisible(showCore && !independent);
-    status_->setVisible(showCore && key != "Progress" && !independent && !history);
+    refresh_->setVisible(showCore && key != "Progress" && !independent);
+    source_->setVisible(showCore && !independent && !showWorking);
+    status_->setVisible(showCore && key != "Progress" && !independent && !showWorking);
+    overviewToolbar_->setVisible(showWorking);
+    overviewSource_->setText(label("Working state", "Trạng thái hiện hành"));
+    overviewHistory_->setText(label("History", "Lịch sử"));
+    auto *history = overviewHistory_->menu();
+    history->findChild<QAction *>("Tasks")->setText(label("Historical tasks", "Nhiệm vụ lịch sử"));
+    history->findChild<QAction *>("CommittedEvidence")->setText(label("Committed evidence", "Bằng chứng đã commit"));
+    history->findChild<QAction *>("Archive")->setText(label("Archive", "Lưu trữ"));
     inspectorToggle_->setText(inspectorHidden_ ? label("Show details", "Hiện chi tiết") : label("Hide details", "Ẩn chi tiết"));
     taskOperations_->setText(label("Verification", "Kiểm chứng"));
     taskOperations_->setAccessibleName(label("Verification and evidence", "Kiểm chứng và bằng chứng"));
@@ -2406,20 +2631,13 @@ void Dashboard::updateChrome()
     }
     const auto source = connection_.fixture ? label("ISOLATED FIXTURE", "FIXTURE CÔ LẬP")
                                             : label("Historical snapshot · read-only", "Snapshot lịch sử · chỉ đọc");
-    if (showWorking)
-        source_->setText(label("Local workspace · Verification for ", "Không gian cục bộ · Kiểm chứng cho ")
-                         + QFileInfo(target_.path).fileName() + " @ " + target_.revision.left(12));
-    else if (history)
-        source_->setText(label("Historical records · Read-only", "Hồ sơ lịch sử · Chỉ đọc"));
-    else if (key == "Overview" && !connection_.fixture)
-        source_->setText(label("Pinned commit · Read-only", "Commit đã ghim · Chỉ đọc") + "   /   " + revision);
-    else if (key == "Continuity" && !connection_.fixture)
+    if (key == "Continuity" && !connection_.fixture)
         source_->setText(label("Local checkpoint discovery", "Tìm checkpoint cục bộ"));
     else if (key == "Progress")
         source_->setText(label("Working planning records", "Hồ sơ kế hoạch đang làm việc") + "   /   " + connection_.repository);
     else
         source_->setText(source + "   /   " + (revision.isEmpty() ? QStringLiteral("—") : revision));
-    source_->setToolTip(showWorking ? target_.path + '\n' + target_.revision : connection_.repository + '\n' + revision);
+    source_->setToolTip(connection_.repository + '\n' + revision);
     const auto date = QDateTime::fromString(reply.value("observedUtc").toString(), Qt::ISODateWithMs).toLocalTime();
     const auto time = date.isValid() ? date.toString("yyyy-MM-dd HH:mm:ss t") : reply.value("observedUtc").toString();
     QString message;
@@ -2440,12 +2658,19 @@ void Dashboard::updateChrome()
             bool available = true;
             for (const auto &entry : sections)
                 available &= entry.toObject().value("status") == "PASS";
-            if (!available || (query == "Overview" && (queryErrors_.contains("Roadmap")
-                || queryErrors_.contains("Evidence"))))
+            if (!available)
                 message += label("  ·  Some data is unavailable", "  ·  Một số dữ liệu chưa khả dụng");
         }
     }
     status_->setText(message);
+    if (showWorking) {
+        QStringList provenance{label("Working plan ledger", "Sổ kế hoạch đang làm") + " · " + message};
+        const auto runTime = overviewActivity_->observation().value("observedAt").toString();
+        if (!runTime.isEmpty()) provenance.append(label("Local verification observed", "Đã quan sát kiểm chứng cục bộ") + " · " + runTime);
+        provenance.append(label("Checkpoint discovery is scoped to the Testing workspace.",
+                                "Checkpoint được tìm trong không gian làm việc Testing."));
+        overviewSource_->setToolTip(provenance.join('\n'));
+    }
 }
 
 void Dashboard::adaptLayout()
@@ -2514,9 +2739,7 @@ void Dashboard::applyAppearance()
     QFont font(appearance_.fontFamily.isEmpty() ? QStringLiteral("Segoe UI") : appearance_.fontFamily);
     font.setPointSize(fontSize_);
     setFont(font);
-    if (auto *overview = workspaces_.value("Overview")) overview->setFont(font);
-    for (auto *page : {overviewPage_, historyPage_, snapshotPages_.value("Overview")})
-        if (page && page->widget()) page->widget()->setFont(font);
+    if (overviewPage_) overviewPage_->setFont(font);
 
     QHash<QString,QString> theme{
         {"canvas", light_ ? "#eef3f9" : "#101925"},
@@ -2560,6 +2783,9 @@ void Dashboard::applyAppearance()
         ? ink.name() : DashboardColorContrast::contrastingText(selection).name();
     theme["chevron"] = appearance_.effectiveBackground().lightness() >= 120 ? "light" : "dark";
     searchButton_->setIcon(navigationIcon(13, QColor(theme["ink"])));
+    notificationButton_->setIcon(dashboardOutlineIcon(DashboardGlyph::Bell, QColor(theme["ink"])));
+    refresh_->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, QColor(theme["ink"])));
+    overviewHistory_->setIcon(dashboardOutlineIcon(DashboardGlyph::Clock, QColor(theme["accent"])));
     const auto density = appearance_.density;
     theme["controlPadding"] = density == DashboardAppearance::Density::Compact ? "3px 7px"
         : density == DashboardAppearance::Density::Comfortable ? "9px 12px" : "6px 9px";
@@ -2601,7 +2827,7 @@ void Dashboard::applyAppearance()
         QAbstractItemView { outline: 0; }
         QAbstractItemView::item { border: 1px solid transparent; }
         QAbstractItemView::item:focus { border-color: @focus@; }
-        QFrame#rail { background: #102643; }
+        QFrame#rail { background: #0c203a; }
         QWidget#workspaceSearchPanel { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
         QFrame#planSummaryCard {
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
@@ -2674,13 +2900,13 @@ void Dashboard::applyAppearance()
         QListWidget#workspaceSearchResults::item:focus { border-color: transparent; }
         QLabel#workspaceSearchFeedback { color: @muted@; padding: 4px 1px; }
         QPushButton#workspaceSearch { padding-left: 11px; padding-right: 12px; }
-        QLabel#brand { color: #8fe6f8; font-size: @brandSize@; font-weight: 800; padding-left: 7px; }
-        QListWidget#navigation { background: #102643; border: 0; outline: 0; }
+        QLabel#brand { color: #48e5f5; font-size: @brandSize@; font-weight: 800; padding-left: 7px; }
+        QListWidget#navigation { background: #0c203a; border: 0; outline: 0; }
         QListWidget#navigation::item {
             color: #e6f0fc; min-height: 35px; padding: 3px 6px; border: 1px solid transparent; border-radius: 7px;
         }
         QListWidget#navigation::item:hover { background: #1e3b61; }
-        QListWidget#navigation::item:selected { background: #18599d; color: #ffffff; }
+        QListWidget#navigation::item:selected { background: #135ec0; color: #ffffff; }
         QListWidget#navigation::item:focus { border-color: #8fe6f8; }
         QPushButton#collapse { background: #1b3859; color: #e6f0fc; border: 1px solid #355579; }
         QPushButton#collapse:hover { background: #245589; }
@@ -2696,11 +2922,18 @@ void Dashboard::applyAppearance()
         QLabel#panelTitle { font-size: @panelTitleSize@; font-weight: 710; }
         QLabel#metric { font-size: @headingSize@; font-weight: 760; }
         QFrame#panel { background: @panel@; border: 1px solid @line@; border-radius: 11px; }
-        QFrame#panel[overviewAttention="true"] { border-top: 2px solid @accent@; }
-        QLabel#overviewActionTitle { color: @ink@; font-weight: 650; }
-        QLabel#overviewActionTitle[severity="critical"] { color: @bad@; }
-        QLabel#overviewActionTitle[severity="warning"] { color: @warn@; }
-        QLabel#overviewActionArrow { color: @accent@; }
+        QLabel#overviewPanelTitle { color: @ink@; font-size: @panelTitleSize@; font-weight: 750; }
+        QLabel#overviewActionTitle { color: @ink@; font-weight: 670; }
+        QLabel#overviewLink { color: @accent@; font-weight: 650; }
+        QLabel#overviewWorkingState { background: @panel@; color: @muted@; border: 1px solid @line@;
+            border-radius: 7px; padding: 5px 9px; }
+        QLabel#overviewMetric, QLabel#overviewProgressMetric { font-size: @headingSize@; font-weight: 760; }
+        QLabel#overviewProgressMetric { color: @accent@; }
+        QFrame#overviewRule { background: @line@; border: 0; }
+        QLabel#overviewStatusBadge { background: @soft@; padding: 4px 9px; border-radius: 7px; }
+        QLabel#overviewStatusBadge[severity="positive"] { color: @good@; }
+        QLabel#overviewStatusBadge[severity="warning"] { color: @warn@; }
+        QLabel#overviewStatusBadge[severity="critical"] { color: @bad@; }
         QLabel#badge { color: @muted@; background: @soft@; border-radius: 6px; padding: 3px 7px; }
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
@@ -2812,7 +3045,7 @@ void Dashboard::applyAppearance()
         QPushButton#settingsColorApply:enabled:focus { border-color: @focus@; }
         QPushButton#settingsColorApply:disabled { background: @soft@; color: @muted@; border-color: @line@; }
         QPlainTextEdit, QTabWidget::pane { background: @panel@; border: 1px solid @line@; border-radius: 7px; }
-        QTabWidget#dashboardTabs::pane, QTabWidget#reportTabs::pane { background: @canvas@; border: 0; }
+        QTabWidget#reportTabs::pane { background: @canvas@; border: 0; }
         QProgressBar { background: @soft@; border: 1px solid @line@; border-radius: 5px;
             text-align: center; min-height: 18px; }
         QProgressBar::chunk { background: @selection@; border-radius: 4px; }
@@ -2837,5 +3070,10 @@ void Dashboard::applyAppearance()
     for (auto it = theme.cbegin(); it != theme.cend(); ++it)
         style.replace("@" + it.key() + "@", it.value());
     setStyleSheet(style);
+    for (auto *control : QList<QWidget *>{rail_, navigation_, brand_, heading_, overviewToolbar_, overviewRepository_,
+                                        overviewSource_, overviewHistory_, searchButton_, notificationButton_, refresh_})
+        control->setFont(font);
     adaptLayout();
+    renderedOverview_.reset();
+    if (showsCurrentDevelopment()) renderPage();
 }

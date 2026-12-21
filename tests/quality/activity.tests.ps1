@@ -166,13 +166,41 @@ try {
     $foreign | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($foreign.runId)/report.json")
     $attention = (Activity @{ limit = 1 }).result.summary
     if ($attention.currentFailures -ne 1 -or $attention.currentBlocked -ne 2 -or
-        $attention.currentTestsPassed -ne 2 -or $failed.runId -cnotin $attention.currentIssues.runId) {
+        $attention.currentTestsPassed -ne 2 -or $failed.runId -cnotin $attention.currentIssues.runId -or
+        $attention.workingIssueCount -ne 2) {
         throw "Current issues ignored pagination, revision binding, or an unresolved failed workload. Observed $($attention | ConvertTo-Json -Depth 5 -Compress)"
     }
     $null = New-ActivityRecord 'new-failure' '2025-02-05T00:00:00Z' -Attempt '-passed'
     $resolved = (Activity @{ limit = 1 }).result.summary
     if ($resolved.currentFailures -ne 0 -or $resolved.currentBlocked -ne 1 -or $resolved.currentTestsPassed -ne 3) {
         throw "The latest passing result did not resolve the previous failure and blocked retry. Observed $($resolved | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    $scoped = (Activity @{ repositories = @($repo); workingRevisions = @{ $repo = ('b' * 40) }; limit = 1 }).result.summary
+    if ($scoped.currentTestsPassed -ne 1 -or $scoped.workingIssueCount -ne 0) {
+        throw 'The scoped projection mixed observations from a different revision.'
+    }
+    if ((Activity @{ workingRevisions = @{ $fixture.FullName = $revision } } 2).status -cne 'BLOCKED') {
+        throw 'Activity accepted a revision binding outside the approved roots.'
+    }
+    $profiled = New-ActivityRecord 'new-failure' '2025-02-04T12:00:00Z' 'FAIL' -Attempt '-custom-profile'
+    $profiled.provenance = @{ profile = @{ sha256 = 'c' * 64 } }
+    $profiled | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($profiled.runId)/report.json")
+    $profiles = (Activity @{ limit = 1 }).result.summary
+    if ($profiles.currentFailures -ne 1 -or $profiled.runId -cnotin $profiles.workingIssues.runId) {
+        throw 'A passing result from a different verification profile cleared an unresolved failure.'
+    }
+    $other = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'other-worktree')).FullName
+    git -C $other init --quiet
+    if ($LASTEXITCODE) { throw 'Unable to initialize isolated Activity worktree fixture.' }
+    $otherRun = New-ActivityRecord 'second-repository-test' '2025-02-06T00:00:00Z'
+    $otherRun.repository = $other
+    $otherRun.revision = 'b' * 40
+    $otherRun | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $storage "$($otherRun.runId)/report.json")
+    $aggregate = (Activity @{ repositories = @($repo, $other); limit = 1
+        workingRevisions = @{ $repo = $revision; $other = ('b' * 40) } }).result
+    if ($aggregate.runs[0].runId -cne $otherRun.runId -or $aggregate.summary.currentTestsPassed -ne 4 -or
+        $aggregate.summary.currentFailures -ne 1 -or $aggregate.summary.workingIssueCount -ne 2) {
+        throw 'Registered repository bindings did not preserve revision scope across Activity pagination.'
     }
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }

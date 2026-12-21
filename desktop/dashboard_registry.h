@@ -15,6 +15,7 @@ struct WorkspaceRepository {
     QString path;
     QString revision;
     QString profile;
+    QString identity;
 };
 
 class RepositoryWorkspace final : public QWidget {
@@ -25,12 +26,15 @@ public:
     ~RepositoryWorkspace() override;
 
     WorkspaceRepository selection() const;
+    QList<WorkspaceRepository> registeredRepositories() const;
+    void observeRepositories(const QString &scope);
     QStringList registeredPaths() const;
     void setProfile(const QString &repository, const QString &profile);
     void retranslate(bool vietnamese);
 
 signals:
     void selectionChanged(const WorkspaceRepository &repository);
+    void repositoriesChanged();
 
 private:
     struct State;

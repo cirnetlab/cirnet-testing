@@ -128,12 +128,14 @@ inspect its exact record. **Notices** retains recent application messages
 and observed run completions for the session. Select a run notice to open
 its report.
 
-**Dashboard** opens **Development Overview**. Start with **Needs Attention**
-to open the relevant plan, verification result, benchmark, or checkpoint.
-**Current development** combines working plans and local checkpoint discovery
-with verification issues for the selected repository revision. **Committed
-snapshot** shows the pinned commit. **History** links to the read-only task and
-document archives.
+**Dashboard** opens one **Development Overview**. Use the repository selector
+to scope the overview and follow **Needs Attention** to the affected working
+plan, saved checkpoint, check, or evidence. **All repositories** includes the
+working planning ledger and verification for validated repository bindings.
+Verification issues use the exact selected revisions and keep separate check
+profiles separate. Checkpoint discovery covers the Testing workspace.
+**Working state** shows source provenance on hover. **History** opens the
+existing read-only historical tasks, committed evidence, and document archive.
 
 Open **Reports & Evidence → Run monitoring** to view run activity and use
 **Customize cards** to show, hide or reorder monitoring cards. Open a card's
@@ -579,8 +581,8 @@ Use `--verification-storage <path>` to select an absolute local evidence
 directory outside Git worktrees for independent runs. The CLI accepts the
 same directory through `-StorageRoot`.
 
-The Dashboard shows the pinned workspace, approved plans and observed
-verification activity. Milestone progress counts only current, applicable
+Development Overview shows working plans and observed verification at validated
+repository revisions. Its indicators distinguish unavailable observations from zero. Milestone progress counts only current, applicable
 criterion evidence. A plan's recorded progress is shown separately from an
 actually running verification job. Owner acceptance and measurement history
 are shown when their authoritative evidence is available.

@@ -3,6 +3,7 @@
 #include "core_client.h"
 #include "dashboard_settings.h"
 #include "dashboard_registry.h"
+#include "dashboard_overview.h"
 
 #include <QHash>
 #include <QMainWindow>
@@ -76,6 +77,9 @@ private:
     void adaptLayout();
     void applyAppearance();
     bool showsCurrentDevelopment() const;
+    void syncOverviewScope();
+    void openOverviewLink(const OverviewLink &link);
+    void cacheCapabilities(const QString &key, const QJsonObject &reply, const QString &error);
     DashboardActivity *visibleActivity() const;
     void refreshActivity(DashboardActivity *view, bool force, DashboardLoad loading);
     void applyConnection(const DashboardConnection &connection);
@@ -158,7 +162,14 @@ private:
     DashboardActivity *activity_ = nullptr;
     DashboardActivity *reports_ = nullptr;
     DashboardActivity *overviewActivity_ = nullptr;
-    QScrollArea *overviewPage_ = nullptr, *historyPage_ = nullptr;
+    QScrollArea *overviewPage_ = nullptr;
+    QWidget *overviewToolbar_ = nullptr;
+    QComboBox *overviewRepository_ = nullptr;
+    QLabel *overviewSource_ = nullptr;
+    QPushButton *overviewHistory_ = nullptr;
+    QTimer overviewScopeTimer_;
+    bool overviewScopeComplete_ = false;
+    std::optional<DevelopmentOverview> renderedOverview_;
     DashboardCards *cards_ = nullptr;
     DashboardSearch *search_ = nullptr;
     struct Notification { QString message, route, detail, time; };

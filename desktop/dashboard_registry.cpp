@@ -513,6 +513,7 @@ struct RepositoryWorkspace::State : QObject {
     {
         persist();
         emit page->selectionChanged(selection());
+        emit page->repositoriesChanged();
     }
 
     QString name(const Entry &entry) const
@@ -760,8 +761,10 @@ struct RepositoryWorkspace::State : QObject {
         const int row = find(candidate);
         if (row >= 0 && entries.at(row).revisionOverride == entry.revisionOverride) {
             entry.binding.profile = entries.at(row).binding.profile;
+            entry.binding.identity = entry.identity;
             entries[row] = entry;
             model->updateRow(row, rowValues(entry));
+            emit page->repositoriesChanged();
             if (samePath(selectedPath, candidate)) {
                 if (!discovery) status->setStatus(entry.error.isEmpty() ? DashboardStatus::State::Success : DashboardStatus::State::Error,
                     entry.error.isEmpty() ? txt("Repository observed locally.", "Đã xác minh kho mã cục bộ.")
@@ -947,6 +950,20 @@ RepositoryWorkspace::RepositoryWorkspace(const DashboardConnection &connection, 
 RepositoryWorkspace::~RepositoryWorkspace() = default;
 
 WorkspaceRepository RepositoryWorkspace::selection() const { return state_->selection(); }
+
+QList<WorkspaceRepository> RepositoryWorkspace::registeredRepositories() const
+{
+    QList<WorkspaceRepository> bindings;
+    for (const auto &entry : std::as_const(state_->entries)) bindings.append(entry.binding);
+    return bindings;
+}
+
+void RepositoryWorkspace::observeRepositories(const QString &scope)
+{
+    for (const auto &entry : std::as_const(state_->entries))
+        if ((scope.isEmpty() || samePath(entry.binding.path, scope))
+            && !entry.observed && entry.error.isEmpty()) state_->enqueue(entry.binding.path);
+}
 
 QStringList RepositoryWorkspace::registeredPaths() const
 {

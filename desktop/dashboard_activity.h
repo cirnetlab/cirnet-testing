@@ -25,6 +25,7 @@ public:
     DashboardActivity(DashboardConnection source, QSettings &preferences, bool vietnamese, Mode mode, QWidget *parent);
     QVBoxLayout *contentLayout() const { return contentLayout_; }
     void setRepository(const QString &path, const QString &revision);
+    void setOverviewRevisions(const QJsonObject &revisions);
     void setRepositoryChoices(const QStringList &paths);
     void retranslate(bool vietnamese);
     void refresh(DashboardLoad loading = DashboardLoad::Foreground);
@@ -76,6 +77,7 @@ private:
     QString exactRun_, displayedRun_;
     QJsonArray runs_;
     QJsonObject aggregate_;
+    QJsonObject overviewRevisions_;
     QJsonObject observation_;
     QVBoxLayout *contentLayout_;
     DashboardStatus *state_;

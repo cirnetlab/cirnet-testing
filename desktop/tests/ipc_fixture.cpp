@@ -295,10 +295,14 @@ int main(int argc, char **argv)
                 }
                 if (pair.size() != 2 || overview) pair = {};
                 const QJsonArray issues = overview ? QJsonArray{QJsonObject{
-                    {"runId", QString(32, 'e')}, {"checkId", "integration-test"}, {"status", "FAIL"}}} : QJsonArray{};
+                    {"runId", QString(32, 'e')}, {"checkId", "integration-test"}, {"repository", repo}, {"status", "FAIL"}}} : QJsonArray{};
                 result = {{"runs", filtered}, {"total", filtered.size()}, {"nextOffset", QJsonValue{}},
                           {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed},
                               {"benchmarkPair", pair}, {"currentBenchmarkNeedsBaseline", overview},
+                              {"currentBenchmarksMeasured", overview ? 1 : 0}, {"currentTestFailures", issues.size()},
+                              {"workingIssues", issues}, {"workingIssueCount", issues.size()},
+                              {"currentMissingBaselines", overview ? QJsonArray{QJsonObject{
+                                  {"repository", repo}, {"runId", QString(32, 'b')}, {"workload", "software-workload"}}} : QJsonArray{}},
                               {"currentRevision", revision}, {"currentTestsPassed", passed},
                               {"currentFailures", issues.size()}, {"currentIssues", issues}}},
                           {"observedAt", "2026-12-08T04:01:00Z"}};
@@ -343,17 +347,29 @@ int main(int argc, char **argv)
                 {"data", QJsonObject{{"recordCount", 5}, {"taskCount", 2}, {"readyCount", 1}}}});
         }
     }
-    if (query == "WorkingPlans" && profile.isEmpty() && QFileInfo::exists(QDir(get("-Repository")).filePath("large-catalog"))) {
-        entries.append(QJsonObject{{"id", "Working plans"}, {"status", "PASS"},
-            {"data", QJsonObject{{"activePlans", 1}, {"blockedPlans", 1}, {"technicallyVerifiedPlans", 0},
-                                 {"criteriaPassed", 2}, {"criteriaTotal", 4}, {"ownerAcceptance", QJsonValue{}},
-                                 {"planMetrics", QJsonArray{
-                                     QJsonObject{{"id", "active-plan"}, {"title", "Integration work"}, {"state", "blocked"}},
-                                     QJsonObject{{"id", "review-plan"}, {"title", "Review test evidence"}, {"state", "verified"},
-                                         {"criteriaPassed", 1}, {"criteriaTotal", 1}}}}}}});
+    const bool unified = QFileInfo::exists(fixtureRoot.filePath("overview-fixture"));
+    if (query == "WorkingPlans" && unified && QFileInfo::exists(profile)) {
+        entries.append(QJsonObject{{"id", "Working plans"}, {"status", "BLOCKED"}, {"reason", "Ledger unavailable"}});
+    } else if (query == "WorkingPlans" && (profile.isEmpty() || unified)
+               && QFileInfo::exists(fixtureRoot.filePath("large-catalog"))) {
+        const auto repository = fixtureRoot.dirName();
+        const QJsonArray plans{
+            QJsonObject{{"id", "active-plan"}, {"title", "Integration work"}, {"state", "blocked"},
+                {"repository", repository}, {"parentId", "roadmap"}, {"criteriaPassed", 1}, {"criteriaTotal", 3}},
+            QJsonObject{{"id", "review-plan"}, {"title", "Review test evidence"}, {"state", "verified"},
+                {"repository", repository}, {"parentId", "roadmap"}, {"criteriaPassed", 1}, {"criteriaTotal", 1},
+                {"recent", QJsonObject{{"recordedAt", "2026-12-08T02:00:00Z"},
+                                      {"summary", "Technical verification recorded"}, {"status", "verified"}}}}
+        };
+        const QJsonArray roadmaps{QJsonObject{{"id", "roadmap"}, {"kind", "roadmap"}, {"title", "Development"}}};
+        entries.append(QJsonObject{{"id", "Working plans"}, {"status", "PASS"}, {"data", QJsonObject{
+            {"activePlans", 1}, {"blockedPlans", 1}, {"technicallyVerifiedPlans", 1},
+            {"criteriaPassed", 2}, {"criteriaTotal", 4}, {"ownerAcceptance", QJsonValue{}},
+            {"planMetrics", plans}, {"roadmapProgress", roadmaps}}}});
     }
-    if (query == "Continuity" && QFileInfo::exists(fixtureRoot.filePath("overview-fixture"))) {
-        const QJsonArray candidates{QJsonObject{{"TaskId", "unfinished-task"}, {"CheckpointId", "checkpoint-1"}, {"AgentFamily", "codex"}}};
+    if (query == "Continuity" && unified) {
+        const QJsonArray candidates{QJsonObject{{"TaskId", "unfinished-task"}, {"CheckpointId", QString(32, 'f')},
+                                               {"AgentFamily", "codex"}}};
         entries.append(QJsonObject{{"id", "Task Continuity"}, {"status", "PASS"}, {"data", QJsonObject{
             {"discovery", QJsonObject{{"Status", "SELECTED"}, {"Candidates", candidates}}}}}});
     }
