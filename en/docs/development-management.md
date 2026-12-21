@@ -2,6 +2,12 @@
 
 ## Owner and Agent workflow
 
+Testing provides shared development infrastructure for CIRNETLAB. Routine
+changes to Testing can proceed within the authorized scope using the
+applicable repository rules and checks. Roadmaps, milestones, development
+plans and planning approval are optional for that work. When the owner
+chooses to manage work through an approved plan, use this workflow.
+
 1. Discuss the roadmap, milestone and plan with AI Chat. In **Roadmap &
    Plans**, the owner saves the approved scope, requirements and acceptance
    criteria. Use another task only when it helps split the work.
@@ -70,19 +76,29 @@ status. **Verified** requires applicable PASS evidence for each criterion.
 The approval label and lifecycle are displayed separately. Open the record
 to inspect its requirements, criteria and recorded history.
 
-Right-click a roadmap, milestone or plan in **Roadmap & Plans**. **Archive**
-removes a retired record from the working catalog. **Delete** moves it to the
-same recovery view as a soft-deleted record. Existing revisions, progress
-and evidence stay in the ledger. Select **History** to inspect
-an inactive record and use **Restore** to return it to the working catalog
-with its saved approval state.
+**Roadmap & Plans** shows active records and their individual revision
+histories. Right-click a record to archive it or move it to **Trash**.
+Open **Archive** in the sidebar to search, filter and inspect **Archived
+records** and **Trash**. Restore either type with its saved approval state.
+Archived records can also move directly to Trash. **Historical tasks**
+and **Imported documents** in Archive show pinned, read-only Context records.
 
 The confirmation shows the exact record, revision and resulting state.
 Archive and Delete are blocked while active children or dependents refer to
 the record. Restore requires its parent and dependencies to be active.
-Resolve the listed records before retrying. A lifecycle action appends one
+Resolve the listed records before retrying. Each recoverable action appends one
 revision and has no cascade. Inactive plans cannot supply approved execution
 context or accept new progress.
+
+In Trash, select one or more records and choose **Permanently delete
+selected**. Review the exact selection and confirm. The ledger drops the
+selected records and their revisions as one update and reserves their IDs.
+All selected records must already be in Trash. A committed record's move
+to Trash must also be committed before permanent deletion. A retained
+child or dependency in any revision, an approved plan revision, a checkpoint
+link or recorded progress or evidence blocks the entire selection. Git
+history, imported records, and external checkpoint and evidence files
+remain available.
 
 CLI callers can use **PreviewLifecycle** with an ID and operation, then
 pass the returned basis with the ID and explicit owner confirmation:
@@ -98,6 +114,12 @@ pass the returned basis with the ID and explicit owner confirmation:
 `{"includeInactive":true}` to include inactive records. **Read** supports
 inspection by ID across all states. If the ledger or Git basis changes,
 preview the operation again before authorizing it.
+
+For permanent deletion, call **PreviewLifecycle** with
+`{"operation":"PermanentDelete","recordIds":["draft-1","draft-2"]}`.
+Call **PermanentDelete** with exactly those `recordIds`, the returned
+`basis` and `fingerprint`, and `"confirmOwner":true`. The existing worktree
+lock and basis check reject conflicts before the atomic ledger update.
 
 ### Publish planning records on master
 

@@ -573,6 +573,9 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     }
 
     navigation->setCurrentRow(10);
+    auto *archiveTabs = window.findChild<QTabWidget *>("archiveTabs");
+    QVERIFY(archiveTabs);
+    archiveTabs->setCurrentIndex(3);
     auto *documents = window.findChild<QListWidget *>("documents");
     auto *archiveSearch = window.findChild<QLineEdit *>("filter");
     auto *archiveDetail = window.findChild<QTextBrowser *>("detail");
@@ -602,7 +605,9 @@ void DashboardSupportTest::nativePlanningLifecycle()
     const QList<QJsonObject> records{
         {{"id", "life-roadmap"}, {"title", "Lifecycle roadmap"}, {"kind", "roadmap"}},
         {{"id", "life-milestone"}, {"title", "Lifecycle milestone"}, {"kind", "milestone"}, {"parentId", "life-roadmap"}},
-        {{"id", "life-plan"}, {"title", "Lifecycle plan"}, {"kind", "plan"}, {"parentId", "life-milestone"}}
+        {{"id", "life-plan"}, {"title", "Lifecycle plan"}, {"kind", "plan"}, {"parentId", "life-milestone"}},
+        {{"id", "life-disposable-a"}, {"title", "Disposable A"}, {"kind", "plan"}},
+        {{"id", "life-disposable-b"}, {"title", "Disposable B"}, {"kind", "plan"}}
     };
     for (const auto &record : records) {
         QVERIFY(!basis.isEmpty());
@@ -623,11 +628,11 @@ void DashboardSupportTest::nativePlanningLifecycle()
     auto *list = window.findChild<QTreeWidget *>("planGroupedList");
     auto *filter = window.findChild<QTabBar *>("planListTabs");
     auto *status = window.findChild<QLabel *>("planStatus");
-    auto *lifecycle = window.findChild<QComboBox *>("planLifecycleFilter");
     auto *approval = window.findChild<QComboBox *>("planApprovalFilter");
-    QVERIFY(list && filter && status && lifecycle && approval);
-    QVERIFY(approval->isVisible() && !lifecycle->isVisible());
-    const auto find = [list](const QString &id) { return planningRow(list, id); };
+    QVERIFY(list && filter && status && approval);
+    QVERIFY(approval->isVisible());
+    QCOMPARE(filter->count(), 4);
+    const auto find = [&list](const QString &id) { return planningRow(list, id); };
     QTRY_VERIFY_WITH_TIMEOUT(find("life-plan"), 30000);
     const auto invokeAction = [&](const QString &id, const char *action, QMessageBox::StandardButton answer,
                                   const QString &detail = {}) {
@@ -668,33 +673,71 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan"), 15000);
     QVERIFY(invokeAction("life-milestone", "roadmapArchive", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-milestone"), 15000);
-    approval->setCurrentIndex(approval->findData("approved"));
-    filter->setCurrentIndex(4);
-    QVERIFY(lifecycle->isVisible() && !approval->isVisible());
-    QTRY_VERIFY(find("life-plan") && find("life-milestone"));
-    lifecycle->setCurrentIndex(lifecycle->findData("archived"));
-    QVERIFY(!find("life-plan") && find("life-milestone"));
-    lifecycle->setCurrentIndex(lifecycle->findData("deleted"));
-    QVERIFY(find("life-plan") && !find("life-milestone"));
-    lifecycle->setCurrentIndex(0);
-    approval->setCurrentIndex(0);
-    QCOMPARE(find("life-plan")->text(2), "Deleted");
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    auto *activeList = list;
+    nav->setCurrentRow(10);
+    auto *archive = window.findChild<QTabWidget *>("archiveTabs");
+    QVERIFY(archive);
+    QCOMPARE(archive->count(), 4);
+    list = archive->findChild<QTreeWidget *>("planGroupedList");
+    QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan") && find("life-milestone"), 15000);
     QCOMPARE(find("life-milestone")->text(2), "Archived");
+    archive->setCurrentIndex(1);
+    QTRY_VERIFY(find("life-plan") && !find("life-milestone"));
+    QCOMPARE(find("life-plan")->text(2), "Deleted");
     QVERIFY(screenshot(window, output, "roadmap-lifecycle-recovery.png"));
     QVERIFY(invokeAction("life-plan", "roadmapRestore", QMessageBox::Ok, "life-milestone"));
+    archive->setCurrentIndex(0);
     QVERIFY(invokeAction("life-milestone", "roadmapRestore", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-milestone"), 15000);
+    archive->setCurrentIndex(1);
     QVERIFY(invokeAction("life-plan", "roadmapRestore", QMessageBox::Yes));
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan"), 15000);
-    filter->setCurrentIndex(0);
+    nav->setCurrentRow(2);
+    list = activeList;
     QTRY_VERIFY(find("life-plan") && find("life-milestone"));
     QCOMPARE(planAction(connection, "Read", {{"id", "life-plan"}}).value("lifecycle").toString(), "active");
+    QVERIFY(invokeAction("life-disposable-a", "roadmapDelete", QMessageBox::Yes));
+    QTRY_VERIFY_WITH_TIMEOUT(!find("life-disposable-a"), 15000);
+    QVERIFY(invokeAction("life-disposable-b", "roadmapDelete", QMessageBox::Yes));
+    QTRY_VERIFY_WITH_TIMEOUT(!find("life-disposable-b"), 15000);
+    nav->setCurrentRow(10);
+    list = archive->findChild<QTreeWidget *>("planGroupedList");
+    archive->setCurrentIndex(1);
+    QTRY_VERIFY_WITH_TIMEOUT(find("life-disposable-a") && find("life-disposable-b"), 15000);
+    find("life-disposable-a")->setSelected(true);
+    find("life-disposable-b")->setSelected(true);
+    auto *purge = archive->findChild<QPushButton *>("planPermanentDelete");
+    QVERIFY(purge && purge->isVisible() && purge->isEnabled());
+    const auto confirmPurge = [&](QMessageBox::StandardButton choice) {
+        bool reviewed = false;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &window, [&] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "planningPermanentDeleteConfirmation") return;
+            reviewed = dialog->detailedText().contains("life-disposable-a") && dialog->detailedText().contains("life-disposable-b");
+            if (auto *button = dialog->button(choice)) button->click();
+            else dialog->reject();
+        });
+        answer.start(25);
+        purge->click();
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!reviewed && deadline.elapsed() < 15000) QTest::qWait(25);
+        return reviewed;
+    };
+    QVERIFY(confirmPurge(QMessageBox::Cancel));
+    QVERIFY(find("life-disposable-a") && find("life-disposable-b"));
+    QVERIFY(confirmPurge(QMessageBox::Yes));
+    QTRY_VERIFY_WITH_TIMEOUT(!find("life-disposable-a") && !find("life-disposable-b"), 15000);
+    const auto remaining = planAction(connection, "List", {{"includeInactive", true}}).value("records").toArray();
+    QCOMPARE(remaining.size(), 3);
     QCOMPARE(gitHead(connection), connection.revision.toLatin1());
     window.findChild<QListWidget *>("navigation")->setCurrentRow(11);
     auto *language = window.findChild<QComboBox *>("settingsLanguage");
     QVERIFY(language && language->count() == 2);
     language->setCurrentIndex(1);
-    QTRY_VERIFY(filter->tabText(4).startsWith(QString::fromUtf8("Lịch sử")));
+    QTRY_COMPARE(archive->tabText(1), QString::fromUtf8("Thùng rác"));
 }
 
 void DashboardSupportTest::nativePlanningLayouts()
@@ -816,12 +859,21 @@ void DashboardSupportTest::nativePlanningLayouts()
             git->reject();
 
             window.resize(1080, 720);
-            window.findChild<QPushButton *>("legacyTaskRecords")->click();
+            QVERIFY(!window.findChild<QPushButton *>("legacyTaskRecords"));
+            window.findChild<QListWidget *>("navigation")->setCurrentRow(10);
+            auto *archive = window.findChild<QTabWidget *>("archiveTabs");
+            QVERIFY(archive);
+            archive->setCurrentIndex(2);
             auto *tasks = window.findChild<QTableView *>("records");
             QTRY_VERIFY_WITH_TIMEOUT(tasks && tasks->isVisible() && tasks->model()->rowCount() > 0, 30000);
             QVERIFY(tasks->editTriggers() == QAbstractItemView::NoEditTriggers);
             QTRY_COMPARE(tasks->horizontalScrollBar()->maximum(), 0);
             QVERIFY(screenshot(window, output, "history-" + tag + ".png"));
+            archive->setCurrentIndex(3);
+            auto *documents = archive->findChild<QListWidget *>("documents");
+            QTRY_VERIFY_WITH_TIMEOUT(documents && documents->isVisible() && documents->count() > 0, 30000);
+            archive->setCurrentIndex(2);
+            QTRY_VERIFY(tasks->isVisible() && tasks->model()->rowCount() > 0);
             window.findChild<QListWidget *>("navigation")->setCurrentRow(4);
             auto *updates = window.findChild<QListWidget *>("progressUpdates");
             QTRY_VERIFY_WITH_TIMEOUT(updates && updates->isVisible() && updates->count() > 0, 30000);

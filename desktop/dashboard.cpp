@@ -274,6 +274,8 @@ constexpr std::array pages{
     Page{"Tools","Tools & Environments","Công cụ và môi trường"},
 };
 
+enum ArchiveTab { ArchivedRecords, Trash, HistoricalTasks, ImportedDocuments };
+
 QLabel *plainLabel(const char *name = "")
 {
     auto *label = new QLabel;
@@ -761,7 +763,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     overviewHistory_->setObjectName("overviewHistory");
     overviewHistory_->setProperty("textAction", true);
     auto *history = new QMenu(overviewHistory_);
-    for (const auto *route : {"Tasks", "CommittedEvidence", "Archive"}) {
+    for (const auto *route : {"CommittedEvidence", "ArchiveHub"}) {
         auto *entry = history->addAction(QString{});
         entry->setObjectName(route);
         connect(entry, &QAction::triggered, this, [this, route] { openOverviewLink({route, {}, {}}); });
@@ -848,6 +850,10 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated, this, [this] {
         if (refresh_->isVisible())
             refresh_->click();
+        else if (pageKey() == "Roadmap" || pageKey() == "ArchivePlanning") {
+            if (auto *reload = surface_->currentWidget()->findChild<QPushButton *>("planReload"); reload && reload->isVisible())
+                reload->click();
+        }
         else if (pageKey() == "Overview" || pageKey() == "Evidence" || pageKey() == "Progress")
             refresh();
     });
@@ -857,7 +863,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
             filter_->selectAll();
             return;
         }
-        for (const auto *name : {"activitySearch", "repositorySearch", "toolSearch", "verificationHistorySearch", "progressSearch"}) {
+        for (const auto *name : {"activitySearch", "repositorySearch", "toolSearch", "verificationHistorySearch", "progressSearch", "planSearch"}) {
             for (auto *search : surface_->currentWidget()->findChildren<QLineEdit *>(name)) {
                 if (!search->isVisible()) continue;
                 search->setFocus();
@@ -1064,7 +1070,14 @@ QString Dashboard::label(const char *english, const char *vietnamese) const
 QString Dashboard::pageKey() const
 {
     const auto index = navigation_->currentRow();
-    return index < 0 ? QStringLiteral("Overview") : QString::fromLatin1(pages.at(index).query);
+    const auto key = index < 0 ? QStringLiteral("Overview") : QString::fromLatin1(pages.at(index).query);
+    if (key == "Archive" && !connection_.fixture && hasConnection()) {
+        const int tab = archiveTabs_ ? archiveTabs_->currentIndex() : ArchivedRecords;
+        if (tab == HistoricalTasks) return "Tasks";
+        if (tab == ImportedDocuments) return "Archive";
+        return "ArchivePlanning";
+    }
+    return key;
 }
 
 bool Dashboard::usesRecords() const
@@ -1119,6 +1132,15 @@ void Dashboard::showPage(int index)
 
 void Dashboard::navigate(const QString &query)
 {
+    if (!connection_.fixture && hasConnection() && (query == "Tasks" || query == "ArchiveHub" || query == "Archive")) {
+        int index = 0;
+        while (QByteArrayView(pages.at(index).query) != "Archive") ++index;
+        workspaceFor("ArchivePlanning");
+        const int tab = query == "Tasks" ? HistoricalTasks : query == "Archive" ? ImportedDocuments : ArchivedRecords;
+        if (archiveTabs_) archiveTabs_->setCurrentIndex(tab);
+        navigation_->setCurrentRow(index);
+        return;
+    }
     for (int index = 0; index < static_cast<int>(pages.size()); ++index) {
         if (query == QLatin1String(pages.at(index).query)) {
             navigation_->setCurrentRow(index);
@@ -1316,6 +1338,8 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     overviewDiscoveryKey_.clear();
     overviewDiscovery_.clear();
     overviewRefreshStarted_ = {};
+    if (archiveTabs_ && archiveTabs_->isAncestorOf(recordsPage_)) surface_->addWidget(recordsPage_);
+    archiveTabs_ = nullptr;
     for (auto *page : std::as_const(workspaces_)) {
         surface_->removeWidget(page);
         delete page;
@@ -1398,6 +1422,13 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     for (const auto &key : {QStringLiteral("Quality"), QStringLiteral("Benchmark")})
         if (auto *page = workspaces_.value(key)) static_cast<VerificationWorkspace *>(page)->retranslate(vietnamese_);
     if (auto *planning = workspaces_.value("Roadmap")) retranslatePlanningWorkspace(planning, vietnamese_);
+    if (archiveTabs_) {
+        retranslatePlanningWorkspace(archiveTabs_, vietnamese_);
+        archiveTabs_->setTabText(ArchivedRecords, label("Archived records", "Hồ sơ đã lưu trữ"));
+        archiveTabs_->setTabText(Trash, label("Trash", "Thùng rác"));
+        archiveTabs_->setTabText(HistoricalTasks, label("Historical tasks", "Nhiệm vụ lịch sử"));
+        archiveTabs_->setTabText(ImportedDocuments, label("Imported documents", "Tài liệu đã nhập"));
+    }
     settings_->retranslate(vietnamese_);
     adaptLayout();
     renderPage();
@@ -1409,7 +1440,7 @@ QString Dashboard::visibleQuery() const
     if (showsCurrentDevelopment()) return "WorkingPlans";
     if (activity_ && visibleActivity() == activity_) return "WorkingPlans";
     if (visibleActivity() || key == "Settings" || key == "Progress" || key == "Repositories"
-        || key == "Tools" || (key == "Roadmap" && !connection_.fixture) || key == "Quality" || key == "Benchmark") return {};
+        || key == "Tools" || key == "ArchivePlanning" || (key == "Roadmap" && !connection_.fixture) || key == "Quality" || key == "Benchmark") return {};
     return key;
 }
 
@@ -1850,7 +1881,9 @@ void Dashboard::nextOverviewDiscovery()
 
 void Dashboard::openOverviewLink(const OverviewLink &link)
 {
-    if (link.route == "CommittedEvidence") {
+    if (link.route == "ArchiveHub") {
+        navigate(connection_.fixture ? QStringLiteral("Archive") : link.route);
+    } else if (link.route == "CommittedEvidence") {
         navigate("Evidence");
         if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))) tabs->setCurrentIndex(1);
     } else if (link.route == "Continuity" && !link.record.isEmpty()) {
@@ -1929,6 +1962,8 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 if (view) view->setRepositoryChoices(paths);
             if (auto *roadmap = workspaces_.value("Roadmap"))
                 setPlanningRepositories(roadmap->findChild<QWidget *>("planningWorkspace"), repositories_->registeredRepositories());
+            if (archiveTabs_)
+                setPlanningRepositories(archiveTabs_->findChild<QWidget *>("planningRecovery"), repositories_->registeredRepositories());
             if (showsCurrentDevelopment()) overviewScopeTimer_.start();
         });
         connect(repositories_, &RepositoryWorkspace::discoveryChanged, this, [this] {
@@ -1970,11 +2005,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 if (showsCurrentDevelopment()) renderPage();
             };
             page = overviewPage_;
-        } else if (key == "Roadmap") {
-            auto *container = new QWidget(surface_);
-            auto *layout = new QVBoxLayout(container);
-            layout->setContentsMargins(0, 0, 0, 0);
-            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, [this] {
+        } else if (key == "Roadmap" || key == "ArchivePlanning") {
+            const bool recovery = key == "ArchivePlanning";
+            auto *planningChanged = recovery ? "Roadmap" : "ArchivePlanning";
+            const auto changed = [this, planningChanged] {
                 for (const auto *query : {"WorkingPlans", "Evidence"}) observations_.remove(query);
                 if (activeQuery_ == "WorkingPlans" || activeQuery_ == "Evidence") {
                     foregroundRequests_.remove(activeQuery_);
@@ -1985,14 +2019,44 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 requestNext();
                 if (auto *progress = workspaces_.value("Progress"))
                     refreshProgressView(progress, DashboardLoad::Background, true);
-            });
-            auto *archive = new QPushButton(label("Historical tasks", "Nhiệm vụ lịch sử"));
+                if (auto *target = workspaces_.value(planningChanged))
+                    reloadPlanningWorkspace(target->findChild<QWidget *>(
+                        archiveTabs_ == target ? "planningRecovery" : "planningWorkspace"));
+            };
+            QWidget *container = nullptr;
+            if (recovery) {
+                archiveTabs_ = new QTabWidget(surface_);
+                archiveTabs_->setObjectName("archiveTabs");
+                const auto addTab = [this](const QString &name) {
+                    auto *tab = new QWidget;
+                    auto *layout = new QVBoxLayout(tab);
+                    layout->setContentsMargins(8, 8, 8, 8);
+                    archiveTabs_->addTab(tab, name);
+                };
+                addTab(label("Archived records", "Hồ sơ đã lưu trữ"));
+                addTab(label("Trash", "Thùng rác"));
+                addTab(label("Historical tasks", "Nhiệm vụ lịch sử"));
+                addTab(label("Imported documents", "Tài liệu đã nhập"));
+                page = archiveTabs_;
+                container = archiveTabs_->widget(ArchivedRecords);
+            } else {
+                page = container = new QWidget(surface_);
+                auto *layout = new QVBoxLayout(container);
+                layout->setContentsMargins(0, 0, 0, 0);
+            }
+            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed, recovery);
             if (repositories_) setPlanningRepositories(planning, repositories_->registeredRepositories());
-            archive->setObjectName("legacyTaskRecords");
-            connect(archive, &QPushButton::clicked, this, [this] { navigate("Tasks"); });
-            planning->findChild<DashboardControlRow *>("planToolbar")->insertWidget(0, archive);
-            layout->addWidget(planning, 1);
-            page = container;
+            container->layout()->addWidget(planning);
+            if (recovery)
+                connect(archiveTabs_, &QTabWidget::currentChanged, this, [this, planning](int tab) {
+                    if (tab <= Trash) {
+                        archiveTabs_->widget(tab)->layout()->addWidget(planning);
+                        showPlanningRecovery(planning, tab == Trash);
+                        planning->show();
+                    }
+                    const int row = navigation_->currentRow();
+                    if (row >= 0 && QByteArrayView(pages.at(row).query) == "Archive") showPage(row);
+                });
         } else if (key == "Quality" || key == "Benchmark") {
             auto *verification = makeVerificationWorkspace(connection_, vietnamese_, key == "Benchmark", workspacePreferences_, surface_);
             if (key == "Quality") verification->discoveryCompilerResolved = [this] {
@@ -2152,6 +2216,18 @@ void Dashboard::renderPage()
 {
     updateChrome();
     const auto key = pageKey();
+    const int nav = navigation_->currentRow();
+    if (nav >= 0 && QByteArrayView(pages.at(nav).query) == "Archive" && !connection_.fixture && hasConnection()) {
+        auto *archive = workspaceFor("ArchivePlanning");
+        surface_->setCurrentWidget(archive);
+        if (usesRecords()) {
+            auto *tab = archiveTabs_->currentWidget();
+            if (recordsPage_->parentWidget() != tab) tab->layout()->addWidget(recordsPage_);
+            recordsPage_->show();
+            readRecords();
+        }
+        return;
+    }
     if (key == "Settings") {
         surface_->setCurrentWidget(settings_);
         return;
@@ -2161,6 +2237,7 @@ void Dashboard::renderPage()
         if (key != "Overview" && (!snapshotPages_.contains(key) || visibleActivity())) return;
     }
     if (usesRecords() && hasConnection()) {
+        if (surface_->indexOf(recordsPage_) < 0) surface_->addWidget(recordsPage_);
         surface_->setCurrentWidget(recordsPage_);
         readRecords();
         return;
@@ -2848,10 +2925,15 @@ void Dashboard::updateChrome()
     notificationButton_->setAccessibleName(label("Notifications", "Thông báo"));
     recordColumns_->setText(label("Columns", "Cột"));
     QList<QPair<QString, QString>> searchPages;
-    for (const auto &page : pages) searchPages.append({QString::fromLatin1(page.query), label(page.english, page.vietnamese)});
+    for (const auto &page : pages) {
+        const auto route = QString::fromLatin1(page.query);
+        if (route == "Tasks" && !connection_.fixture) continue;
+        searchPages.append({route == "Archive" && !connection_.fixture ? "ArchiveHub" : route, label(page.english, page.vietnamese)});
+    }
+    if (auto *historical = navigation_->item(3)) historical->setHidden(!connection_.fixture);
     search_->setPages(searchPages, vietnamese_);
     const bool scopedWorkspace = key == "Repositories" || key == "Tools" || key == "Roadmap" ||
-                                 key == "Quality" || key == "Benchmark";
+                                 key == "Quality" || key == "Benchmark" || key == "ArchivePlanning";
     const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace;
     const bool independent = visibleActivity();
     const bool showWorking = showsCurrentDevelopment();
@@ -2863,9 +2945,8 @@ void Dashboard::updateChrome()
     overviewSource_->setText(label("Working state", "Trạng thái hiện hành"));
     overviewHistory_->setText(label("History", "Lịch sử"));
     auto *history = overviewHistory_->menu();
-    history->findChild<QAction *>("Tasks")->setText(label("Historical tasks", "Nhiệm vụ lịch sử"));
     history->findChild<QAction *>("CommittedEvidence")->setText(label("Committed evidence", "Bằng chứng đã commit"));
-    history->findChild<QAction *>("Archive")->setText(label("Archive", "Lưu trữ"));
+    history->findChild<QAction *>("ArchiveHub")->setText(label("Archive", "Lưu trữ"));
     inspectorToggle_->setText(inspectorHidden_ ? label("Show details", "Hiện chi tiết") : label("Hide details", "Ẩn chi tiết"));
     taskOperations_->setText(label("Verification", "Kiểm chứng"));
     taskOperations_->setAccessibleName(label("Verification and evidence", "Kiểm chứng và bằng chứng"));

@@ -8,6 +8,8 @@
 #include <QDateTime>
 #include <QHash>
 #include <QMainWindow>
+
+class QTabWidget;
 #include <QSet>
 #include <QStringList>
 #include <QVector>
@@ -220,6 +222,7 @@ private:
     QScrollArea *dataPage_;
     DashboardSettings *settings_;
     QWidget *recordsPage_;
+    QTabWidget *archiveTabs_ = nullptr;
     QSplitter *recordsSplit_ = nullptr;
     QStackedWidget *recordLists_;
     QLineEdit *filter_;

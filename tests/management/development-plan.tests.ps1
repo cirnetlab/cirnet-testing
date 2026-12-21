@@ -230,6 +230,60 @@ try {
     $context = (Invoke-Plan Context @{ id = 'fixture-plan' }).result
     Assert-True ($context.record.status -ceq 'approved' -and $context.progress.Count -eq 1 -and
         $context.affectedEvidence.Count -eq $revised.affectedEvidence.Count) 'Restore lost approval or changed existing evidence applicability.'
+    $lifecycleBasis = $context.basis
+    $candidates = @(
+        @{ id = 'purge-parent'; kind = 'roadmap'; title = 'Disposable parent' }
+        @{ id = 'purge-child'; kind = 'milestone'; title = 'Disposable child'; parentId = 'purge-parent' }
+        @{ id = 'purge-checkpoint'; kind = 'plan'; title = 'Checkpoint reference'; checkpointKey = 'fixture-task' }
+    )
+    foreach ($candidate in $candidates) { $lifecycleBasis = (Save-Plan $lifecycleBasis $candidate).result.basis }
+    $oldReference = @{ id = 'purge-reference'; kind = 'plan'; title = 'Historical dependency'; dependencies = @('purge-child') }
+    $lifecycleBasis = (Save-Plan $lifecycleBasis $oldReference).result.basis
+    $oldReference.dependencies = @()
+    $lifecycleBasis = (Save-Plan $lifecycleBasis $oldReference).result.basis
+    $lifecycleBasis = (Invoke-Plan Archive @{ id = 'purge-checkpoint'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    foreach ($id in @('purge-child', 'purge-parent', 'purge-checkpoint', 'standalone', 'fixture-plan')) {
+        $lifecycleBasis = (Invoke-Plan Delete @{ id = $id; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    }
+    function Preview-PermanentDelete([string[]]$Ids) {
+        (Invoke-Plan PreviewLifecycle @{ operation = 'PermanentDelete'; recordIds = $Ids }).result
+    }
+    $preview = Preview-PermanentDelete @('purge-parent')
+    Assert-True (!$preview.canApply -and 'child' -cin $preview.blockers.relationship) 'A retained child in Trash did not protect its parent.'
+    $preview = Preview-PermanentDelete @('purge-parent', 'purge-child')
+    Assert-True (!$preview.canApply -and 'dependent' -cin $preview.blockers.relationship) 'A historical dependency did not protect its target.'
+    $preview = Preview-PermanentDelete @('purge-checkpoint', 'fixture-plan')
+    Assert-True (!$preview.canApply -and 'checkpoint' -cin $preview.blockers.relationship -and
+        'approved-revision' -cin $preview.blockers.relationship -and 'progress-evidence' -cin $preview.blockers.relationship) 'A protected batch omitted checkpoint, revision or evidence blockers.'
+    $beforeDelete = [IO.File]::ReadAllText($ledger)
+    Invoke-Plan PermanentDelete @{ recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint; confirmOwner = $true } BLOCKED | Out-Null
+    Assert-True ([IO.File]::ReadAllText($ledger) -ceq $beforeDelete) 'A blocked batch changed the ledger.'
+    $lifecycleBasis = (Invoke-Plan Restore @{ id = 'fixture-plan'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    $lifecycleBasis = (Invoke-Plan Restore @{ id = 'standalone'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    $lifecycleBasis = (Invoke-Plan Delete @{ id = 'purge-reference'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    $preview = Preview-PermanentDelete @('purge-parent', 'purge-child', 'purge-reference')
+    Assert-True ($preview.canApply -and $preview.records.Count -eq 3) 'An independent batch with its complete reference chain was blocked.'
+    $request = @{ recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint }
+    Invoke-Plan PermanentDelete $request BLOCKED | Out-Null
+    $request.confirmOwner = $true
+    $request.recordIds = @('purge-reference')
+    Invoke-Plan PermanentDelete $request BLOCKED | Out-Null
+    $request.recordIds = $preview.recordIds
+    $lifecycleBasis = (Save-Plan $lifecycleBasis @{ id = 'purge-single'; kind = 'plan'; title = 'Disposable standalone plan' }).result.basis
+    Invoke-Plan PermanentDelete $request BLOCKED | Out-Null
+    $preview = Preview-PermanentDelete $request.recordIds
+    $request.basis = $preview.basis
+    $request.fingerprint = $preview.fingerprint
+    $removed = (Invoke-Plan PermanentDelete $request).result
+    Assert-True ($removed.removedRecordIds.Count -eq 3) 'The confirmed batch was not fully removed.'
+    $lifecycleBasis = (Invoke-Plan Delete @{ id = 'purge-single'; basis = $removed.basis; confirmOwner = $true }).result.basis
+    $preview = Preview-PermanentDelete @('purge-single')
+    $removed = (Invoke-Plan PermanentDelete @{ recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint; confirmOwner = $true }).result
+    Assert-True ($removed.removedRecordIds.Count -eq 1) 'The confirmed single record was not removed.'
+    $remaining = (Invoke-Plan List @{ includeInactive = $true }).result
+    Assert-True (@($remaining.records.id | Where-Object { $_ -cin @('purge-parent', 'purge-child', 'purge-reference', 'purge-single') }).Count -eq 0) 'Removed records returned on reload.'
+    Invoke-Plan Read @{ id = 'purge-child' } BLOCKED | Out-Null
+    Save-Plan $remaining.basis $candidates[0] BLOCKED | Out-Null
     $catalog = (Invoke-Plan List $null).result
 
     [IO.File]::AppendAllText($ledger, [Environment]::NewLine)

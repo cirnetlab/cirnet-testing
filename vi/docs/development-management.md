@@ -2,6 +2,12 @@
 
 ## Quy trình cho chủ dự án và Agent
 
+Testing là hạ tầng phát triển dùng chung của CIRNETLAB. Có thể thực hiện
+thay đổi thường lệ trong phạm vi được phép theo Rules và các phép kiểm của
+kho mã. Lộ trình, mốc, kế hoạch phát triển và bước duyệt kế hoạch là tùy chọn
+cho công việc này. Khi chủ dự án chọn quản lý công việc bằng kế hoạch đã
+duyệt, áp dụng quy trình dưới đây.
+
 1. Trao đổi lộ trình, milestone và kế hoạch với AI Chat. Trong **Lộ trình &
    Kế hoạch**, chủ dự án lưu phạm vi, yêu cầu và tiêu chí nghiệm thu đã duyệt.
    Chỉ tách thêm nhiệm vụ khi việc chia nhỏ giúp triển khai.
@@ -68,19 +74,30 @@ cho từng tiêu chí. **Cần kiểm chứng lại** chỉ ra các tiêu chí c
 đã cũ. Trạng thái phê duyệt và vòng đời hiển thị riêng. Mở hồ sơ để xem yêu
 cầu, tiêu chí và lịch sử đã ghi nhận.
 
-Nhấp phải vào lộ trình, mốc hoặc kế hoạch trong **Lộ trình và kế hoạch**.
-**Lưu trữ** đưa hồ sơ đã ngừng sử dụng ra khỏi danh sách làm việc. **Xóa
-mềm** đưa hồ sơ vào cùng danh sách khôi phục với trạng thái đã xóa. Các phiên
-bản, tiến độ và bằng chứng vẫn được lưu trong sổ quản lý. Chọn **Lịch sử**
-để xem hồ sơ, rồi dùng **Khôi phục** để đưa hồ sơ về danh sách
-làm việc với trạng thái phê duyệt đã lưu.
+**Lộ trình và kế hoạch** hiển thị hồ sơ đang hoạt động và lịch sử phiên
+bản của từng hồ sơ. Nhấp phải để lưu trữ hoặc chuyển hồ sơ vào **Thùng
+rác**. Mở **Lưu trữ** trên thanh bên để tìm, lọc và xem **Hồ sơ đã lưu
+trữ** và **Thùng rác**. Có thể khôi phục hồ sơ ở cả hai mục với trạng thái
+phê duyệt đã lưu. Hồ sơ đã lưu trữ cũng có thể chuyển thẳng vào Thùng rác.
+**Nhiệm vụ lịch sử** và **Tài liệu đã nhập** trong trang Lưu trữ hiển thị
+hồ sơ Context đã ghim ở chế độ chỉ đọc.
 
 Hộp thoại xác nhận hiển thị hồ sơ, phiên bản và trạng thái đích. Lưu trữ và
 xóa bị chặn nếu còn hồ sơ con hoặc hồ sơ phụ thuộc đang hoạt động. Khôi phục
 yêu cầu hồ sơ cha và các hồ sơ được tham chiếu đang hoạt động. Xử lý các hồ
-sơ được liệt kê trước khi thử lại. Mỗi thao tác chỉ thêm một phiên bản cho hồ
+sơ được liệt kê trước khi thử lại. Mỗi thao tác có thể khôi phục chỉ thêm một phiên bản cho hồ
 sơ đã chọn. Kế hoạch không hoạt động không thể cấp ngữ cảnh thực thi đã duyệt
 hoặc nhận tiến độ mới.
+
+Trong Thùng rác, chọn một hoặc nhiều hồ sơ rồi chọn **Xóa vĩnh viễn mục
+đã chọn**. Rà soát đúng các hồ sơ rồi xác nhận. Sổ quản lý xóa hồ sơ và
+các phiên bản trong một lần cập nhật, đồng thời giữ ID để tránh cấp lại.
+Mọi hồ sơ đã chọn phải nằm trong Thùng rác. Với hồ sơ đã commit, cần
+commit thao tác chuyển vào Thùng rác trước khi xóa vĩnh viễn. Hồ sơ con
+hoặc phụ thuộc còn giữ trong bất kỳ phiên bản nào, phiên bản kế hoạch đã
+duyệt, liên kết checkpoint, tiến độ hoặc bằng chứng đã ghi đều chặn toàn
+bộ lượt xóa. Lịch sử Git, hồ sơ đã nhập, tệp checkpoint và bằng chứng
+bên ngoài vẫn có thể truy cập.
 
 Với CLI, gọi **PreviewLifecycle** với ID và thao tác, rồi gửi lại basis
 được trả về cùng ID và xác nhận của chủ dự án:
@@ -96,6 +113,12 @@ Với CLI, gọi **PreviewLifecycle** với ID và thao tác, rồi gửi lại 
 với `{"includeInactive":true}` để thấy cả hồ sơ không còn hoạt động.
 **Read** hỗ trợ xem theo ID ở mọi trạng thái. Nếu basis của sổ quản lý hoặc
 Git thay đổi, xem trước lại thao tác trước khi xác nhận.
+
+Để xóa vĩnh viễn, gọi **PreviewLifecycle** với
+`{"operation":"PermanentDelete","recordIds":["draft-1","draft-2"]}`.
+Gọi **PermanentDelete** với đúng `recordIds`, `basis` và `fingerprint`
+trả về, cùng `"confirmOwner":true`. Khóa worktree và bước đối chiếu basis
+hiện có sẽ chặn xung đột trước khi cập nhật sổ.
 
 ### Phát hành hồ sơ kế hoạch trên master
 
@@ -775,4 +798,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: b6522398e7c1d6fa63e7e6574a2337ae8513feee593adfa4d2e2c2e5eb3370e3 -->
+<!-- source-sha256: b42eb9c05a8869bbc4a51de81a734cf3a0e9a7bb76518f449c1f30cc7ddb82fb -->

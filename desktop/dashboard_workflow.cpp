@@ -187,7 +187,7 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
             && (!source.installed || QFileInfo(QDir(root).filePath("operational.json")).isFile()) ? QString{} : missing;
     };
     command.control = !planning && (action == "Cancel" || action == "Status");
-    if (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore" || action == "Publish"))
+    if (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore" || action == "PermanentDelete" || action == "Publish"))
         command.mutationKey = "planning:" + QDir::cleanPath(source.repository);
     if (action != "Run" && action != "Publish") {
         const bool readsProductInputs = !profile.isEmpty() && (action == "Discover" || action == "Preview");
@@ -220,7 +220,7 @@ DashboardProcess *invoke(QWidget *owner, const DashboardConnection &source, cons
     command.loading = loading;
     // Authorized writes and verification execution outlive the originating widget.
     const bool durable = action == "Run" || action == "Cancel" || action == "Publish"
-        || (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore"));
+        || (planning && (action == "Save" || action == "Delete" || action == "Archive" || action == "Restore" || action == "PermanentDelete"));
     QObject *processOwner = durable ? static_cast<QObject *>(QCoreApplication::instance()) : owner;
     auto *process = new DashboardProcess(std::move(command), processOwner, owner);
     QObject::connect(process, &DashboardProcess::completed, process,
@@ -520,7 +520,7 @@ QString planningDateLabel(const QString &timestamp, const QTimeZone &zone)
     return date.isValid() ? date.toString("yyyy-MM-dd HH:mm t") : timestamp;
 }
 
-enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans, History };
+enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans };
 enum PlanningColumn { RecordColumn, RepositoryColumn, DevelopmentColumn, ActionColumn };
 enum PlanningRole { RecordIdRole = Qt::UserRole, MetadataRole, RankRole, DevelopmentRole };
 
@@ -633,11 +633,11 @@ public:
 class PlanningWorkspace final : public QWidget {
 public:
     PlanningWorkspace(const DashboardConnection &source, Copy copy, QSettings &preferences, QWidget *parent,
-                      std::function<void()> changed)
-        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed))
+                      std::function<void()> changed, bool recovery)
+        : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed)), recovery_(recovery)
     {
         copy_.translations = &translations_;
-        setObjectName("planningWorkspace");
+        setObjectName(recovery_ ? "planningRecovery" : "planningWorkspace");
         auto *root = new QVBoxLayout(this);
         root->setContentsMargins(0, 0, 0, 0);
         views_ = new QStackedWidget;
@@ -653,6 +653,21 @@ public:
         controls();
         rebuildRoadmap();
         call("List", {});
+    }
+
+    void showRecovery(bool trash) {
+        if (!recovery_ || trash_ == trash) return;
+        trash_ = trash;
+        requestedRecord_.clear();
+        catalog_->clearSelection();
+        views_->setCurrentWidget(listPage_);
+        rebuildRoadmap();
+        controls();
+    }
+
+    void reload() {
+        if (busy_) reloadPending_ = true;
+        else call("List", {}, false);
     }
 
     void setRepositories(const QList<WorkspaceRepository> &bindings) {
@@ -737,6 +752,10 @@ private:
         syncOpen_ = button(actions, copy_("Git synchronization", "Đồng bộ Git"), "planGit");
         reload_ = button(actions, copy_("Refresh", "Làm mới"), "planReload");
         add_ = button(actions, copy_("+ New", "+ Thêm"), "planNew", true);
+        purge_ = button(actions, copy_("Permanently delete selected", "Xóa vĩnh viễn mục đã chọn"), "planPermanentDelete");
+        syncOpen_->setVisible(!recovery_);
+        add_->setVisible(!recovery_);
+        purge_->hide();
         layout->addLayout(actions);
         auto *filters = new DashboardControlRow;
         filters->setSpacing(7);
@@ -763,14 +782,17 @@ private:
         approvalFilter_->addItem(approvalName("draft"), "draft");
         approvalFilter_->addItem(approvalName("approved"), "approved");
         filters->addWidget(approvalFilter_);
-        lifecycleFilter_ = new DashboardComboBox;
-        lifecycleFilter_->setObjectName("planLifecycleFilter");
-        lifecycleFilter_->setAccessibleName(copy_("Filter by lifecycle", "Lọc theo vòng đời"));
-        lifecycleFilter_->addItem(copy_("All inactive records", "Mọi hồ sơ ngừng hoạt động"));
-        lifecycleFilter_->addItem(copy_("Archived", "Đã lưu trữ"), "archived");
-        lifecycleFilter_->addItem(copy_("Deleted", "Đã xóa"), "deleted");
-        filters->addWidget(lifecycleFilter_);
-        lifecycleFilter_->hide();
+        stateFilter_->setVisible(!recovery_);
+        approvalFilter_->setVisible(!recovery_);
+        if (recovery_) {
+            recoveryKind_ = new DashboardComboBox;
+            recoveryKind_->setObjectName("planRecoveryKind");
+            recoveryKind_->addItem(copy_("All record types", "Mọi loại hồ sơ"));
+            recoveryKind_->addItem(copy_("Roadmaps", "Lộ trình"), "roadmap");
+            recoveryKind_->addItem(copy_("Milestones", "Mốc"), "milestone");
+            recoveryKind_->addItem(copy_("Plans", "Kế hoạch"), "plan");
+            filters->addWidget(recoveryKind_);
+        }
         sort_ = new DashboardComboBox;
         sort_->setObjectName("planSort");
         sort_->setAccessibleName(copy_("Sort records", "Sắp xếp hồ sơ"));
@@ -784,8 +806,9 @@ private:
         tabs_->setAccessibleName(copy_("Record type and archive", "Loại hồ sơ và lưu trữ"));
         tabs_->setExpanding(false);
         tabs_->setUsesScrollButtons(true);
-        for (int i = AllRecords; i <= History; ++i) tabs_->addTab({});
+        for (int i = AllRecords; i <= Plans; ++i) tabs_->addTab({});
         layout->addWidget(tabs_);
+        tabs_->setVisible(!recovery_);
         catalog_ = new PlanningTree;
         catalog_->setObjectName("planGroupedList");
         catalog_->setColumnCount(4);
@@ -793,6 +816,7 @@ private:
         catalog_->setIconSize(QSize(17, 17));
         catalog_->setAllColumnsShowFocus(true);
         catalog_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        if (recovery_) catalog_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         catalog_->setUniformRowHeights(true);
         catalog_->setMouseTracking(true);
         catalog_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -835,17 +859,19 @@ private:
         debounce->setInterval(100);
         connect(search_, &QLineEdit::textChanged, debounce, qOverload<>(&QTimer::start));
         connect(debounce, &QTimer::timeout, this, &PlanningWorkspace::rebuildRoadmap);
-        connect(tabs_, &QTabBar::currentChanged, this, [this] {
-            const bool inactive = tabs_->currentIndex() == History;
-            stateFilter_->setVisible(!inactive);
-            approvalFilter_->setVisible(!inactive);
-            lifecycleFilter_->setVisible(inactive);
-
-            rebuildRoadmap();
-            controls();
+        connect(tabs_, &QTabBar::currentChanged, this, &PlanningWorkspace::rebuildRoadmap);
+        for (auto *filter : {repositoryFilter_, stateFilter_, approvalFilter_, recoveryKind_, sort_}) {
+            if (filter) connect(filter, &QComboBox::currentIndexChanged, this, &PlanningWorkspace::rebuildRoadmap);
+        }
+        connect(catalog_, &QTreeWidget::itemSelectionChanged, this, [this] {
+            purge_->setEnabled(!busy_ && !catalog_->selectedItems().isEmpty());
         });
-        for (auto *filter : {repositoryFilter_, stateFilter_, approvalFilter_, lifecycleFilter_, sort_})
-            connect(filter, &QComboBox::currentIndexChanged, this, &PlanningWorkspace::rebuildRoadmap);
+        connect(purge_, &QPushButton::clicked, this, [this] {
+            QStringList ids;
+            for (auto *item : catalog_->selectedItems())
+                if (!item->isHidden()) ids.append(item->data(0, RecordIdRole).toString());
+            previewPermanentDelete(ids);
+        });
         connect(reload_, &QPushButton::clicked, this, [this] { call("List", {}); });
         connect(add_, &QPushButton::clicked, this, [this] { newRecord(); });
         connect(syncOpen_, &QPushButton::clicked, this, [this] {
@@ -861,7 +887,8 @@ private:
         views_->addWidget(detailPage_);
         auto *layout = new QVBoxLayout(detailPage_);
         auto *bar = new QHBoxLayout;
-        auto *back = button(bar, copy_("Roadmap && Plans", "Lộ trình và kế hoạch"), "planBack");
+        auto *back = button(bar, recovery_ ? copy_("Archive", "Lưu trữ")
+            : copy_("Roadmap && Plans", "Lộ trình và kế hoạch"), "planBack");
         bar->addStretch();
         edit_ = button(bar, copy_("Edit", "Chỉnh sửa"), "planEdit");
         approve_ = button(bar, copy_("Approve revision", "Duyệt phiên bản"), "planApprove");
@@ -1349,11 +1376,17 @@ QString kindName(const QString &kind) const {
             menu.addSeparator();
             connect(addAction(copy_("Archive", "Lưu trữ"), "roadmapArchive"), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Archive"); });
-            connect(addAction(copy_("Delete", "Xóa mềm"), "roadmapDelete"), &QAction::triggered, &menu,
+            connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete"), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Delete"); });
         } else {
             connect(addAction(copy_("Restore", "Khôi phục"), "roadmapRestore"), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Restore"); });
+            if (recovery_ && record.value("lifecycle") == "archived")
+                connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete"), &QAction::triggered, &menu,
+                        [this, id] { previewLifecycle(id, "Delete"); });
+            if (recovery_ && record.value("lifecycle") == "deleted")
+                connect(addAction(copy_("Permanently delete…", "Xóa vĩnh viễn…"), "roadmapPermanentDelete"),
+                        &QAction::triggered, &menu, [this, id] { previewPermanentDelete({id}); });
         }
         menu.exec(globalPosition);
     }
@@ -1373,7 +1406,7 @@ QString kindName(const QString &kind) const {
             const auto result = reply.value("result").toObject();
             const auto blocked = !result.value("canApply").toBool();
             const auto title = operation == "Archive" ? copy_("Archive planning record", "Lưu trữ hồ sơ kế hoạch")
-                : operation == "Delete" ? copy_("Soft-delete planning record", "Xóa mềm hồ sơ kế hoạch")
+                : operation == "Delete" ? copy_("Move planning record to Trash", "Chuyển hồ sơ kế hoạch vào Thùng rác")
                                         : copy_("Restore planning record", "Khôi phục hồ sơ kế hoạch");
             const auto basis = result.value("basis").toString();
             if (basis.isEmpty() || result.value("id") != id) {
@@ -1412,6 +1445,76 @@ QString kindName(const QString &kind) const {
         });
     }
 
+    void previewPermanentDelete(QStringList ids) {
+        if (busy_ || ids.isEmpty()) return;
+        ids.sort();
+        busy_ = true;
+        controls();
+        status_->setText(copy_("Checking deletion eligibility…", "Đang kiểm tra điều kiện xóa…"));
+        const auto selection = QJsonArray::fromStringList(ids);
+        invoke(this, source_, copy_, Workflow::planning, "PreviewLifecycle",
+               {{"operation", "PermanentDelete"}, {"recordIds", selection}}, {},
+               [this, selection](const auto &reply, const auto &error) {
+            busy_ = false;
+            controls();
+            if (reply.value("status") != "PASS") {
+                status_->setText(responseMessage(reply, error));
+                return;
+            }
+            const auto result = reply.value("result").toObject();
+            const auto basis = result.value("basis").toString();
+            const auto records = result.value("records").toArray();
+            const auto fingerprint = result.value("fingerprint").toString();
+            if (basis.isEmpty() || fingerprint.isEmpty() || result.value("recordIds") != selection || records.size() != selection.size()) {
+                status_->setText(copy_("The deletion preview could not be verified.", "Không xác minh được bản xem trước thao tác xóa."));
+                return;
+            }
+            QStringList details;
+            for (const auto &entry : records) {
+                const auto record = entry.toObject();
+                details.append(copy_("%1 (%2) · %3 revisions", "%1 (%2) · %3 phiên bản")
+                    .arg(record.value("title").toString(), record.value("id").toString())
+                    .arg(record.value("revisionCount").toInt()));
+            }
+            const QMap<QString, QString> reasons{
+                {"trash-required", copy_("Move this record to Trash first.", "Hãy chuyển hồ sơ này vào Thùng rác trước.")},
+                {"commit-trash-first", copy_("Commit the move to Trash before permanent deletion.", "Hãy commit thao tác chuyển vào Thùng rác trước khi xóa vĩnh viễn.")},
+                {"checkpoint", copy_("A saved revision links to a checkpoint.", "Một phiên bản đã lưu liên kết với checkpoint.")},
+                {"approved-revision", copy_("A saved revision is an approved plan.", "Một phiên bản đã lưu là kế hoạch đã duyệt.")},
+                {"progress-evidence", copy_("Recorded progress or evidence must be preserved.", "Cần giữ tiến độ hoặc bằng chứng đã ghi nhận.")},
+                {"child", copy_("A retained child revision uses this parent.", "Phiên bản hồ sơ con còn giữ đang dùng hồ sơ cha này.")},
+                {"dependent", copy_("A retained revision depends on this record.", "Một phiên bản còn giữ phụ thuộc vào hồ sơ này.")},
+                {"ledger-conflict", copy_("The working ledger conflicts with its committed history.", "Sổ làm việc xung đột với lịch sử đã commit.")},
+                {"committed-reference", copy_("Committed records still reference this selection.", "Hồ sơ đã commit vẫn tham chiếu đến mục đã chọn.")}
+            };
+            for (const auto &entry : result.value("blockers").toArray()) {
+                const auto blocker = entry.toObject();
+                QStringList parts{blocker.value("id").toString(), reasons.value(blocker.value("relationship").toString()),
+                    blocker.value("sourceId").toString()};
+                if (blocker.contains("revisionNumber"))
+                    parts.append(copy_("Revision %1", "Phiên bản %1").arg(blocker.value("revisionNumber").toInt()));
+                parts.removeAll(QString{});
+                details.append(parts.join(" · "));
+            }
+            const bool allowed = result.value("canApply").toBool();
+            const auto message = allowed
+                ? copy_("Remove %1 record(s) and their revisions from the current ledger? They cannot be restored from Trash.",
+                        "Xóa %1 hồ sơ và các phiên bản khỏi sổ hiện tại? Sau đó không thể khôi phục từ Thùng rác.").arg(records.size())
+                : copy_("Permanent deletion is blocked for this selection.", "Không thể xóa vĩnh viễn các mục đã chọn.");
+            QMessageBox dialog(allowed ? QMessageBox::Warning : QMessageBox::Information,
+                copy_("Permanent deletion", "Xóa vĩnh viễn"), message,
+                allowed ? QMessageBox::Yes | QMessageBox::Cancel : QMessageBox::Ok, this);
+            dialog.setObjectName("planningPermanentDeleteConfirmation");
+            dialog.setTextFormat(Qt::PlainText);
+            dialog.setInformativeText(details.mid(0, 5).join('\n'));
+            dialog.setDetailedText(details.join('\n'));
+            dialog.setDefaultButton(allowed ? QMessageBox::Cancel : QMessageBox::Ok);
+            status_->setText(allowed ? QString{} : message);
+            if (dialog.exec() == QMessageBox::Yes && allowed)
+                call("PermanentDelete", {{"recordIds", selection}, {"basis", basis}, {"fingerprint", fingerprint}, {"confirmOwner", true}});
+        });
+    }
+
     void updateRepositoryChoices() {
         QMap<QString, QString> choices;
         const auto add = [&](const QString &repository) {
@@ -1435,12 +1538,12 @@ QString kindName(const QString &kind) const {
 
     void rebuildRoadmap() {
         const auto mode = tabs_->currentIndex();
-        const bool archived = mode == History;
+        const bool archived = recovery_;
         const auto search = search_->text().trimmed();
         const auto repoFilter = repositoryFilter_->currentData().toString();
         const auto stateFilter = archived ? QString{} : stateFilter_->currentData().toString();
         const auto approval = archived ? QString{} : approvalFilter_->currentData().toString();
-        const auto lifecycleFilter = archived ? lifecycleFilter_->currentData().toString() : QString{};
+        const auto recoveryKind = recoveryKind_ ? recoveryKind_->currentData().toString() : QString{};
         const auto sort = sort_->currentData().toString();
         auto records = planningRecords_.values();
         std::sort(records.begin(), records.end(), [&sort, mode](const auto &a, const auto &b) {
@@ -1465,7 +1568,7 @@ QString kindName(const QString &kind) const {
             return left == right ? a.value("id").toString() < b.value("id").toString() : left < right;
         });
 
-        std::array<int, 5> counts{};
+        std::array<int, 4> counts{};
         QHash<QString, int> children;
         QSet<QString> matches;
         for (const auto &row : std::as_const(records)) {
@@ -1486,26 +1589,26 @@ QString kindName(const QString &kind) const {
                     .contains(search, Qt::CaseInsensitive))) continue;
             if (active && ((!approval.isEmpty() && (type != Plans || row.value("status") != approval))
                 || (!stateFilter.isEmpty() && (type != Plans || development != stateFilter)))) continue;
-            if (!active && !lifecycleFilter.isEmpty() && lifecycleFilter != lifecycle) continue;
             if (active) {
                 ++counts[AllRecords];
                 ++counts[type];
-            } else ++counts[History];
-            if ((archived && !active) || (!archived && active && (mode == AllRecords || mode == type))) matches.insert(id);
+            }
+            if ((archived && lifecycle == (trash_ ? "deleted" : "archived") && (recoveryKind.isEmpty() || recoveryKind == kind))
+                || (!archived && active && (mode == AllRecords || mode == type))) matches.insert(id);
         }
 
         const QStringList tabs{copy_("All records", "Mọi hồ sơ"), copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
-            copy_("Plans", "Kế hoạch"), copy_("History", "Lịch sử")};
+            copy_("Plans", "Kế hoạch")};
         const QList<DashboardGlyph> glyphs{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
-            DashboardGlyph::List, DashboardGlyph::History};
-        for (int i = AllRecords; i <= History; ++i) {
+            DashboardGlyph::List};
+        for (int i = AllRecords; i <= Plans; ++i) {
             tabs_->setTabText(i, tabs.at(i) + "  " + QString::number(counts.at(i)));
             tabs_->setTabIcon(i, dashboardOutlineIcon(glyphs.at(i), palette().color(QPalette::WindowText)));
         }
         const auto count = matches.size();
         const bool filtering = !search.isEmpty() || !repoFilter.isEmpty() || !stateFilter.isEmpty() || !approval.isEmpty();
         auto shown = matches;
-        if (mode == AllRecords) {
+        if (!archived && mode == AllRecords) {
             for (const auto &id : std::as_const(matches)) {
                 auto parent = planningRecords_.value(id).value("parentId").toString();
                 while (planningRecords_.contains(parent) && !shown.contains(parent)
@@ -1517,6 +1620,9 @@ QString kindName(const QString &kind) const {
         }
 
         const auto selected = catalog_->currentItem() ? catalog_->currentItem()->data(0, RecordIdRole).toString() : QString{};
+        QSet<QString> selection;
+        if (archived)
+            for (auto *item : catalog_->selectedItems()) selection.insert(item->data(0, RecordIdRole).toString());
         const int scroll = catalog_->verticalScrollBar()->value();
         const QSignalBlocker quiet(catalog_);
         catalog_->setUpdatesEnabled(false);
@@ -1536,7 +1642,7 @@ QString kindName(const QString &kind) const {
             const auto kind = record.value("kind").toString();
             const auto parentId = record.value("parentId").toString();
             auto *item = items_.value(id);
-            auto *parent = mode == AllRecords && shown.contains(parentId) && shown.contains(id) ? items_.value(parentId) : nullptr;
+            auto *parent = !archived && mode == AllRecords && shown.contains(parentId) && shown.contains(id) ? items_.value(parentId) : nullptr;
             if (item->parent() != parent) {
                 if (auto *previous = item->parent()) previous->takeChild(previous->indexOfChild(item));
                 else catalog_->takeTopLevelItem(catalog_->indexOfTopLevelItem(item));
@@ -1601,7 +1707,15 @@ QString kindName(const QString &kind) const {
         catalog_->sortItems(RecordColumn, Qt::AscendingOrder);
         for (const auto &id : std::as_const(shown))
             items_.value(id)->setExpanded(filtering || !collapsed_.contains(id));
-        if (auto *item = items_.value(selected); item && !item->isHidden()) catalog_->setCurrentItem(item);
+        if (auto *item = items_.value(selected); item && !item->isHidden())
+            catalog_->setCurrentItem(item, 0, archived ? QItemSelectionModel::NoUpdate : QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        if (archived) {
+            catalog_->clearSelection();
+            for (const auto &id : selection)
+                if (auto *item = items_.value(id); item && !item->isHidden()) item->setSelected(true);
+            purge_->setVisible(trash_);
+            purge_->setEnabled(!busy_ && !catalog_->selectedItems().isEmpty());
+        }
         catalog_->setUpdatesEnabled(true);
         catalog_->doItemsLayout();
         catalog_->verticalScrollBar()->setValue(scroll);
@@ -1880,9 +1994,11 @@ QString synchronizationDetails(const QJsonObject &result) const {
         }
         for (const auto &value : result.value("changes").toArray()) {
             const auto change = value.toObject();
-            lines << change.value("title").toString() + " · " + change.value("id").toString()
-                + "\n" + copy_("Revisions: %1  ·  Progress entries: %2", "Phiên bản: %1  ·  Mục tiến độ: %2")
+            const auto description = change.value("permanentlyDeleted").toBool()
+                ? copy_("Permanently removed from the ledger", "Đã xóa vĩnh viễn khỏi sổ")
+                : copy_("Revisions: %1  ·  Progress entries: %2", "Phiên bản: %1  ·  Mục tiến độ: %2")
                     .arg(valuesText(change.value("revisionNumbers").toArray()), valuesText(change.value("progressIds").toArray()));
+            lines << change.value("title").toString() + " · " + change.value("id").toString() + "\n" + description;
         }
         return lines.join("\n\n");
     }
@@ -1894,7 +2010,8 @@ QString synchronizationDetails(const QJsonObject &result) const {
         const bool writable = !busy_ && !basis_.isEmpty() && !needsReview_;
         reload_->setEnabled(!busy_);
         // Cached records and local filters remain available while the CLI is running.
-        add_->setEnabled(!busy_ && !catalogBasis_.isEmpty() && tabs_->currentIndex() != History);
+        add_->setEnabled(!busy_ && !catalogBasis_.isEmpty() && !recovery_);
+        purge_->setEnabled(!busy_ && !catalog_->selectedItems().isEmpty());
         syncOpen_->setEnabled(!busy_);
         edit_->setVisible(loadedActive_);
         edit_->setEnabled(writable);
@@ -1915,11 +2032,19 @@ QString synchronizationDetails(const QJsonObject &result) const {
         status_->setText(copy_("Reading planning records…", "Đang đọc hồ sơ kế hoạch…"));
         auto query = request;
         if (action == "List") {
-            query.insert("includeInactive", true);
+            query.insert("includeInactive", recovery_);
             query.insert("summaryOnly", true);
         }
-        invoke(this, source_, copy_, Workflow::planning, action, query, {}, [this, action, edit, notice](const auto &response, const auto &error) {
+        const bool fromTrash = trash_;
+        invoke(this, source_, copy_, Workflow::planning, action, query, {}, [this, action, edit, notice, fromTrash](const auto &response, const auto &error) {
             busy_ = false;
+            if (action == "Read" && recovery_ && fromTrash != trash_) {
+                status_->clear();
+                controls();
+                openRequestedRecord();
+                if (!busy_ && std::exchange(reloadPending_, false)) reload();
+                return;
+            }
             const auto result = response.value("result").toObject();
             status_->setText(responseMessage(response, error));
             if (response.value("status") == "PASS") {
@@ -1951,6 +2076,10 @@ QString synchronizationDetails(const QJsonObject &result) const {
                         return;
                     }
                     rebuildRoadmap();
+                } else if (action == "PermanentDelete") {
+                    views_->setCurrentWidget(listPage_);
+                    call("List", {}, false, copy_("Selected records permanently deleted.", "Đã xóa vĩnh viễn các hồ sơ đã chọn."));
+                    return;
                 } else {
                     showRecord(result, false);
                     const auto record = result.value("record").toObject();
@@ -1977,6 +2106,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
             }
             controls();
             openRequestedRecord();
+            if (!busy_ && std::exchange(reloadPending_, false)) reload();
         });
     }
 
@@ -1984,6 +2114,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
     Copy copy_;
     QSettings &preferences_;
     std::function<void()> changed_;
+    bool recovery_ = false, trash_ = false, reloadPending_ = false;
     QByteArray displayZone_;
     QHash<QString, QString> translations_;
     QString requestedRecord_, basis_, catalogBasis_;
@@ -2004,12 +2135,13 @@ QString synchronizationDetails(const QJsonObject &result) const {
     QLabel *detailTitle_ = nullptr, *detailMeta_ = nullptr, *editorHeading_ = nullptr, *status_ = nullptr;
     QTreeWidget *catalog_ = nullptr;
     QWidget *parentLabel_ = nullptr, *stateLabel_ = nullptr;
-    QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *lifecycleFilter_ = nullptr, *sort_ = nullptr;
+    QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *recoveryKind_ = nullptr, *sort_ = nullptr;
     QComboBox *repositoryFilter_ = nullptr, *approvalFilter_ = nullptr;
     QLineEdit *search_ = nullptr, *id_ = nullptr, *title_ = nullptr, *order_ = nullptr;
     QPlainTextEdit *description_ = nullptr;
     PlanScopeEditor *scopeEditor_ = nullptr;
     QPushButton *add_ = nullptr, *reload_ = nullptr, *save_ = nullptr, *edit_ = nullptr, *review_ = nullptr, *approve_ = nullptr;
+    QPushButton *purge_ = nullptr;
     QDialog *syncDialog_ = nullptr;
     QLabel *syncState_ = nullptr, *syncEmpty_ = nullptr;
     QListWidget *pending_ = nullptr;
@@ -5394,9 +5526,19 @@ DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection 
 }
 
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
-                               QWidget *parent, std::function<void()> changed)
+                               QWidget *parent, std::function<void()> changed, bool recovery)
 {
-    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed));
+    return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed), recovery);
+}
+
+void showPlanningRecovery(QWidget *workspace, bool trash)
+{
+    if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace)) planning->showRecovery(trash);
+}
+
+void reloadPlanningWorkspace(QWidget *workspace)
+{
+    if (auto *planning = dynamic_cast<PlanningWorkspace *>(workspace)) planning->reload();
 }
 
 void focusPlanningRecord(QWidget *workspace, const QString &id)
@@ -5413,10 +5555,8 @@ void setPlanningRepositories(QWidget *workspace, const QList<WorkspaceRepository
 
 void retranslatePlanningWorkspace(QWidget *workspace, bool vietnamese)
 {
-    for (auto *child : workspace->findChildren<QWidget *>(QString{}, Qt::FindDirectChildrenOnly))
+    for (auto *child : workspace->findChildren<QWidget *>())
         if (auto *planning = dynamic_cast<PlanningWorkspace *>(child)) planning->retranslate(vietnamese);
-    if (auto *archive = workspace->findChild<QPushButton *>("legacyTaskRecords"))
-        archive->setText(Copy{vietnamese}("Browse historical task records", "Xem hồ sơ nhiệm vụ lịch sử"));
 }
 
 namespace {

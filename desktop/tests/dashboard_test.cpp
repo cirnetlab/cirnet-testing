@@ -3902,8 +3902,9 @@ void DashboardTest::developmentOverview()
     QCOMPARE(nav->currentRow(), 8);
     QCOMPARE(window.findChild<QTabWidget *>("reportTabs")->currentIndex(), 1);
     nav->setCurrentRow(0);
-    history->menu()->findChild<QAction *>("Tasks")->trigger();
-    QCOMPARE(nav->currentRow(), 3);
+    history->menu()->findChild<QAction *>("ArchiveHub")->trigger();
+    QCOMPARE(nav->currentRow(), 10);
+    QCOMPARE(window.findChild<QTabWidget *>("archiveTabs")->currentIndex(), 0);
     nav->setCurrentRow(11);
     window.findChild<QAbstractButton *>("settingsDark")->click();
     auto *vietnamese = window.findChild<QComboBox *>("settingsLanguage");
@@ -4221,9 +4222,8 @@ void DashboardTest::planningTree()
     QVERIFY2(readableRow(row("plan-1")), "Selecting a plan must keep both its title and metadata legible");
     auto *tab = window.findChild<QTabBar *>("planListTabs");
     QVERIFY(tab->tabText(3).endsWith("400"));
-    tab->setCurrentIndex(4);
-    QVERIFY2(readableRow(row("retired-roadmap")), "Archived rows must stay legible with selection focus");
-    tab->setCurrentIndex(0);
+    QCOMPARE(tab->count(), 4);
+    QVERIFY(!row("retired-roadmap") || row("retired-roadmap")->isHidden());
     filters->setCurrentIndex(filters->findData("cirnetlab/cirnet-testing"));
     QVERIFY(!row("plan-0")->isHidden() && !row("plan-1")->isHidden() && row("plan-399")->isHidden());
     QVERIFY(tab->tabText(3).endsWith("399"));

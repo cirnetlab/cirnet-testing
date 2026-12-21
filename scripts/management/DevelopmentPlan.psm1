@@ -329,12 +329,19 @@ function Assert-PlanTimestamp($Value) {
 }
 
 function Assert-PlanLedger($Ledger) {
-    Assert-PlanFields $Ledger @('schemaVersion', 'records', 'progress') 'ledger'
+    Assert-PlanFields $Ledger @('schemaVersion', 'records', 'progress', 'retiredIds') 'ledger'
     if ($Ledger['schemaVersion'] -isnot [int] -or $Ledger['schemaVersion'] -ne 1 -or
         $Ledger['records'] -isnot [array] -or $Ledger['progress'] -isnot [array]) {
         Stop-PlanOperation 'Plan ledger schema is unsupported.'
     }
-    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $retired = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($Ledger.Contains('retiredIds')) {
+        if ($Ledger.retiredIds -isnot [array]) { Stop-PlanOperation 'retiredIds must be an array.' }
+        foreach ($id in $Ledger.retiredIds) {
+            if (!$retired.Add((Get-PlanId $id 'retired ID'))) { Stop-PlanOperation 'Retired IDs must be unique.' }
+        }
+    }
+    $ids = [Collections.Generic.HashSet[string]]::new($retired, [StringComparer]::Ordinal)
     foreach ($row in $Ledger.records) {
         Assert-PlanFields $row @('versions') 'revision history'
         if ($row['versions'] -isnot [array] -or $row.versions.Count -eq 0) {
@@ -350,6 +357,9 @@ function Assert-PlanLedger($Ledger) {
             }
             Assert-PlanTimestamp $version['savedAt']
             $normalized = ConvertTo-PlanRecord $version['record']
+            if ($retired.Contains([string]$normalized.parentId) -or $retired.Overlaps([string[]]$normalized.dependencies)) {
+                Stop-PlanOperation 'A retained revision references a permanently deleted record.'
+            }
             if ($null -eq $first) {
                 $first = $normalized
                 if (-not $ids.Add($first.id)) { Stop-PlanOperation 'Plan IDs must be unique.' }
@@ -359,8 +369,10 @@ function Assert-PlanLedger($Ledger) {
             }
             if ($version.Contains('lifecycle')) {
                 $lifecycle = $version.lifecycle
+                $from = if ($previous) { Get-PlanLifecycle $previous }
                 if ($lifecycle -cnotin @('active', 'archived', 'deleted') -or $lifecycle -isnot [string] -or
-                    $null -eq $previous -or ((Get-PlanLifecycle $previous) -ceq 'active') -eq ($lifecycle -ceq 'active') -or
+                    $null -eq $previous -or (($from -ceq 'active') -eq ($lifecycle -ceq 'active') -and
+                        -not ($from -ceq 'archived' -and $lifecycle -ceq 'deleted')) -or
                     (Get-ContinuityValueHash $previous.record) -cne (Get-ContinuityValueHash $normalized)) {
                     Stop-PlanOperation 'Invalid lifecycle transition in plan revision history.'
                 }
@@ -481,12 +493,61 @@ function Get-PlanProgressKey($Progress) {
     "$($Progress.planId)/$($Progress.entry.id)"
 }
 
-function Get-PlanLedgerDelta($Before, $After) {
+function Get-PlanRetirementBlockers($Before, $After, [string[]]$Ids, [switch]$ValidatedTransitions) {
+    $selected = [Collections.Generic.HashSet[string]]::new($Ids, [StringComparer]::Ordinal)
+    $beforeIndex = Get-RecordIndex $Before
+    foreach ($id in $Ids) {
+        $row = $beforeIndex[$id]
+        if (!$row) { continue }
+        if (!$ValidatedTransitions -and (Get-PlanLifecycle $row.versions[-1]) -cne 'deleted') {
+            @{ id = $id; relationship = 'trash-required' }
+        }
+        if ($row.versions.record.checkpointKey | Where-Object { $_ } | Select-Object -First 1) {
+            @{ id = $id; relationship = 'checkpoint' }
+        }
+        if ($row.versions.record | Where-Object { $_.kind -ceq 'plan' -and $_.status -ceq 'approved' } | Select-Object -First 1) {
+            @{ id = $id; relationship = 'approved-revision' }
+        }
+    }
+    foreach ($event in $Before.progress) {
+        if ($selected.Contains($event.planId)) {
+            @{ id = $event.planId; relationship = 'progress-evidence'; sourceId = $event.entry.id }
+        }
+    }
+    foreach ($row in $After.records) {
+        foreach ($version in $row.versions) {
+            $record = $version.record
+            if ($selected.Contains([string]$record.parentId)) {
+                @{ id = $record.parentId; relationship = 'child'; sourceId = $record.id; revisionNumber = $version.revisionNumber }
+            }
+            foreach ($id in $record.dependencies) {
+                if ($selected.Contains($id)) {
+                    @{ id = $id; relationship = 'dependent'; sourceId = $record.id; revisionNumber = $version.revisionNumber }
+                }
+            }
+        }
+    }
+}
+
+function Get-PlanLedgerDelta($Before, $After, [switch]$ValidatedTransitions) {
     $previous = Get-RecordIndex $Before
     $current = Get-RecordIndex $After
     $changes = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+    $oldRetired = @(if ($Before.Contains('retiredIds')) { $Before.retiredIds })
+    $newRetired = @(if ($After.Contains('retiredIds')) { $After.retiredIds })
+    if ($oldRetired | Where-Object { $_ -cnotin $newRetired } | Select-Object -First 1) { return }
+    $retired = @($newRetired | Where-Object { $_ -cnotin $oldRetired })
+    if ($retired.Count -and (Get-PlanRetirementBlockers $Before $After $retired -ValidatedTransitions:$ValidatedTransitions | Select-Object -First 1)) { return }
+    foreach ($id in $retired) {
+        $title = if ($previous.Contains($id)) { $previous[$id].versions[-1].record.title } else { $id }
+        $changes[$id] = [ordered]@{
+            id = $id; title = $title; revisionCount = 0; revisionNumbers = @(); progressCount = 0; progressIds = @()
+            permanentlyDeleted = $true
+        }
+    }
     foreach ($id in $previous.psbase.Keys) {
         $old = $previous[$id].versions
+        if ($id -cin $retired) { continue }
         if (-not $current.Contains($id) -or $current[$id].versions.Count -lt $old.Count) { return }
         for ($i = 0; $i -lt $old.Count; $i++) {
             if ((Get-ContinuityValueHash $old[$i]) -cne (Get-ContinuityValueHash $current[$id].versions[$i])) { return }
@@ -979,7 +1040,9 @@ function Get-PlanLifecyclePreview($State, $Index, [string]$Id, [string]$Operatio
     $record = $version.record
     $current = Get-PlanLifecycle $version
     $target = $lifecycleTargets[$Operation]
-    $valid = if ($Operation -ceq 'Restore') { $current -cne 'active' } else { $current -ceq 'active' }
+    $valid = if ($Operation -ceq 'Restore') { $current -cne 'active' }
+    elseif ($Operation -ceq 'Delete') { $current -cne 'deleted' }
+    else { $current -ceq 'active' }
     $blockers = @(
         if ($valid -and $Operation -ceq 'Restore') {
             foreach ($requiredId in @($record.parentId) + $record.dependencies) {
@@ -1013,6 +1076,52 @@ function Get-PlanLifecyclePreview($State, $Index, [string]$Id, [string]$Operatio
 function Assert-PlanBasis($Request, $State) {
     if ($Request['basis'] -isnot [string] -or $Request['basis'] -cne $State.basis) {
         Stop-PlanOperation 'The ledger or Git basis changed. Refresh and retry against the exact current basis.' 'BLOCKED'
+    }
+}
+
+function Get-PlanPermanentDelete($State, $Index, $Request) {
+    $ids = @(foreach ($value in (Get-PlanArray $Request['recordIds'] 'recordIds' 1024)) {
+        Get-PlanId $value 'record ID'
+    })
+    Assert-UniqueValues $ids 'recordIds'
+    if (!$ids.Count) { Stop-PlanOperation 'Select at least one record in Trash.' }
+    foreach ($id in $ids) {
+        if (!$Index.Contains($id)) { Stop-PlanOperation 'A selected record no longer exists. Refresh Trash.' 'BLOCKED' }
+    }
+    $ids = Get-SortedPlanValues $ids
+    $retired = @(if ($State.ledger.Contains('retiredIds')) { $State.ledger.retiredIds })
+    $ledger = [ordered]@{
+        schemaVersion = 1
+        records = @($State.ledger.records | Where-Object { $_.versions[-1].record.id -cnotin $ids })
+        progress = $State.ledger.progress
+        retiredIds = Get-SortedPlanValues ($retired + $ids)
+    }
+    $committed = Get-RecordIndex $State.baseLedger
+    $blockers = @(
+        Get-PlanRetirementBlockers $State.ledger $ledger $ids
+        foreach ($id in $ids) {
+            if ($committed.Contains($id) -and (Get-PlanLifecycle $committed[$id].versions[-1]) -cne 'deleted') {
+                @{ id = $id; relationship = 'commit-trash-first' }
+            }
+        }
+        if ($null -eq $State.delta) { @{ id = ''; relationship = 'ledger-conflict' } }
+    )
+    if (!$blockers.Count) {
+        Assert-PlanLedger $ledger
+        if ($null -eq (Get-PlanLedgerDelta $State.baseLedger $ledger)) {
+            $blockers = @(@{ id = ''; relationship = 'committed-reference' })
+        }
+    }
+    @{
+        ledger = $ledger
+        preview = [ordered]@{
+            recordIds = $ids; basis = $State.basis; canApply = !$blockers.Count; blockers = $blockers
+            fingerprint = Get-ContinuityValueHash @{ basis = $State.basis; recordIds = $ids; operation = 'PermanentDelete' }
+            records = @(foreach ($id in $ids) {
+                $row = $Index[$id]
+                @{ id = $id; title = $row.versions[-1].record.title; revisionCount = $row.versions.Count }
+            })
+        }
     }
 }
 
@@ -1139,6 +1248,7 @@ function Select-PlanPublication($State, [string[]]$Ids) {
     $baseIndex = Get-RecordIndex $State.baseLedger
     $currentIndex = Get-RecordIndex $State.ledger
     $records = @(foreach ($id in $baseIndex.psbase.Keys) {
+        if ($selection.Contains($id) -and !$currentIndex.Contains($id)) { continue }
         if ($selection.Contains($id)) { $currentIndex[$id] } else { $baseIndex[$id] }
     })
     $records += @(foreach ($id in $currentIndex.psbase.Keys) {
@@ -1150,8 +1260,16 @@ function Select-PlanPublication($State, [string[]]$Ids) {
         }
     })
     $ledger = [ordered]@{ schemaVersion = 1; records = $records; progress = $progress }
+    $retired = @(if ($State.baseLedger.Contains('retiredIds')) { $State.baseLedger.retiredIds })
+    if ($State.ledger.Contains('retiredIds')) {
+        $retired += @($State.ledger.retiredIds | Where-Object { $_ -cnotin $retired -and $selection.Contains($_) })
+    }
+    if ($retired.Count) { $ledger['retiredIds'] = Get-SortedPlanValues $retired }
     try { Assert-PlanLedger $ledger }
     catch { Stop-PlanOperation 'The selected records do not form a valid ledger. Include their required parent or dependency changes and preview again.' 'BLOCKED' }
+    if ($null -eq (Get-PlanLedgerDelta $State.baseLedger $ledger)) {
+        Stop-PlanOperation 'The selected changes would remove referenced records or protected history.' 'BLOCKED'
+    }
     $ledger
 }
 
@@ -1185,7 +1303,7 @@ function Get-PlanPushLedger($Repository, $State, [string[]]$Commits) {
         }
         $prior = $ledger
     }
-    @{ ledger = $prior; delta = Get-PlanLedgerDelta $before $prior }
+    @{ ledger = $prior; delta = Get-PlanLedgerDelta $before $prior -ValidatedTransitions }
 }
 
 function Get-PlanPublicationPreview($Repository, $State, $Request, [bool]$Isolated) {
@@ -1383,8 +1501,6 @@ function Test-PlanCommittedHistory($Repository, $Request) {
     if (-not (Test-PlanAncestor $Repository $base $head)) {
         Stop-PlanOperation 'The ledger validation base is outside the selected commit history.' 'BLOCKED'
     }
-    $delta = Get-PlanLedgerDelta (Get-CommitPlanLedger $Repository $base) (Get-CommitPlanLedger $Repository $head -Required)
-    if ($null -eq $delta) { Stop-PlanOperation 'The final ledger rewrites or omits existing revisions or progress.' }
     $edges = (Invoke-ContinuityGit $Repository.root @('log', '--format=%H %P', '--full-history', '--reverse',
         '--diff-merges=first-parent', "$base..$head", '--', $ledgerPath)).Text -split '\r?\n'
     foreach ($edge in $edges) {
@@ -1397,6 +1513,8 @@ function Test-PlanCommittedHistory($Repository, $Request) {
             Stop-PlanOperation "Commit $commit rewrites or omits existing planning revisions or progress."
         }
     }
+    $delta = Get-PlanLedgerDelta (Get-CommitPlanLedger $Repository $base) (Get-CommitPlanLedger $Repository $head -Required) -ValidatedTransitions
+    if ($null -eq $delta) { Stop-PlanOperation 'The final ledger rewrites or omits existing revisions or progress.' }
     @{ baseRevision = $base; revision = $head; sourcePath = $ledgerPath }
 }
 
@@ -1425,7 +1543,16 @@ function Invoke-PlanAction($Repository, [string]$Action, $Request, [bool]$Owner,
             }
         }
         'PreviewLifecycle' {
-            Assert-PlanFields $Request @('id', 'operation') 'PreviewLifecycle request'
+            $fields = if ($Request -is [Collections.IDictionary] -and $Request['operation'] -ceq 'PermanentDelete') {
+                @('recordIds', 'operation')
+            } else { @('id', 'operation') }
+            Assert-PlanFields $Request $fields 'PreviewLifecycle request'
+        }
+        'PermanentDelete' {
+            Assert-PlanFields $Request @('recordIds', 'basis', 'fingerprint', 'confirmOwner') 'PermanentDelete request'
+            if ($Request['confirmOwner'] -isnot [bool] -or !$Request['confirmOwner']) {
+                Stop-PlanOperation 'Permanent deletion requires explicit confirmation of the reviewed selection.' 'BLOCKED'
+            }
         }
         { $_ -cin @('Archive', 'Delete', 'Restore') } {
             Assert-PlanFields $Request @('id', 'basis', 'confirmOwner') "$Action request"
@@ -1453,7 +1580,7 @@ function Invoke-PlanAction($Repository, [string]$Action, $Request, [bool]$Owner,
         }
         'Export' { Assert-PlanFields $Request @('publishedRevision') 'Export request' }
     }
-    $writes = $Action -in @('Save', 'RecordProgress', 'Archive', 'Delete', 'Restore')
+    $writes = $Action -in @('Save', 'RecordProgress', 'Archive', 'Delete', 'Restore', 'PermanentDelete')
     $mutex = if ($writes) { Lock-PlanWorktree $Repository.root }
     try {
         if ($writes) { Assert-PlanWriteScope $Repository $Isolated }
@@ -1516,9 +1643,25 @@ function Invoke-PlanAction($Repository, [string]$Action, $Request, [bool]$Owner,
                 }
             }
             'PreviewLifecycle' {
+                if ($Request['operation'] -ceq 'PermanentDelete') {
+                    return (Get-PlanPermanentDelete $state $index $Request).preview
+                }
                 $id = Get-PlanId $Request['id'] 'id'
                 $operation = Get-PlanChoice $Request['operation'] 'operation' @('Archive', 'Delete', 'Restore')
                 return Get-PlanLifecyclePreview $state $index $id $operation
+            }
+            'PermanentDelete' {
+                Assert-PlanBasis $Request $state
+                $operation = Get-PlanPermanentDelete $state $index $Request
+                if ($Request['fingerprint'] -cne $operation.preview.fingerprint) {
+                    Stop-PlanOperation 'The exact deletion preview no longer matches the selection. Review a fresh preview.' 'BLOCKED'
+                }
+                if (!$operation.preview.canApply) {
+                    Stop-PlanOperation 'The selection contains protected records or retained references. Review a fresh deletion preview.' 'BLOCKED'
+                }
+                $state.ledger = $operation.ledger
+                $saved = Write-PlanState $Repository $state
+                return @{ basis = $saved.basis; removedRecordIds = $operation.preview.recordIds }
             }
             { $_ -cin @('Archive', 'Delete', 'Restore') } {
                 Assert-PlanBasis $Request $state
@@ -1545,6 +1688,9 @@ function Invoke-PlanAction($Repository, [string]$Action, $Request, [bool]$Owner,
                 $id = $record.id
                 $row = $index[$id]
                 if ($null -eq $row) {
+                    if ($state.ledger.Contains('retiredIds') -and $id -cin $state.ledger.retiredIds) {
+                        Stop-PlanOperation 'This ID belongs to a permanently deleted record. Choose a new ID.' 'BLOCKED'
+                    }
                     $row = [ordered]@{ versions = @() }
                     $state.ledger.records += $row
                     $index[$id] = $row

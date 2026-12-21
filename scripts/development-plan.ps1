@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('List', 'Read', 'Save', 'Context', 'RecordProgress', 'SyncStatus', 'PreviewPublication', 'Publish', 'Export', 'ValidateHistory', 'PreviewLifecycle', 'Delete', 'Archive', 'Restore')] [string]$Action,
+    [Parameter(Mandatory)] [ValidateSet('List', 'Read', 'Save', 'Context', 'RecordProgress', 'SyncStatus', 'PreviewPublication', 'Publish', 'Export', 'ValidateHistory', 'PreviewLifecycle', 'Delete', 'Archive', 'Restore', 'PermanentDelete')] [string]$Action,
     [Parameter(Mandatory)] [string]$Repository,
     [string]$RequestFile,
     [switch]$ConfirmOwner,
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'management/DevelopmentPlan.psm1')
 
-$actionName = @('List', 'Read', 'Save', 'Context', 'RecordProgress', 'SyncStatus', 'PreviewPublication', 'Publish', 'Export', 'ValidateHistory', 'PreviewLifecycle', 'Delete', 'Archive', 'Restore') -eq $Action
+$actionName = @('List', 'Read', 'Save', 'Context', 'RecordProgress', 'SyncStatus', 'PreviewPublication', 'Publish', 'Export', 'ValidateHistory', 'PreviewLifecycle', 'Delete', 'Archive', 'Restore', 'PermanentDelete') -eq $Action
 $reply = [ordered]@{ schemaVersion = 1; action = [string]$actionName; repository = $null; status = 'PASS'; result = $null }
 try {
     $request = $null
