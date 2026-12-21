@@ -749,6 +749,8 @@ void DashboardSupportTest::nativePlanningLayouts()
     const DashboardConnection connection{repository, qEnvironmentVariable("CIRNET_DASHBOARD_REVISION"),
         qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), qEnvironmentVariable("CIRNET_DASHBOARD_SHELL")};
     QVERIFY(output.exists());
+    bool fontOverride = false;
+    const auto interfaceSize = qEnvironmentVariableIntValue("CIRNET_DASHBOARD_PLANNING_FONT_SIZE", &fontOverride);
 
     for (const bool vietnamese : {false, true}) {
         for (const bool light : {true, false}) {
@@ -758,7 +760,7 @@ void DashboardSupportTest::nativePlanningLayouts()
             preferences.setValue("vietnamese", vietnamese);
             preferences.setValue("light", light);
             preferences.setValue("appearance/mode", light ? "light" : "dark");
-            preferences.setValue("fontSize", 12);
+            preferences.setValue("fontSize", fontOverride ? interfaceSize : 12);
             Dashboard window(connection, preferences);
             window.resize(1080, 720);
             window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
@@ -792,10 +794,18 @@ void DashboardSupportTest::nativePlanningLayouts()
             QVERIFY(fitsCombo(status));
             QVERIFY(fitsCombo(sort));
             QVERIFY(fitsCombo(window.findChild<QComboBox *>("planRepositoryFilter")));
+            const auto *header = list->header();
+            QTRY_VERIFY(header->sectionSize(2) >=
+                header->fontMetrics().horizontalAdvance(list->headerItem()->text(2)) + 12);
             const auto verifiedRow = row("development-management-cutover");
             QVERIFY(verifiedRow);
             QVERIFY(list->visualItemRect(verifiedRow).height() >= list->fontMetrics().height() * 2);
             QVERIFY(!verifiedRow->text(2).isEmpty());
+            list->setCurrentItem(verifiedRow);
+            list->scrollToItem(verifiedRow);
+            QTest::mouseMove(kind, kind->tabRect(1).center());
+            QCOMPARE(kind->currentIndex(), 0);
+            QVERIFY(screenshot(window, output, "interaction-" + tag + ".png"));
             auto *reload = window.findChild<QPushButton *>("planReload");
             reload->click();
             QVERIFY(list->isEnabled());

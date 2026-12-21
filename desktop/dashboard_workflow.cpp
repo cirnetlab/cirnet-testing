@@ -1,6 +1,7 @@
 
 #include "dashboard_workflow.h"
 #include "dashboard_columns.h"
+#include "dashboard_color_contrast.h"
 #include "dashboard_status.h"
 #include "dashboard_typography.h"
 #include "dashboard_process.h"
@@ -38,7 +39,10 @@
 #include <QMap>
 #include <QMessageBox>
 #include <QMenu>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPixmapCache>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
 #include <QTimeZone>
@@ -522,7 +526,7 @@ QString planningDateLabel(const QString &timestamp, const QTimeZone &zone)
 
 enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans };
 enum PlanningColumn { RecordColumn, RepositoryColumn, DevelopmentColumn, ActionColumn };
-enum PlanningRole { RecordIdRole = Qt::UserRole, MetadataRole, RankRole, DevelopmentRole };
+enum PlanningRole { RecordIdRole = Qt::UserRole, MetadataRole, RankRole, DevelopmentRole, PlanningIconRole };
 
 class PlanningItem final : public QTreeWidgetItem {
 public:
@@ -531,12 +535,192 @@ public:
     }
 };
 
+enum PlanningIcon { LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon, PlanIcon, RightIcon, DownIcon, ActionsIcon };
+
+void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, const QColor &ink)
+{
+    // Use a shared stroke and view box in both the filter bar and the tree.
+    static constexpr std::array paths{
+        "M2 7 10 2l8 5-8 5z M2 10l8 5 8-5 M2 13l8 5 8-5",
+        "M2 4l5-2 6 2 5-2v14l-5 2-6-2-5 2z M7 2v14 M13 4v14",
+        "M4 18V2 M4 4c5-5 8 4 13 0v9c-5 4-8-5-13 0",
+        "M6 5h12 M6 10h12 M6 15h12 M2 5h.1 M2 10h.1 M2 15h.1",
+        "M6 4H4v14h12V4h-2 M7 2h6v4H7z M7 10h6 M7 14h6",
+        "M8 5l5 5-5 5", "M5 8l5 5 5-5",
+        "M4 10h.1 M10 10h.1 M16 10h.1"
+    };
+    const auto dpr = painter->device()->devicePixelRatioF();
+    // A square raster target keeps stroke width and alignment consistent at fractional DPI.
+    const int pixels = qMax(1, qRound(qMin(area.width(), area.height()) * dpr));
+    const auto color = ink.name();
+    const auto key = QStringLiteral("planning-svg/%1/%2/%3").arg(icon).arg(pixels).arg(color);
+    QPixmap pixmap;
+    if (!QPixmapCache::find(key, &pixmap)) {
+        const auto svg = QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' width='%1' height='%1' "
+            "viewBox='0 0 20 20'><path d='%2' fill='none' stroke='%3' stroke-width='%4' "
+            "stroke-linecap='round' stroke-linejoin='round'/></svg>")
+            .arg(pixels).arg(QString::fromLatin1(paths[icon]), color, icon == ActionsIcon ? "2.6" : "1.7");
+        if (pixmap.loadFromData(svg.toUtf8(), "SVG")) QPixmapCache::insert(key, pixmap);
+    }
+    if (!pixmap.isNull()) {
+        painter->drawPixmap(area, pixmap);
+    } else {
+        // The minimal Qt installation may omit the SVG image plugin.
+        static constexpr std::array fallback{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
+            DashboardGlyph::List, DashboardGlyph::Evidence, DashboardGlyph::Chevron, DashboardGlyph::Chevron};
+        if (icon != ActionsIcon) dashboardOutlineIcon(fallback[icon], ink).paint(painter, area);
+        else {
+            painter->save();
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(ink);
+            for (int offset : {-5, 0, 5}) painter->drawEllipse(area.center() + QPoint(offset, 0), 1, 1);
+            painter->restore();
+        }
+    }
+}
+
+QColor planningInk(const QWidget *widget, const char *name, const QColor &surface, const QColor &fallback)
+{
+    const auto ink = widget->window()->property(name).value<QColor>();
+    return ink.isValid() && DashboardColorContrast::contrastRatio(surface, ink) >= 4.5 ? ink : fallback;
+}
+
+class PlanningTabs final : public QTabBar {
+public:
+    PlanningTabs() { setMouseTracking(true); }
+
+    void setRecordTab(int index, const QString &label, int records) {
+        const auto number = QString::number(records);
+        setTabData(index, QStringList{label, number});
+        setTabText(index, label + "  " + number);
+    }
+
+protected:
+    QSize tabSizeHint(int index) const override {
+        auto strong = font();
+        strong.setWeight(QFont::DemiBold);
+        const QFontMetrics metrics(strong);
+        const auto data = tabData(index).toStringList();
+        return {62 + metrics.horizontalAdvance(data.value(0))
+                    + metrics.horizontalAdvance(QString(qMax(qsizetype(3), data.value(1).size()), QLatin1Char('0'))),
+                metrics.height() + 20};
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        static constexpr std::array icons{LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon};
+        const auto colors = palette();
+        const auto panel = window()->property("planningPanel").value<QColor>();
+        const auto soft = window()->property("planningSoft").value<QColor>();
+        const auto accent = window()->property("dashboardChartAccent").value<QColor>();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(window()->property("planningDivider").value<QColor>());
+        painter.setBrush(panel);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 7, 7);
+        painter.setClipRect(rect().adjusted(1, 1, -1, -1));
+        for (int i = 0; i < count(); ++i) {
+            const auto tab = tabRect(i);
+            if (!tab.intersects(rect())) continue;
+            const auto data = tabData(i).toStringList();
+            const bool selected = i == currentIndex();
+            const auto face = tab.adjusted(3, 3, -3, -3);
+            const auto surface = selected || i == hovered_ ? soft : panel;
+            const auto text = colors.color(QPalette::Text);
+            const auto ink = selected ? planningInk(this, "dashboardChartAccent", surface, text) : text;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(surface);
+            painter.drawRoundedRect(face, 5, 5);
+            if (selected) {
+                painter.setBrush(accent);
+                painter.drawRoundedRect(QRect(face.left() + 6, face.bottom() - 1, face.width() - 12, 2), 1, 1);
+            }
+            if (selected && hasFocus()) {
+                painter.setPen(accent);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(face.adjusted(1, 0, -1, -2), 5, 5);
+            }
+            const auto y = tab.center().y();
+            paintPlanningIcon(&painter, QRect(tab.left() + 12, y - 8, 16, 16), icons[i], ink);
+            auto heading = font();
+            heading.setWeight(QFont::DemiBold);
+            painter.setFont(heading);
+            painter.setPen(ink);
+            const auto label = data.value(0);
+            const int labelWidth = QFontMetrics(heading).horizontalAdvance(label);
+            const int left = tab.left() + 36;
+            painter.drawText(QRect(left, tab.top(), labelWidth, tab.height()), Qt::AlignVCenter, label);
+            const auto number = data.value(1);
+            const int numberWidth = painter.fontMetrics().horizontalAdvance(number) + 10;
+            const int height = painter.fontMetrics().height() + 2;
+            const QRect count(left + labelWidth + 8, y - height / 2, numberWidth, height);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(selected ? panel : soft);
+            painter.drawRoundedRect(count, 4, 4);
+            painter.setPen(ink);
+            painter.drawText(count, Qt::AlignCenter, number);
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override {
+        const auto tab = tabAt(event->position().toPoint());
+        if (tab != hovered_) {
+            hovered_ = tab;
+            update();
+        }
+        QTabBar::mouseMoveEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override {
+        hovered_ = -1;
+        update();
+        QTabBar::leaveEvent(event);
+    }
+
+private:
+    int hovered_ = -1;
+};
+
+QFont planningBadgeFont(QFont font)
+{
+    if (font.pointSizeF() > 0) font.setPointSizeF(font.pointSizeF() * 0.90);
+    else if (font.pixelSize() > 0) font.setPixelSize(qMax(1, qRound(font.pixelSize() * 0.90)));
+    return font;
+}
+
+QRect planningActionRect(const QRect &cell, const QFontMetrics &metrics)
+{
+    const int size = qMin(qMin(cell.width() - 4, cell.height() - 4), qMax(28, metrics.height() + 8));
+    return {cell.x() + (cell.width() - size) / 2, cell.y() + (cell.height() - size) / 2, size, size};
+}
+
 class PlanningTree final : public QTreeWidget {
+public:
+    explicit PlanningTree(bool refine) : refine_(refine) {}
+
+    std::function<void(const QString &, const QPoint &)> showActions;
+    bool rowHovered(const QModelIndex &index) const { return hoveredRecord_ == index.siblingAtColumn(RecordColumn); }
+    bool actionOpen(const QModelIndex &index) const { return openAction_ == index; }
+    bool actionPressed(const QModelIndex &index) const { return pressedAction_ == index; }
+    bool actionHovered(const QModelIndex &index) const { return hoveredAction_ == index; }
+
+    void openActions(const QModelIndex &index) {
+        if (!index.isValid() || openAction_.isValid()) return;
+        const auto action = index.siblingAtColumn(ActionColumn);
+        const auto anchor = planningActionRect(visualRect(action), fontMetrics());
+        openAction_ = action;
+        viewport()->update(visualRect(action));
+        showActions(index.siblingAtColumn(RecordColumn).data(RecordIdRole).toString(),
+                    viewport()->mapToGlobal(anchor.bottomLeft() + QPoint(0, 2)));
+        openAction_ = QPersistentModelIndex{};
+        viewport()->update();
+    }
+
 protected:
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
-        QTreeWidget::drawBranches(painter, rect, index);
-        if (!index.parent().isValid()) return;
-
+        if (!refine_) {
+            QTreeWidget::drawBranches(painter, rect, index);
+            return;
+        }
         const auto hasFollowingSibling = [this](const QModelIndex &item) {
             const int count = model()->rowCount(item.parent());
             for (int row = item.row() + 1; row < count; ++row)
@@ -545,34 +729,124 @@ protected:
         };
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         const int step = rtl ? -indentation() : indentation();
-        const int edge = rtl ? rect.left() : rect.right();
+        const int edge = rtl ? rect.left() : rect.right() + 1;
         const int middle = rect.center().y();
-        int x = edge - step - step / 2;
-        auto stroke = palette().color(QPalette::Text);
-        stroke.setAlphaF(0.38);
+        const int branch = edge - step / 2;
+        const bool group = model()->hasChildren(index);
+        const bool expanded = isExpanded(index);
+        const bool selected = selectionModel()->isSelected(index);
+        const bool hovered = hoveredRecord_ == index;
+        const auto colors = palette();
+        const auto surface = selected ? window()->property("planningSelection").value<QColor>()
+            : colors.color(hovered ? QPalette::AlternateBase : QPalette::Base);
+        painter->fillRect(rect, surface);
         painter->save();
+        painter->setPen(window()->property("planningDivider").value<QColor>());
+        painter->drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom());
+        auto stroke = colors.color(QPalette::Text);
+        stroke.setAlphaF(0.28);
         painter->setPen(stroke);
-        painter->drawLine(x, rect.top(), x, hasFollowingSibling(index) ? rect.bottom() + 1 : middle);
-        const int branch = model()->hasChildren(index) ? edge - step / 2 - (rtl ? -6 : 6) : edge;
-        painter->drawLine(x, middle, branch, middle);
-        for (auto parent = index.parent(); parent.parent().isValid(); parent = parent.parent()) {
-            x -= step;
-            if (hasFollowingSibling(parent)) painter->drawLine(x, rect.top(), x, rect.bottom() + 1);
+        if (index.parent().isValid()) {
+            int x = branch - step;
+            painter->drawLine(x, rect.top(), x, hasFollowingSibling(index) ? rect.bottom() : middle);
+            painter->drawLine(x, middle, group ? branch - (rtl ? -6 : 6) : edge - (rtl ? -2 : 2), middle);
+            for (auto parent = index.parent(); parent.parent().isValid(); parent = parent.parent()) {
+                x -= step;
+                if (hasFollowingSibling(parent)) painter->drawLine(x, rect.top(), x, rect.bottom());
+            }
+        }
+        if (group) {
+            if (expanded) painter->drawLine(branch, middle + 7, branch, rect.bottom());
+            const auto ink = planningInk(this, "dashboardChartAccent", surface, colors.color(QPalette::Text));
+            paintPlanningIcon(painter, QRect(branch - 7, middle - 7, 14, 14), expanded ? DownIcon : RightIcon, ink);
         }
         painter->restore();
     }
+
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if (refine_) {
+            const auto record = indexAt(event->position().toPoint()).siblingAtColumn(RecordColumn);
+            const auto action = actionAt(event->position().toPoint());
+            if (hoveredRecord_ != record || hoveredAction_ != action) {
+                hoveredRecord_ = record;
+                hoveredAction_ = action;
+                viewport()->update();
+            }
+        }
+        QTreeWidget::mouseMoveEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override {
+        hoveredRecord_ = hoveredAction_ = QPersistentModelIndex{};
+        viewport()->update();
+        QTreeWidget::leaveEvent(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override {
+        const auto action = actionAt(event->position().toPoint());
+        if (refine_ && event->button() == Qt::LeftButton && action.isValid()) {
+            pressedAction_ = action;
+            setFocus(Qt::MouseFocusReason);
+            setCurrentIndex(action);
+            viewport()->update(visualRect(action));
+            return;
+        }
+        QTreeWidget::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (pressedAction_.isValid() && event->button() == Qt::LeftButton) {
+            const auto action = pressedAction_;
+            pressedAction_ = QPersistentModelIndex{};
+            viewport()->update(visualRect(action));
+            if (action == actionAt(event->position().toPoint())) openActions(action);
+            return;
+        }
+        QTreeWidget::mouseReleaseEvent(event);
+    }
+
+    void keyPressEvent(QKeyEvent *event) override {
+        if (refine_ && event->key() == Qt::Key_Space && event->modifiers() == Qt::NoModifier) {
+            if (currentItem()) emit itemActivated(currentItem(), currentColumn());
+            return;
+        }
+        if (refine_ && (event->key() == Qt::Key_Menu
+            || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier))) {
+            openActions(currentIndex());
+            return;
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if (refine_ && indexAt(event->position().toPoint()).column() == ActionColumn) return;
+        QTreeWidget::mouseDoubleClickEvent(event);
+    }
+
+private:
+    QModelIndex actionAt(const QPoint &position) const {
+        const auto index = indexAt(position);
+        return index.column() == ActionColumn && planningActionRect(visualRect(index), fontMetrics()).contains(position)
+            ? index : QModelIndex{};
+    }
+
+    bool refine_;
+    QPersistentModelIndex hoveredRecord_, hoveredAction_, pressedAction_, openAction_;
 };
 
 class PlanningRows final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    PlanningRows(PlanningTree *tree, bool refine) : QStyledItemDelegate(tree), tree_(tree), refine_(refine) {}
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        return {QStyledItemDelegate::sizeHint(option, index).width(), option.fontMetrics.lineSpacing() * 2 + 10};
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        if (refine_ && index.column() == ActionColumn) size.setWidth(option.fontMetrics.height() + 18);
+        size.setHeight(option.fontMetrics.lineSpacing() * 2 + 10);
+        return size;
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        if (index.column() == RepositoryColumn) {
+        if (!refine_ && index.column() == RepositoryColumn) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
@@ -580,35 +854,95 @@ public:
         initStyleOption(&cell, index);
         const auto title = cell.text;
         const auto *style = cell.widget ? cell.widget->style() : QApplication::style();
-        const auto area = style->subElementRect(QStyle::SE_ItemViewItemText, &cell, cell.widget).adjusted(4, 0, -5, 0);
+        auto area = style->subElementRect(QStyle::SE_ItemViewItemText, &cell, cell.widget).adjusted(4, 0, -5, 0);
         cell.text.clear();
-        style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
-        const bool selected = option.state & QStyle::State_Selected;
-        const auto ink = cell.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const bool selected = cell.state & QStyle::State_Selected;
+        const bool hovered = refine_ && tree_->rowHovered(index);
+        const bool focused = cell.state & QStyle::State_HasFocus;
+        const auto colors = cell.palette;
+        auto ink = colors.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        auto surface = colors.color(hovered ? QPalette::AlternateBase : QPalette::Base);
+        if (refine_) {
+            if (selected) {
+                surface = tree_->window()->property("planningSelection").value<QColor>();
+                ink = tree_->window()->property("planningSelectionInk").value<QColor>();
+            }
+            painter->fillRect(cell.rect, surface);
+            painter->setPen(tree_->window()->property("planningDivider").value<QColor>());
+            painter->drawLine(cell.rect.bottomLeft(), cell.rect.bottomRight());
+            area = cell.rect.adjusted(10, 0, -8, 0);
+            if (focused && index.column() != ActionColumn) {
+                painter->setPen(tree_->window()->property("dashboardChartAccent").value<QColor>());
+                painter->drawLine(cell.rect.bottomLeft(), cell.rect.bottomRight());
+            }
+        } else {
+            style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
+        }
+        if (refine_ && index.column() == ActionColumn) {
+            const auto button = planningActionRect(cell.rect, cell.fontMetrics);
+            const bool pressed = tree_->actionPressed(index) || tree_->actionOpen(index);
+            const bool over = tree_->actionHovered(index);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            auto overlay = ink;
+            overlay.setAlphaF(pressed ? 0.20 : 0.10);
+            painter->setBrush(over || pressed ? QBrush(overlay) : Qt::NoBrush);
+            const auto accent = tree_->window()->property("dashboardChartAccent").value<QColor>();
+            painter->setPen(focused || tree_->actionOpen(index) ? QPen(accent) : Qt::NoPen);
+            painter->drawRoundedRect(button.adjusted(1, 1, -1, -1), 6, 6);
+            paintPlanningIcon(painter, QRect(button.center() - QPoint(9, 9), QSize(19, 19)), ActionsIcon, ink);
+            painter->restore();
+            return;
+        }
+        if (refine_ && index.column() == RepositoryColumn) {
+            painter->setFont(cell.font);
+            painter->setPen(ink);
+            painter->drawText(area, Qt::AlignVCenter, cell.fontMetrics.elidedText(title, Qt::ElideRight, area.width()));
+            return;
+        }
         if (index.column() != RecordColumn) {
             if (title.isEmpty() || area.isEmpty()) return;
             auto tone = ink;
             const auto state = index.data(DevelopmentRole).toString();
-            const bool dark = cell.palette.color(QPalette::Base).lightness() < 128;
-            if (!selected && state == "verified") tone = QColor(dark ? "#99edbb" : "#08683b");
-            if (!selected && (state == "reverification-needed" || state == "blocked"))
-                tone = QColor(dark ? "#ffce91" : "#8e4505");
-            const int width = qMin(area.width(), cell.fontMetrics.horizontalAdvance(title) + 16);
-            const int height = qMin(area.height(), cell.fontMetrics.height() + 8);
+            const bool dark = colors.color(QPalette::Base).lightness() < 128;
+            if (refine_) {
+                const char *semantic = state == "verified" ? "planningGood"
+                    : state == "blocked" ? "planningBad"
+                    : state == "reverification-needed" ? "planningWarn"
+                    : state == "in-progress" || state == "implemented" ? "dashboardChartAccent" : "planningMuted";
+                tone = planningInk(tree_, semantic, surface, ink);
+            }
+            const auto badgeFont = refine_ ? planningBadgeFont(cell.font) : cell.font;
+            const QFontMetrics badgeMetrics(badgeFont);
+            const int width = qMin(area.width(), badgeMetrics.horizontalAdvance(title) + (refine_ ? 14 : 16));
+            const int height = qMin(area.height(), badgeMetrics.height() + (refine_ ? 6 : 8));
             const int left = index.column() == ActionColumn ? area.center().x() - width / 2 : area.left();
             const QRect tag(left, area.center().y() - height / 2, width, height);
             auto fill = tone;
             fill.setAlphaF(dark ? 0.16 : 0.09);
+            if (refine_) {
+                const auto mix = [](qreal base, qreal color, qreal alpha) { return base + (color - base) * alpha; };
+                const auto face = QColor::fromRgbF(mix(surface.redF(), tone.redF(), fill.alphaF()),
+                    mix(surface.greenF(), tone.greenF(), fill.alphaF()), mix(surface.blueF(), tone.blueF(), fill.alphaF()));
+                if (DashboardColorContrast::contrastRatio(face, tone) < 4.5) fill.setAlphaF(0);
+            }
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing);
             painter->setPen(Qt::NoPen);
             painter->setBrush(fill);
             painter->drawRoundedRect(tag, 5, 5);
-            painter->setFont(cell.font);
+            painter->setFont(badgeFont);
             painter->setPen(tone);
-            painter->drawText(tag, Qt::AlignCenter, cell.fontMetrics.elidedText(title, Qt::ElideRight, qMax(0, width - 10)));
+            painter->drawText(tag, Qt::AlignCenter, badgeMetrics.elidedText(title, Qt::ElideRight, qMax(0, width - 10)));
             painter->restore();
             return;
+        }
+        if (refine_) {
+            const auto icon = static_cast<PlanningIcon>(index.data(PlanningIconRole).toInt());
+            const auto iconInk = icon == PlanIcon ? planningInk(tree_, "planningMuted", surface, ink)
+                : planningInk(tree_, "dashboardChartAccent", surface, ink);
+            paintPlanningIcon(painter, QRect(area.left(), area.center().y() - 9, 18, 18), icon, iconInk);
+            area.adjust(26, 0, 0, 0);
         }
         painter->save();
         painter->setClipRect(area);
@@ -621,13 +955,20 @@ public:
         painter->drawText(QRect(area.left(), top, area.width(), height), Qt::AlignVCenter,
                           QFontMetrics(heading).elidedText(title, Qt::ElideRight, area.width()));
         auto muted = ink;
-        if (!selected) muted.setAlphaF(0.78);
+        if (refine_) muted = planningInk(tree_, "planningMuted", surface, ink);
+        else if (!selected) muted.setAlphaF(0.78);
         painter->setPen(muted);
-        painter->setFont(cell.font);
+        auto metadataFont = cell.font;
+        if (refine_ && metadataFont.pointSizeF() > 0) metadataFont.setPointSizeF(metadataFont.pointSizeF() * 0.92);
+        painter->setFont(metadataFont);
         painter->drawText(QRect(area.left(), top + height, area.width(), height), Qt::AlignVCenter,
-                          cell.fontMetrics.elidedText(index.data(MetadataRole).toString(), Qt::ElideRight, area.width()));
+                          painter->fontMetrics().elidedText(index.data(MetadataRole).toString(), Qt::ElideRight, area.width()));
         painter->restore();
     }
+
+private:
+    PlanningTree *tree_;
+    bool refine_;
 };
 
 class PlanningWorkspace final : public QWidget {
@@ -702,6 +1043,7 @@ public:
         rebuildRoadmap();
         if (!detailResult_.isEmpty()) renderDetail();
         syncDialog_->setWindowTitle(copy_("Git synchronization", "Đồng bộ Git"));
+        if (!recovery_) fitPlanningColumns();
     }
 
     void focusRecord(const QString &id, bool edit = false) {
@@ -715,11 +1057,23 @@ public:
 protected:
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
+        if (!catalog_) return;
+        if (!recovery_) {
+            // Measure after the layout applies the new viewport geometry and font.
+            QTimer::singleShot(0, this, &PlanningWorkspace::fitPlanningColumns);
+            return;
+        }
         auto *header = catalog_->header();
         const int width = catalog_->width();
         header->resizeSection(RepositoryColumn, qBound(70, width / 5, 230));
         const int status = fontMetrics().horizontalAdvance(progressName("reverification-needed")) + 24;
         header->resizeSection(DevelopmentColumn, qBound(85, width / 3, qMax(165, status)));
+    }
+
+    void changeEvent(QEvent *event) override {
+        QWidget::changeEvent(event);
+        if (catalog_ && !recovery_ && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange))
+            QTimer::singleShot(0, this, &PlanningWorkspace::fitPlanningColumns);
     }
 
     void showEvent(QShowEvent *event) override {
@@ -736,7 +1090,21 @@ protected:
     }
 
 private:
+    void fitPlanningColumns() {
+        auto *header = catalog_->header();
+        const auto metrics = catalog_->fontMetrics();
+        const auto headerMetrics = header->fontMetrics();
+        const int width = catalog_->viewport()->width();
+        if (width < 280) return;
 
+        const int repository = metrics.horizontalAdvance(copy_("Organization", "Toàn tổ chức")) + 24;
+        header->resizeSection(RepositoryColumn, qBound(70, qMax(repository, width / 5), width / 4));
+
+        const int status = QFontMetrics(planningBadgeFont(catalog_->font()))
+            .horizontalAdvance(progressName("reverification-needed")) + 34;
+        const auto label = catalog_->headerItem()->text(DevelopmentColumn);
+        header->resizeSection(DevelopmentColumn, qMin(width / 3, qMax(status, headerMetrics.horizontalAdvance(label) + 20)));
+    }
 
     void buildList() {
         auto *page = new QWidget;
@@ -801,20 +1169,20 @@ private:
         sort_->addItem(copy_("Recently saved", "Lưu gần đây"), "latest");
         filters->addWidget(sort_);
         layout->addLayout(filters);
-        tabs_ = new QTabBar;
+        tabs_ = new PlanningTabs;
         tabs_->setObjectName("planListTabs");
-        tabs_->setAccessibleName(copy_("Record type and archive", "Loại hồ sơ và lưu trữ"));
+        tabs_->setAccessibleName(copy_("Record type", "Loại hồ sơ"));
         tabs_->setExpanding(false);
         tabs_->setUsesScrollButtons(true);
         for (int i = AllRecords; i <= Plans; ++i) tabs_->addTab({});
         layout->addWidget(tabs_);
         tabs_->setVisible(!recovery_);
-        catalog_ = new PlanningTree;
+        catalog_ = new PlanningTree(!recovery_);
         catalog_->setObjectName("planGroupedList");
         catalog_->setColumnCount(4);
-        catalog_->setIndentation(23);
+        catalog_->setIndentation(recovery_ ? 23 : 24);
         catalog_->setIconSize(QSize(17, 17));
-        catalog_->setAllColumnsShowFocus(true);
+        catalog_->setAllColumnsShowFocus(recovery_);
         catalog_->setSelectionBehavior(QAbstractItemView::SelectRows);
         if (recovery_) catalog_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         catalog_->setUniformRowHeights(true);
@@ -822,7 +1190,7 @@ private:
         catalog_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         catalog_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         catalog_->setContextMenuPolicy(Qt::CustomContextMenu);
-        catalog_->setItemDelegate(new PlanningRows(catalog_));
+        catalog_->setItemDelegate(new PlanningRows(catalog_, !recovery_));
         auto *header = catalog_->header();
         header->setStretchLastSection(false);
         header->setSectionResizeMode(RecordColumn, QHeaderView::Stretch);
@@ -835,15 +1203,20 @@ private:
         const auto open = [this](QTreeWidgetItem *item) {
             if (item && !item->isHidden()) focusRecord(item->data(RecordColumn, RecordIdRole).toString());
         };
-        connect(catalog_, &QTreeWidget::itemActivated, this, [open](auto *item, int column) {
+        catalog_->showActions = [this](const QString &id, const QPoint &position) { showRoadmapMenu(id, position); };
+        const auto activate = [this, open](QTreeWidgetItem *item, int column) {
             if (column != ActionColumn) open(item);
-        });
-        auto *space = new QShortcut(QKeySequence(Qt::Key_Space), catalog_);
-        connect(space, &QShortcut::activated, this, [this, open] { open(catalog_->currentItem()); });
-        connect(catalog_, &QTreeWidget::itemClicked, this, [this](auto *item, int column) {
-            if (column == ActionColumn)
-                showRoadmapMenu(item->data(RecordColumn, RecordIdRole).toString(), QCursor::pos());
-        });
+            else if (!recovery_) catalog_->openActions(catalog_->currentIndex());
+        };
+        connect(catalog_, &QTreeWidget::itemActivated, this, activate);
+        if (recovery_) {
+            auto *space = new QShortcut(QKeySequence(Qt::Key_Space), catalog_);
+            connect(space, &QShortcut::activated, this, [this, open] { open(catalog_->currentItem()); });
+            connect(catalog_, &QTreeWidget::itemClicked, this, [this](auto *item, int column) {
+                if (column == ActionColumn)
+                    showRoadmapMenu(item->data(RecordColumn, RecordIdRole).toString(), QCursor::pos());
+            });
+        }
         connect(catalog_, &QWidget::customContextMenuRequested, this, [this](const QPoint &point) {
             if (const auto *item = catalog_->itemAt(point))
                 showRoadmapMenu(item->data(RecordColumn, RecordIdRole).toString(), catalog_->viewport()->mapToGlobal(point));
@@ -1599,12 +1972,7 @@ QString kindName(const QString &kind) const {
 
         const QStringList tabs{copy_("All records", "Mọi hồ sơ"), copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
             copy_("Plans", "Kế hoạch")};
-        const QList<DashboardGlyph> glyphs{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
-            DashboardGlyph::List};
-        for (int i = AllRecords; i <= Plans; ++i) {
-            tabs_->setTabText(i, tabs.at(i) + "  " + QString::number(counts.at(i)));
-            tabs_->setTabIcon(i, dashboardOutlineIcon(glyphs.at(i), palette().color(QPalette::WindowText)));
-        }
+        for (int i = AllRecords; i <= Plans; ++i) tabs_->setRecordTab(i, tabs.at(i), counts.at(i));
         const auto count = matches.size();
         const bool filtering = !search.isEmpty() || !repoFilter.isEmpty() || !stateFilter.isEmpty() || !approval.isEmpty();
         auto shown = matches;
@@ -1684,14 +2052,17 @@ QString kindName(const QString &kind) const {
             item->setData(RecordColumn, Qt::AccessibleTextRole, title + " · " + metadata);
             item->setToolTip(RecordColumn, breadcrumb + " · " + metadata);
             const auto glyph = kind == "roadmap" ? DashboardGlyph::Book : kind == "milestone" ? DashboardGlyph::Calendar : DashboardGlyph::Evidence;
-            item->setIcon(RecordColumn, dashboardOutlineIcon(glyph, palette().color(QPalette::WindowText)));
+            if (recovery_) item->setIcon(RecordColumn, dashboardOutlineIcon(glyph, palette().color(QPalette::WindowText)));
+            else item->setData(RecordColumn, PlanningIconRole, kind == "roadmap" ? RoadmapIcon
+                : kind == "milestone" ? MilestoneIcon : PlanIcon);
             item->setText(RepositoryColumn, repositoryName);
             item->setToolTip(RepositoryColumn, repository.isEmpty() ? repositoryName : repository);
             item->setText(DevelopmentColumn, archived ? lifecycleName(lifecycle)
                 : kind == "plan" ? progressName(development) : QString{});
             item->setToolTip(DevelopmentColumn, item->text(DevelopmentColumn));
             item->setData(DevelopmentColumn, DevelopmentRole, archived ? QString{} : development);
-            item->setText(ActionColumn, "⋯");
+            if (recovery_) item->setText(ActionColumn, "⋯");
+            item->setData(ActionColumn, Qt::AccessibleTextRole, copy_("Record actions", "Thao tác hồ sơ"));
             item->setTextAlignment(ActionColumn, Qt::AlignCenter);
             item->setToolTip(ActionColumn, copy_("Record actions", "Thao tác hồ sơ"));
         }
@@ -2128,12 +2499,12 @@ QString synchronizationDetails(const QJsonObject &result) const {
     bool busy_ = false, dirty_ = false, updating_ = false;
     QStackedWidget *views_ = nullptr;
     QWidget *listPage_ = nullptr, *detailPage_ = nullptr, *editorPage_ = nullptr;
-    QTabBar *tabs_ = nullptr;
+    PlanningTabs *tabs_ = nullptr;
     QTabWidget *detailTabs_ = nullptr;
     std::array<QScrollArea *, 4> detailSections_{};
     QLabel *listSummary_ = nullptr;
     QLabel *detailTitle_ = nullptr, *detailMeta_ = nullptr, *editorHeading_ = nullptr, *status_ = nullptr;
-    QTreeWidget *catalog_ = nullptr;
+    PlanningTree *catalog_ = nullptr;
     QWidget *parentLabel_ = nullptr, *stateLabel_ = nullptr;
     QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *recoveryKind_ = nullptr, *sort_ = nullptr;
     QComboBox *repositoryFilter_ = nullptr, *approvalFilter_ = nullptr;

@@ -36,6 +36,7 @@
 #include <QListView>
 #include <QMessageBox>
 #include <QMenu>
+#include <array>
 #include <QMouseEvent>
 #include <QHeaderView>
 #include <QProcess>
@@ -4223,6 +4224,44 @@ void DashboardTest::planningTree()
     auto *tab = window.findChild<QTabBar *>("planListTabs");
     QVERIFY(tab->tabText(3).endsWith("400"));
     QCOMPARE(tab->count(), 4);
+    std::array<QRect, 4> tabGeometry;
+    for (int i = 0; i < tab->count(); ++i) tabGeometry[i] = tab->tabRect(i);
+    QTest::mouseMove(tab, tabGeometry[3].center());
+    QTest::mouseClick(tab, Qt::LeftButton, Qt::NoModifier, tabGeometry[3].center());
+    QCOMPARE(tab->currentIndex(), 3);
+    for (int i = 0; i < tab->count(); ++i) QCOMPARE(tab->tabRect(i), tabGeometry[i]);
+    QTest::keyClick(tab, Qt::Key_Left);
+    QCOMPARE(tab->currentIndex(), 2);
+    tab->setCurrentIndex(0);
+
+    auto *detail = window.findChild<QWidget *>("planDetailView");
+    auto *actionRow = row("plan-1");
+    tree->scrollToItem(actionRow);
+    const auto point = QPoint(tree->header()->sectionViewportPosition(3) + tree->header()->sectionSize(3) / 2,
+                              tree->visualItemRect(actionRow).center().y());
+    const auto inspectMenu = [&](const auto &trigger) {
+        bool opened = false;
+        QTimer observer;
+        connect(&observer, &QTimer::timeout, &window, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu) return;
+            opened = menu->objectName() == "roadmapContextMenu"
+                && menu->findChild<QAction *>("roadmapArchive")
+                && !menu->findChild<QAction *>("roadmapAddChild");
+            menu->close();
+        });
+        observer.setSingleShot(true);
+        observer.start(0);
+        trigger();
+        return opened && !detail->isVisible() && tree->currentItem() == actionRow;
+    };
+    QTest::mouseMove(tree->viewport(), point);
+    QVERIFY(inspectMenu([&] { QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, point); }));
+    QCOMPARE(tree->currentColumn(), 3);
+    QVERIFY(inspectMenu([&] { QTest::keyClick(tree, Qt::Key_Space); }));
+    tree->setCurrentItem(actionRow, 0);
+    QVERIFY(inspectMenu([&] { QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier); }));
+
     QVERIFY(!row("retired-roadmap") || row("retired-roadmap")->isHidden());
     filters->setCurrentIndex(filters->findData("cirnetlab/cirnet-testing"));
     QVERIFY(!row("plan-0")->isHidden() && !row("plan-1")->isHidden() && row("plan-399")->isHidden());

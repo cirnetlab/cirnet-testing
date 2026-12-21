@@ -3124,6 +3124,15 @@ void Dashboard::applyAppearance()
     const QColor selection(theme["selection"]), ink(theme["ink"]);
     theme["selectionInk"] = DashboardColorContrast::contrastRatio(selection, ink) >= 4.5
         ? ink.name() : DashboardColorContrast::contrastingText(selection).name();
+    setProperty("planningSelection", selection);
+    setProperty("planningSelectionInk", QColor(theme["selectionInk"]));
+    setProperty("planningPanel", QColor(theme["panel"]));
+    setProperty("planningSoft", QColor(theme["soft"]));
+    setProperty("planningDivider", QColor(theme["line"]));
+    setProperty("planningMuted", QColor(theme["muted"]));
+    setProperty("planningGood", QColor(theme["good"]));
+    setProperty("planningWarn", QColor(theme["warn"]));
+    setProperty("planningBad", QColor(theme["bad"]));
     theme["chevron"] = appearance_.effectiveBackground().lightness() >= 120 ? "light" : "dark";
     searchButton_->setIcon(navigationIcon(13, QColor(theme["ink"])));
     notificationButton_->setIcon(dashboardOutlineIcon(DashboardGlyph::Bell, QColor(theme["ink"])));
@@ -3176,7 +3185,6 @@ void Dashboard::applyAppearance()
         QFrame#benchmarkMetric {
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
         }
-        QTabBar#planListTabs { background: @panel@; border-radius: 6px; }
         QDialog#planGitDialog { background: @canvas@; }
         QTreeWidget#planGroupedList {
             background: @panel@; border: 1px solid @line@; border-radius: 6px;
