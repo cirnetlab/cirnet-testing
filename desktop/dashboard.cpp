@@ -1864,23 +1864,24 @@ void Dashboard::openOverviewLink(const OverviewLink &link)
         if (auto *page = workspaces_.value(link.route))
             if (auto *search = page->findChild<QLineEdit *>("progressSearch")) search->setText(link.record);
     } else if (link.route == "Quality" || link.route == "Benchmark") {
-        if (!link.repository.isEmpty() && link.repository != target_.path && repositories_) {
-            if (!repositories_->focusRepository(link.repository) && link.repository == connection_.repository)
-                selectRepository({connection_.repository, connection_.revision, {}});
-        }
-        navigate(link.route);
-        if (auto *page = workspaces_.value(link.route)) {
+        const auto open = [this, link](const QString &error) {
+            if (!showsCurrentDevelopment()) return;
+            if (!error.isEmpty()) {
+                showNotice(error, NoticeKind::Warning);
+                return;
+            }
+            navigate(link.route);
+            auto *page = workspaces_.value(link.route);
+            if (!page) return;
             const auto tabId = link.route == "Quality" ? "testingWorkspaceTabs" : "benchmarkWorkspaceTabs";
             if (auto *tabs = page->findChild<QTabWidget *>(tabId)) tabs->setCurrentIndex(0);
-            if (!link.record.isEmpty()) {
-                if (QDir::cleanPath(link.repository) != QDir::cleanPath(target_.path) || link.revision != target_.revision) {
-                    showNotice(label("The workload binding changed. Refresh the Dashboard and try again.",
-                                     "Liên kết tác vụ đã thay đổi. Hãy làm mới Dashboard và thử lại."), NoticeKind::Warning);
-                    return;
-                }
+            if (!link.record.isEmpty())
                 static_cast<VerificationWorkspace *>(page)->focusWorkload(target_, link.record);
-            }
-        }
+        };
+        const auto path = !link.repository.isEmpty() ? link.repository
+            : repositories_ ? repositories_->selection().path : QString{};
+        if (repositories_ && !path.isEmpty()) repositories_->focusRepository(path, link.revision, open);
+        else open({});
     } else {
         openSearchResult(link.route, link.record);
     }
@@ -1918,7 +1919,8 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         repositories_->setFont(font());
         repositories_->setInk(appearance_.effectiveForeground());
         connect(repositories_, &RepositoryWorkspace::selectionChanged, this, [this](const WorkspaceRepository &binding) {
-            discoveryCache_.clear();
+            if (target_.path != binding.path || target_.revision != binding.revision || target_.profile != binding.profile)
+                discoveryCache_.clear();
             selectRepository(binding);
         });
         connect(repositories_, &RepositoryWorkspace::repositoriesChanged, this, [this] {
@@ -2236,7 +2238,8 @@ void Dashboard::renderPage()
                     const bool scheduled = discoveryPending_.contains(key) || overviewDiscoveryQueue_.contains(key);
                     pending |= scheduled;
                     const auto cache = discoveryCache_.value(key);
-                    OverviewObservation reading{OverviewReadState::Unavailable, {}, cache.error, binding.path};
+                    OverviewObservation reading{OverviewReadState::Unavailable, {},
+                        binding.verificationProblem.isEmpty() ? cache.error : binding.verificationProblem, binding.path};
                     if (cache.observedAt > 0) {
                         latest = qMax(latest, cache.observedAt);
                         reading.observedAt = QDateTime::fromMSecsSinceEpoch(cache.observedAt).toUTC().toString(Qt::ISODateWithMs);

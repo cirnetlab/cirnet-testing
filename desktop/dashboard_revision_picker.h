@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QWidget>
-#include <functional>
 #include <memory>
 
 class QLineEdit;
@@ -16,7 +15,6 @@ public:
     bool setRepository(const QString &path);
     void retranslate(bool vietnamese);
     void refresh(bool force = false);
-    void checkCommit(const QString &sha, std::function<void(bool)> completed);
 
 signals:
     void commitSelected(const QString &sha);

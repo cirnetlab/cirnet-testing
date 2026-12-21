@@ -56,6 +56,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -323,7 +324,7 @@ namespace {
 
 class RepositoryListModel final : public DashboardTableRows {
 public:
-    enum Column { Name, Path, Branch, Head, State, Upstream, Manifests, Profile };
+    enum Column { Name, Path, Branch, Head, State, Upstream, Manifests, Profile, VerificationState, ColumnCount };
     explicit RepositoryListModel(QObject *parent) : DashboardTableRows(Path, parent) {}
 
     void setInk(const QColor &ink) {
@@ -334,7 +335,12 @@ public:
     QVariant data(const QModelIndex &index, int role) const override
     {
         if (!index.isValid()) return {};
-        if (role == Qt::UserRole) return DashboardTableRows::data(createIndex(index.row(), 8), Qt::DisplayRole);
+        if (role == Qt::UserRole && (index.column() == State || index.column() == VerificationState))
+            return DashboardTableRows::data(createIndex(index.row(), ColumnCount + (index.column() == VerificationState)), Qt::DisplayRole);
+        if (role == Qt::ToolTipRole && index.column() == VerificationState) {
+            const auto reason = DashboardTableRows::data(createIndex(index.row(), ColumnCount + 2), Qt::DisplayRole);
+            if (!reason.toString().isEmpty()) return reason;
+        }
         if (role == Qt::DecorationRole && index.column() == Name) return repositoryIcon;
         const auto value = DashboardTableRows::data(index, role);
         if (role == Qt::DisplayRole && index.column() == Head) return value.toString().left(10);
@@ -361,7 +367,8 @@ public:
     }
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
-        const auto code = sourceModel()->index(row, RepositoryListModel::State, parent).data(Qt::UserRole).toString();
+        const auto column = state == "verification-attention" ? RepositoryListModel::VerificationState : RepositoryListModel::State;
+        const auto code = sourceModel()->index(row, column, parent).data(Qt::UserRole).toString();
         return (state.isEmpty() || code == state) && QSortFilterProxyModel::filterAcceptsRow(row, parent);
     }
 private:
@@ -381,9 +388,9 @@ public:
         const auto code = index.data(Qt::UserRole).toString();
         const bool dark = option.palette.color(QPalette::Base).lightness() < 128;
         QColor ink = option.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
-        if (code == "clean") ink = dark ? QColor("#99edbb") : QColor("#08683b");
+        if (code == "clean" || code == "ready") ink = dark ? QColor("#99edbb") : QColor("#08683b");
         else if (code == "modified" || code == "stale") ink = dark ? QColor("#ffce91") : QColor("#8e4505");
-        else if (code == "unavailable") ink = dark ? QColor("#ffadb6") : QColor("#a12939");
+        else if (code == "unavailable" || code == "verification-attention") ink = dark ? QColor("#ffadb6") : QColor("#a12939");
         QColor fill = ink;
         fill.setAlpha(dark ? 36 : 24);
         const auto area = option.rect.adjusted(7, 2, -5, -2);
@@ -414,6 +421,27 @@ struct RepositoryWorkspace::State : QObject {
         QDateTime observedAt;
         bool dirty = false;
         bool stale = false;
+
+        QString problem() const {
+            for (const auto &message : {error, revisionError, profileError})
+                if (!message.isEmpty()) return message;
+            return {};
+        }
+
+        WorkspaceRepository context() const {
+            auto current = binding;
+            if (!problem().isEmpty()) current.revision.clear();
+            if (current.revision.isEmpty()) current.profile.clear();
+            return current;
+        }
+    };
+    struct Activation {
+        QString path, expectedRevision;
+        std::function<void(const QString &)> finished;
+    };
+    struct BindingEdit {
+        QString path, pinned, profile;
+        std::function<void(const QString &)> finished;
     };
     using Status = DashboardStatus::State;
     enum Detail { Identity, LocalPath, Scope, Branch, Head, Upstream, Manifests, ObservedAt, Verification, Profile, DetailCount };
@@ -454,7 +482,9 @@ struct RepositoryWorkspace::State : QObject {
         proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
         proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
         table = catalog(proxy, "repositoryTable");
-        table->setItemDelegateForColumn(RepositoryListModel::State, new RepositoryStatusCell(table));
+        auto *badge = new RepositoryStatusCell(table);
+        table->setItemDelegateForColumn(RepositoryListModel::State, badge);
+        table->setItemDelegateForColumn(RepositoryListModel::VerificationState, badge);
         table->setContextMenuPolicy(Qt::CustomContextMenu);
         search->setText(settings.value("workspace/repositoryFilter").toString());
         proxy->setFilterFixedString(search->text().trimmed());
@@ -521,7 +551,7 @@ struct RepositoryWorkspace::State : QObject {
                                 RepositoryListModel::Manifests, RepositoryListModel::Profile})
             table->hideColumn(column);
         table->sortByColumn(RepositoryListModel::Name, Qt::AscendingOrder);
-        new DashboardColumns(table, settings, "workspace/repositoryColumnWidths", {220, 250, 115, 125, 155, 170, 170, 210});
+        new DashboardColumns(table, settings, "workspace/repositoryColumnWidths", {220, 250, 115, 125, 130, 170, 170, 210, 166});
 
         filter.setSingleShot(true);
         filter.setInterval(100);
@@ -568,10 +598,7 @@ struct RepositoryWorkspace::State : QObject {
         connect(activate, &QPushButton::clicked, this, [this] {
             const int row = find(viewedPath);
             if (row < 0 || !canActivate(entries.at(row))) return;
-            // An explicit selection should use a fresh revision, even if HEAD moved just after the last read.
-            activationRequested = viewedPath;
-            enqueue(activationRequested);
-            showDetails();
+            requestActivation(viewedPath, {}, {});
         });
         QTimer::singleShot(0, this, [this] { if (!connection.fixture) refreshAll(); });
     }
@@ -610,7 +637,7 @@ struct RepositoryWorkspace::State : QObject {
 
     WorkspaceRepository selection() const {
         const int row = find(activePath);
-        return row < 0 ? WorkspaceRepository{} : entries.at(row).binding;
+        return row < 0 ? WorkspaceRepository{} : entries.at(row).context();
     }
 
     void load() {
@@ -667,6 +694,18 @@ struct RepositoryWorkspace::State : QObject {
         return txt("Not observed", "Chưa quan sát");
     }
 
+    QString verificationCode(const Entry &entry) const {
+        if (working(entry.binding.path)) return entry.head.isEmpty() ? "loading" : "refreshing";
+        if (!entry.problem().isEmpty()) return "verification-attention";
+        return entry.binding.revision.isEmpty() ? QStringLiteral("unobserved") : QStringLiteral("ready");
+    }
+
+    QString verificationText(const QString &code) const {
+        if (code == "ready") return txt("Binding ready", "Liên kết sẵn sàng");
+        if (code == "verification-attention") return txt("Needs attention", "Cần xử lý");
+        return stateText(code);
+    }
+
     bool active(const Entry &entry) const {
         return samePath(activePath.isEmpty() ? connection.repository : activePath, entry.binding.path);
     }
@@ -678,10 +717,14 @@ struct RepositoryWorkspace::State : QObject {
 
     QStringList rowValues(const Entry &entry) const {
         const auto state = stateCode(entry);
+        const auto verification = verificationCode(entry);
         const auto scope = inDiscoveryRoot(entry.binding.path) ? QString{} : txt(" · Outside root", " · Ngoài thư mục dò");
-        return {name(entry) + (active(entry) ? txt(" · Active", " · Đang dùng") : QString{}) + scope,
+        const auto selected = active(entry) ? (entry.context().revision.isEmpty()
+            ? txt(" · Selected", " · Đã chọn") : txt(" · Active", " · Đang dùng")) : QString{};
+        return {name(entry) + selected + scope,
                 QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head, stateText(state),
-                entry.upstream, entry.manifests.join(", "), QDir::toNativeSeparators(entry.binding.profile), state};
+                entry.upstream, entry.manifests.join(", "), QDir::toNativeSeparators(entry.binding.profile),
+                verificationText(verification), state, verification, entry.problem()};
     }
 
     void restoreRow() {
@@ -744,7 +787,10 @@ struct RepositoryWorkspace::State : QObject {
         const auto &entry = entries.at(row);
         title->setText(name(entry));
         const auto availability = stateText(stateCode(entry));
-        context->setText(availability + (active(entry) ? txt(" · Active verification context", " · Ngữ cảnh kiểm chứng đang dùng") : QString{})
+        const auto selected = active(entry) ? (entry.context().revision.isEmpty()
+            ? txt(" · Selected binding", " · Liên kết đã chọn")
+            : txt(" · Active verification context", " · Ngữ cảnh kiểm chứng đang dùng")) : QString{};
+        context->setText(availability + " · " + verificationText(verificationCode(entry)) + selected
             + (!entry.error.isEmpty() && !entry.head.isEmpty() ? txt(" · Last observed details", " · Chi tiết lần đọc trước") : QString{}));
         const auto revision = entry.pinned.isEmpty()
             ? txt("Tracks HEAD", "Theo HEAD") + (entry.binding.revision.isEmpty() ? QString{} : "\n" + entry.binding.revision)
@@ -769,28 +815,57 @@ struct RepositoryWorkspace::State : QObject {
     }
 
     bool canActivate(const Entry &entry) const {
-        return !working(entry.binding.path) && !entry.binding.revision.isEmpty() && entry.profileError.isEmpty();
+        return verificationCode(entry) == "ready";
     }
 
-    bool activatePath(const QString &path) {
-        const int row = find(path);
-        if (row < 0 || !canActivate(entries.at(row))) return false;
-        activePath = entries.at(row).binding.path;
-        persist();
-        refill();
-        emit page->selectionChanged(selection());
-        return true;
+    void requestActivation(const QString &path, const QString &expectedRevision, std::function<void(const QString &)> finished) {
+        if (find(path) < 0 && !samePath(path, connection.repository)) {
+            activation.reset();
+            if (finished) finished(txt("This repository no longer has a registry binding.", "Kho mã này không còn liên kết đã đăng ký."));
+            return;
+        }
+        activation = Activation{path, expectedRevision, std::move(finished)};
+        enqueue(path);
+        showDetails();
+    }
+
+    bool finishActivation(const Entry &entry, bool registered) {
+        if (!activation || !samePath(activation->path, entry.binding.path)) return false;
+        auto request = std::move(*activation);
+        activation.reset();
+        auto error = entry.problem();
+        if (error.isEmpty() && entry.binding.revision.isEmpty())
+            error = txt("The verification revision is unavailable.", "Revision kiểm chứng không khả dụng.");
+        if (error.isEmpty() && !request.expectedRevision.isEmpty() && request.expectedRevision != entry.binding.revision)
+            error = txt("The workload revision changed. Refresh the Dashboard and try again.",
+                        "Revision của tác vụ đã thay đổi. Hãy làm mới Dashboard và thử lại.");
+        if (error.isEmpty()) {
+            activePath = registered ? entry.binding.path : QString{};
+            persist();
+            refill();
+            emit page->selectionChanged(entry.context());
+        }
+        if (request.finished) request.finished(error);
+        return error.isEmpty();
     }
 
     QString profileProblem(const Entry &entry) const {
-        if (entry.binding.profile.isEmpty()) return {};
+        if (entry.binding.profile.isEmpty() || entry.binding.revision.isEmpty()) return {};
+        const auto file = QFileInfo(entry.binding.profile);
+        if (!file.isFile() || !localPath(file.canonicalFilePath()))
+            return txt("The product profile file is unavailable.", "Tệp hồ sơ sản phẩm không khả dụng.");
         const auto document = readObject(entry.binding.profile);
+        const int version = document.value("schemaVersion").toInt();
         const auto boundPath = document.value("repository").toString();
-        if (document.isEmpty() || !localPath(boundPath) || !samePath(localDirectory(boundPath), entry.binding.path)
-            || document.value("revision") != entry.binding.revision) {
-            return txt("The saved profile is unavailable or belongs to a different checkout or revision.",
-                       "Hồ sơ đã lưu không khả dụng hoặc thuộc checkout hay revision khác.");
-        }
+        const auto revision = document.value("revision").toString();
+        const auto checks = document.value("checks").toArray();
+        if ((version != 1 && version != 2) || !localPath(boundPath) || !exactRevision(revision) || checks.isEmpty() || checks.size() > 128)
+            return txt("The product profile must be a readable version 1 or 2 JSON profile with an exact binding and 1–128 checks.",
+                       "Hồ sơ sản phẩm phải là JSON phiên bản 1 hoặc 2 đọc được, có liên kết revision chính xác và 1–128 phép kiểm.");
+        if (!samePath(localDirectory(boundPath), entry.binding.path))
+            return txt("The product profile belongs to a different checkout.", "Hồ sơ sản phẩm thuộc checkout khác.");
+        if (revision != entry.binding.revision)
+            return txt("The product profile belongs to a different revision.", "Hồ sơ sản phẩm thuộc revision khác.");
         return {};
     }
 
@@ -848,25 +923,16 @@ struct RepositoryWorkspace::State : QObject {
         form->addRow(txt("Product profile", "Hồ sơ sản phẩm"), profileRow);
         layout->addLayout(form);
         auto *message = note("repositoryBindingError");
+        message->setText(entries.at(row).problem());
         layout->addWidget(message);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        const auto save = [&](const QString &pinned, const QString &profilePath) {
-            const int current = find(path);
-            if (current < 0) { dialog.reject(); return; }
-            auto &entry = entries[current];
-            entry.pinned = pinned;
-            entry.binding.profile = profilePath;
-            entry.binding.revision.clear();
-            entry.revisionError.clear();
-            entry.profileError.clear();
-            persist();
-            if (samePath(activePath, path)) emit page->selectionChanged(selection());
+        connect(&dialog, &QDialog::finished, this, [this, path] {
+            if (!bindingEdit) return;
+            bindingEdit.reset();
             enqueue(path);
-            refill();
-            dialog.accept();
-        };
+        });
         connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
             const bool pin = mode->currentData().toBool();
             const auto pinned = pin ? revision->text().trimmed() : QString{};
@@ -875,23 +941,24 @@ struct RepositoryWorkspace::State : QObject {
                 message->setText(txt("Choose a commit and use an absolute local profile path.", "Chọn commit và dùng đường dẫn hồ sơ cục bộ tuyệt đối."));
                 return;
             }
-            if (!pin) { save({}, profilePath); return; }
             auto *submit = buttons->button(QDialogButtonBox::Save);
             submit->setEnabled(false);
             mode->setEnabled(false);
             picker->setEnabled(false);
             profile->setEnabled(false);
             browse->setEnabled(false);
-            message->setText(txt("Checking the commit…", "Đang xác minh commit…"));
-            picker->checkCommit(pinned, [&, pinned, profilePath, submit](bool valid) {
-                if (valid) { save(pinned, profilePath); return; }
+            message->setText(txt("Checking the checkout, revision and product profile…",
+                                 "Đang xác minh checkout, revision và hồ sơ sản phẩm…"));
+            bindingEdit = BindingEdit{path, pinned, profilePath, [&, submit](const QString &error) {
+                if (error.isEmpty()) { dialog.accept(); return; }
                 mode->setEnabled(true);
                 picker->setEnabled(true);
                 profile->setEnabled(true);
                 browse->setEnabled(true);
                 submit->setEnabled(true);
-                message->setText(txt("This commit is unavailable in the selected checkout.", "Commit này không khả dụng trong checkout đã chọn."));
-            });
+                message->setText(error);
+            }};
+            enqueue(path);
         });
         dialog.resize(560, dialog.sizeHint().height());
         dialog.exec();
@@ -1031,7 +1098,10 @@ struct RepositoryWorkspace::State : QObject {
             for (const auto &entry : std::as_const(entries))
                 if (!pending.contains(entry.binding.path, pathCase)) pending.append(entry.binding.path);
             if (!activePath.isEmpty() && pending.removeAll(activePath)) pending.prepend(activePath);
-            if (pending.removeAll(activationRequested)) pending.prepend(activationRequested);
+            if (activation) {
+                pending.removeAll(activation->path);
+                pending.prepend(activation->path);
+            }
             if (added) persist();
             refill();
             emit page->repositoriesChanged();
@@ -1060,31 +1130,38 @@ struct RepositoryWorkspace::State : QObject {
         const int row = find(entry.binding.path);
         probe = nullptr;
         probing.clear();
-        if (row >= 0) {
+        auto edit = bindingEdit && samePath(bindingEdit->path, entry.binding.path)
+            ? std::exchange(bindingEdit, std::nullopt) : std::nullopt;
+        const auto editError = edit ? entry.problem() : QString{};
+        if (row >= 0 && edit && !editError.isEmpty()) {
+            model->updateRow(row, rowValues(entries.at(row)));
+            if (samePath(viewedPath, entry.binding.path)) showDetails();
+        } else if (row >= 0) {
             const auto previous = entries.at(row);
-            if (entry.binding.profile != previous.binding.profile) {
+            if (!edit && entry.binding.profile != previous.binding.profile) {
                 entry.binding.profile = previous.binding.profile;
                 entry.profileError = profileProblem(entry);
             }
             const bool identityChanged = previous.identity != entry.identity || previous.anchor != entry.anchor;
-            const bool bindingChanged = previous.binding.revision != entry.binding.revision || previous.binding.profile != entry.binding.profile
-                || previous.binding.identity != entry.binding.identity;
+            const auto before = previous.context();
+            const auto after = entry.context();
+            const bool bindingChanged = before.revision != after.revision || before.profile != after.profile || before.identity != after.identity;
+            const bool coverageChanged = previous.binding.revision != entry.binding.revision || previous.problem() != entry.problem();
             entries[row] = std::move(entry);
             {
                 const QSignalBlocker silence(table->selectionModel());
                 model->updateRow(row, rowValues(entries.at(row)));
                 restoreRow();
             }
-            if (identityChanged) persist();
+            if (identityChanged || edit) persist();
             if (samePath(viewedPath, entries.at(row).binding.path)) showDetails();
-            const bool activating = samePath(activationRequested, entries.at(row).binding.path);
-            if (activating) activationRequested.clear();
-            const bool activated = activating && activatePath(entries.at(row).binding.path);
-            if (bindingChanged) {
-                if (!activated && samePath(activePath, entries.at(row).binding.path)) emit page->selectionChanged(selection());
+            const bool activated = finishActivation(entries.at(row), true);
+            if (bindingChanged && !activated && samePath(activePath, entries.at(row).binding.path))
+                emit page->selectionChanged(selection());
+            if (bindingChanged || coverageChanged)
                 emit page->repositoriesChanged();
-            }
-        }
+        } else finishActivation(entry, false);
+        if (edit) edit->finished(editError);
         QTimer::singleShot(0, this, [this] { next(); });
     }
 
@@ -1093,11 +1170,24 @@ struct RepositoryWorkspace::State : QObject {
         if (pending.isEmpty()) { updateSummary(); return; }
         const auto candidate = pending.takeFirst();
         const int row = find(candidate);
-        if (row < 0) { QTimer::singleShot(0, this, [this] { next(); }); return; }
+        if (row < 0 && (!activation || !samePath(candidate, activation->path))) {
+            QTimer::singleShot(0, this, [this] { next(); });
+            return;
+        }
         probing = candidate;
-        model->updateRow(row, rowValues(entries.at(row)));
+        if (row >= 0) model->updateRow(row, rowValues(entries.at(row)));
         updateSummary();
-        Entry observed = entries.at(row);
+        Entry observed;
+        if (row >= 0) {
+            observed = entries.at(row);
+        } else {
+            observed.binding.path = candidate;
+            observed.pinned = connection.revision;
+        }
+        if (bindingEdit && samePath(bindingEdit->path, candidate)) {
+            observed.pinned = bindingEdit->pinned;
+            observed.binding.profile = bindingEdit->profile;
+        }
         observed.binding.revision.clear();
         observed.error.clear();
         observed.revisionError.clear();
@@ -1247,17 +1337,19 @@ struct RepositoryWorkspace::State : QObject {
         filterState->clear();
         filterState->setAccessibleName(txt("Repository status", "Trạng thái kho mã"));
         filterState->addItem(txt("All statuses", "Mọi trạng thái"), QString{});
+        filterState->addItem(txt("Verification needs attention", "Kiểm chứng cần xử lý"), "verification-attention");
         for (const auto *code : {"clean", "modified", "unavailable", "stale", "loading", "refreshing", "unobserved"})
             filterState->addItem(stateText(code), QString::fromLatin1(code));
         filterState->setCurrentIndex(qMax(0, filterState->findData(current)));
         updateRootLabel();
         model->setHeaders({txt("Repository", "Kho mã"), txt("Local path", "Đường dẫn"), txt("Branch", "Nhánh"), "HEAD",
-            txt("Git status", "Trạng thái Git"), txt("Local upstream", "Upstream cục bộ"), txt("Manifests", "Manifest"), txt("Profile", "Hồ sơ")});
+            txt("Git status", "Trạng thái Git"), txt("Local upstream", "Upstream cục bộ"), txt("Manifests", "Manifest"),
+            txt("Profile", "Hồ sơ"), txt("Verification status", "Trạng thái kiểm chứng")});
         const QStringList captions{txt("Identity", "Danh tính"), txt("Local checkout", "Checkout cục bộ"),
             txt("Discovery scope", "Phạm vi dò tìm"), txt("Branch", "Nhánh"),
             txt("Current HEAD", "HEAD hiện tại"), txt("Local upstream", "Upstream cục bộ"), txt("Detected manifests", "Manifest đã phát hiện"),
             txt("Last observed", "Quan sát lần cuối"),
-            txt("Verification revision", "Revision kiểm chứng"), txt("Product profile", "Hồ sơ sản phẩm")};
+            txt("Verification revision", "Revision kiểm chứng"), txt("Saved product profile", "Hồ sơ sản phẩm đã lưu")};
         for (int i = 0; i < DetailCount; ++i) labels.at(i)->setText(captions.at(i));
         refill();
         updateSummary();
@@ -1268,7 +1360,9 @@ struct RepositoryWorkspace::State : QObject {
     QSettings &settings;
     bool vietnamese;
     bool customSplit = false;
-    QString approvedRoot, canonicalRoot, activePath, viewedPath, probing, gitTool, scanError, activationRequested;
+    QString approvedRoot, canonicalRoot, activePath, viewedPath, probing, gitTool, scanError;
+    std::optional<Activation> activation;
+    std::optional<BindingEdit> bindingEdit;
     RepositoryDiscovery::State discoveryState = RepositoryDiscovery::State::Loading;
     QDateTime scanObservedAt;
     QStringList pending;
@@ -1304,7 +1398,10 @@ QList<WorkspaceRepository> RepositoryWorkspace::registeredRepositories() const
 {
     QList<WorkspaceRepository> bindings;
     for (const auto &entry : std::as_const(state_->entries)) {
-        auto binding = entry.binding;
+        auto binding = entry.context();
+        // A saved profile can block activation while the exact revision still scopes recorded evidence.
+        binding.revision = entry.binding.revision;
+        binding.verificationProblem = entry.problem();
         binding.inDiscoveryRoot = state_->inDiscoveryRoot(binding.path);
         bindings.append(binding);
     }
@@ -1316,11 +1413,10 @@ RepositoryDiscovery RepositoryWorkspace::discoveryObservation() const
     return {state_->discoveryState, state_->approvedRoot, state_->scanError, state_->scanObservedAt};
 }
 
-bool RepositoryWorkspace::focusRepository(const QString &path)
+void RepositoryWorkspace::focusRepository(const QString &path, const QString &expectedRevision,
+                                          std::function<void(const QString &)> finished)
 {
-    if (!state_->activatePath(path)) return false;
-    state_->activationRequested.clear();
-    return true;
+    state_->requestActivation(path, expectedRevision, std::move(finished));
 }
 
 QStringList RepositoryWorkspace::registeredPaths() const

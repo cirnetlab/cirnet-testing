@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QStringList>
 #include <QWidget>
+#include <functional>
 #include <memory>
 
 class QSettings;
@@ -20,6 +21,7 @@ struct WorkspaceRepository {
     QString profile;
     QString identity;
     bool inDiscoveryRoot = true;
+    QString verificationProblem;
 };
 
 struct RepositoryDiscovery {
@@ -39,7 +41,8 @@ public:
     WorkspaceRepository selection() const;
     QList<WorkspaceRepository> registeredRepositories() const;
     RepositoryDiscovery discoveryObservation() const;
-    bool focusRepository(const QString &path);
+    void focusRepository(const QString &path, const QString &expectedRevision,
+                         std::function<void(const QString &error)> finished);
     QStringList registeredPaths() const;
     bool setProfile(const QString &repository, const QString &profile);
     void setInk(const QColor &ink);

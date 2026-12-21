@@ -4127,6 +4127,7 @@ void DashboardTest::developmentOverviewRepositoryScope()
     scope->setCurrentIndex(productIndex);
     QTRY_VERIFY(workload("blocked-test"));
     workload("blocked-test")->click();
+    QTRY_COMPARE(navigation->currentRow(), 6);
     QTRY_VERIFY(visibleText("Product test prerequisite missing"));
     auto *testing = window.findChild<QWidget *>("testingWorkspace");
     QVERIFY(testing && testing->isVisible());
@@ -4135,10 +4136,19 @@ void DashboardTest::developmentOverviewRepositoryScope()
     navigation->setCurrentRow(0);
     QTRY_VERIFY(workload("blocked-benchmark"));
     workload("blocked-benchmark")->click();
+    QTRY_COMPARE(navigation->currentRow(), 7);
     QTRY_VERIFY(visibleText("Blocked product benchmark") && visibleText("Product benchmark prerequisite missing"));
     auto *benchmark = window.findChild<QWidget *>("benchmarkWorkspace");
     QVERIFY(benchmark && benchmark->isVisible());
     QVERIFY(!benchmark->findChild<QPushButton *>("verificationPreview")->isEnabled());
+    navigation->setCurrentRow(0);
+    QTRY_VERIFY(workload("blocked-benchmark"));
+    QCOMPARE(QProcess::execute("git", {"-C", product.path(), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                       "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "Move HEAD"}), 0);
+    workload("blocked-benchmark")->click();
+    auto *notice = window.findChild<QLabel *>("workspaceToastMessage");
+    QTRY_VERIFY(notice->text().contains("workload revision changed"));
+    QCOMPARE(navigation->currentRow(), 0);
     QCOMPARE(requests(target, "action:Preview\n"), 0);
     QCOMPARE(requests(target, "action:Run\n"), 0);
 }
@@ -4376,22 +4386,35 @@ void DashboardTest::repositoryRegistry()
     QTRY_COMPARE(activeRevision(), pinned);
 
     auto *edit = registry->findChild<QPushButton *>("repositoryEdit");
+    const auto updatedProfile = base.filePath("alpha-profile-new.json");
+    const auto wrongProfile = base.filePath("beta-profile.json");
+    const auto makeProfile = [&](const QString &path, const QString &repository) {
+        return save(path, QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"repository", repository}, {"revision", newHead},
+            {"checks", QJsonArray{QJsonObject{{"id", "fixture"}}}}}).toJson());
+    };
+    QVERIFY(makeProfile(updatedProfile, alpha) && makeProfile(wrongProfile, beta));
     QTimer::singleShot(0, &window, [&] {
         auto *dialog = window.findChild<QDialog *>("repositoryBindingDialog");
         QVERIFY(dialog);
         const auto close = qScopeGuard([dialog] { dialog->reject(); });
         auto *revision = dialog->findChild<QLineEdit *>("repositoryPinnedRevision");
+        auto *profileField = dialog->findChild<QLineEdit *>("repositoryBindingProfile");
         auto *mode = dialog->findChild<QComboBox *>("repositoryRevisionMode");
+        auto *saveCommit = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+        const auto *message = dialog->findChild<QLabel *>("repositoryBindingError");
+        const auto before = preferences.value("workspace/repositories");
         mode->setCurrentIndex(0);
         QVERIFY(revision->isHidden() || !revision->isVisible());
+        saveCommit->click();
+        QTRY_VERIFY(message->text().contains("different revision"));
+        QCOMPARE(preferences.value("workspace/repositories"), before);
         mode->setCurrentIndex(1);
         QVERIFY(revision->isVisible());
         QCOMPARE(revision->text(), pinned);
         revision->setText(QString(40, 'f'));
-        auto *saveCommit = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
         saveCommit->click();
         QTRY_VERIFY(saveCommit->isEnabled());
-        QVERIFY(dialog->findChild<QLabel *>("repositoryBindingError")->text().contains("commit is unavailable"));
+        QVERIFY(message->text().contains("commit is unavailable"));
         QCOMPARE(activeRevision(), pinned);
         auto *dropdown = dialog->findChild<QToolButton *>("repositoryPinnedRevisionDropdown");
         dropdown->click();
@@ -4403,6 +4426,17 @@ void DashboardTest::repositoryRegistry()
         QTest::keyClick(search, Qt::Key_Return);
         QTRY_COMPARE(revision->text(), newHead);
         saveCommit->click();
+        QTRY_VERIFY(message->text().contains("different revision"));
+        QCOMPARE(activeRevision(), pinned);
+        QCOMPARE(registry->selection().profile, profile);
+        QCOMPARE(preferences.value("workspace/repositories"), before);
+        if (!evidence.isEmpty()) QVERIFY(dialog->grab().save(QDir(evidence).filePath("repository-binding-profile-mismatch.png")));
+        profileField->setText(wrongProfile);
+        saveCommit->click();
+        QTRY_VERIFY(message->text().contains("different checkout"));
+        QCOMPARE(preferences.value("workspace/repositories"), before);
+        profileField->setText(updatedProfile);
+        saveCommit->click();
         QTRY_VERIFY(!dialog->isVisible());
     });
     edit->click();
@@ -4410,10 +4444,18 @@ void DashboardTest::repositoryRegistry()
     auto saved = QJsonDocument::fromJson(preferences.value("workspace/repositories").toByteArray()).array();
     QCOMPARE(saved.size(), 3);
     QCOMPARE(saved.first().toObject().value("revision").toString(), newHead);
-    QCOMPARE(saved.first().toObject().value("profile").toString(), profile);
+    QCOMPARE(saved.first().toObject().value("profile").toString(), updatedProfile);
     auto obsolete = saved.first().toObject();
     obsolete.insert("revision", QString(40, 'f'));
     saved.replace(0, obsolete);
+    for (int i = 1; i < saved.size(); ++i) {
+        auto binding = saved.at(i).toObject();
+        if (binding.value("path").toString() != beta) continue;
+        binding.insert("revision", newBeta);
+        binding.insert("profile", updatedProfile);
+        saved.replace(i, binding);
+    }
+    QVERIFY(QFile::remove(alpha + "/local-change.txt"));
     preferences.setValue("workspace/repositories", QJsonDocument(saved).toJson());
     preferences.setValue("appearance/mode", "dark");
     preferences.setValue("vietnamese", true);
@@ -4425,8 +4467,20 @@ void DashboardTest::repositoryRegistry()
     QTRY_COMPARE(reloaded->registeredPaths().size(), 3);
     QCOMPARE(reloaded->selection().path, alpha);
     QVERIFY(reloaded->selection().revision.isEmpty());
-    QCOMPARE(reloaded->selection().profile, profile);
+    QVERIFY(reloaded->selection().profile.isEmpty());
     QTRY_VERIFY(reloaded->findChild<QLabel *>("repositoryIssue")->text().contains(QString::fromUtf8("Commit đã ghim")));
+    QCOMPARE(QDir::fromNativeSeparators(reloaded->findChild<QLabel *>("repositoryProductProfile")->text()), updatedProfile);
+    auto *reloadedTable = reloaded->findChild<QTableView *>("repositoryTable");
+    auto *attention = reloaded->findChild<QComboBox *>("repositoryStatusFilter");
+    attention->setCurrentIndex(attention->findData("verification-attention"));
+    QTRY_COMPARE(reloadedTable->model()->rowCount(), 2);
+    auto *model = reloadedTable->model();
+    for (int i = 0; i < model->rowCount(); ++i) {
+        QCOMPARE(model->index(i, 4).data(Qt::UserRole).toString(), "clean");
+        QCOMPARE(model->index(i, 8).data(Qt::UserRole).toString(), "verification-attention");
+    }
+    const auto betaStatus = model->index(1, 8);
+    QVERIFY(betaStatus.data(Qt::ToolTipRole).toString().contains(QString::fromUtf8("thuộc checkout khác")));
     restarted.findChild<QListWidget *>("navigation")->setCurrentRow(6);
     auto *testing = restarted.findChild<QWidget *>("testingWorkspace");
     QTRY_VERIFY(!testing->findChild<QPushButton *>("verificationDiscover")->isEnabled());
@@ -4636,7 +4690,11 @@ void DashboardTest::nativeOperationalProduct()
         for (const auto &entry : registryTargets) {
             const auto target = entry.toObject();
             const auto expected = target.value("revision").toString();
-            QTRY_VERIFY_WITH_TIMEOUT(registry->focusRepository(target.value("repository").toString()), 25000);
+            std::optional<QString> activationError;
+            registry->focusRepository(target.value("repository").toString(), expected,
+                                      [&](const QString &error) { activationError = error; });
+            QTRY_VERIFY_WITH_TIMEOUT(activationError.has_value(), 25000);
+            QVERIFY2(activationError->isEmpty(), qPrintable(*activationError));
             QTRY_COMPARE_WITH_TIMEOUT(registry->selection().revision, expected, 25000);
         }
         QVERIFY(window.grab().save(QDir(folder).filePath("workspace-repositories.png")));

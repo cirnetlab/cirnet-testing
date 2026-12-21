@@ -25,6 +25,7 @@
 #include <QtConcurrentRun>
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -463,18 +464,6 @@ struct DashboardRevisionPicker::State final : QObject {
         filter();
     }
 
-    void checkCommit(const QString &sha, std::function<void(bool)> completed) {
-        if (!exactCommit(sha) || repository.isEmpty()) { completed(false); return; }
-        const auto binding = repository;
-        auto *check = new DashboardProcess(readGit(binding, {"rev-parse", "--show-toplevel", sha + "^{commit}"}), this);
-        connect(check, &DashboardProcess::completed, this, [this, check, binding, sha, completed = std::move(completed)](const auto &reply) {
-            check->deleteLater();
-            const auto lines = QString::fromUtf8(reply.output.trimmed()).split('\n');
-            completed(passed(reply) && binding == repository && lines.size() == 2 && lines.last().trimmed() == sha
-                && QFileInfo(lines.first().trimmed()).canonicalFilePath().compare(QFileInfo(binding).canonicalFilePath(), pathCase) == 0);
-        });
-    }
-
     DashboardRevisionPicker *widget;
     bool vietnamese, loading = false, failed = false;
     quint64 generation = 0;
@@ -502,4 +491,3 @@ QLineEdit *DashboardRevisionPicker::editor() const { return state_->editor; }
 bool DashboardRevisionPicker::setRepository(const QString &path) { return state_->setRepository(path); }
 void DashboardRevisionPicker::retranslate(bool vietnamese) { state_->vietnamese = vietnamese; state_->localize(); }
 void DashboardRevisionPicker::refresh(bool force) { state_->refresh(force); }
-void DashboardRevisionPicker::checkCommit(const QString &sha, std::function<void(bool)> completed) { state_->checkCommit(sha, std::move(completed)); }

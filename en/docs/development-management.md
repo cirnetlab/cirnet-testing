@@ -175,13 +175,23 @@ filters are restored when reopening their views.
 
 Open **Repositories** to inspect the local registry. Startup and **Refresh**
 discover Git checkouts in the Storage discovery folder and observe existing
-bindings. Search or filter by Git status. Right-click the header to configure
+bindings. The list shows **Git status** and **Verification status**. Choose
+**Verification needs attention** to find unavailable checkouts, commits or
+incompatible profiles. **Binding ready** means the registry verified the
+checkout, revision and any configured profile association. Review workload
+prerequisites in Testing or Benchmark. Right-click the header to configure
 columns. Select a row to inspect the checkout, HEAD, manifests, local upstream
-and **Last observed** timestamp. **Use for verification** rechecks the checkout
-and revision before setting the shared verification context.
+and **Last observed** timestamp.
 
 Use **Edit binding** to track HEAD, pin an exact commit, or choose a product
-profile. The configured revision and profile stay saved when unavailable.
+profile. Save checks the checkout, commit and profile association before
+updating the binding. If validation fails, the dialog shows the reason and
+keeps the previously saved binding. The configured revision and profile stay
+saved when unavailable and appear in the repository details.
+**Use for verification** and repository links from the Development Overview
+recheck the binding before setting the shared context. If the binding is
+unavailable or a linked workload's revision has changed, the Overview shows
+the reason and stays open.
 The registry checks recorded identity and history before reusing a binding at
 a restored path. Changing the discovery root keeps old bindings and labels
 those outside the new root. **All repositories** in the Development Overview

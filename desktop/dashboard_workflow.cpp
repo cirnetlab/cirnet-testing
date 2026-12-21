@@ -2551,7 +2551,7 @@ public:
     }
 
     QString discoveryKey(const WorkspaceRepository &binding) const override {
-        if (binding.path.isEmpty() || binding.revision.isEmpty()) return {};
+        if (binding.path.isEmpty() || binding.revision.isEmpty() || !binding.verificationProblem.isEmpty()) return {};
         return QStringList{QDir::fromNativeSeparators(binding.path), binding.revision,
             engine_->text().trimmed(), binding.profile}.join(QChar(0));
     }

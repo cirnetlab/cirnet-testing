@@ -170,13 +170,22 @@ Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại mà
 
 Mở **Kho mã** để xem danh sách đăng ký cục bộ. Khi khởi động hoặc chọn **Làm
 mới**, Dashboard dò các checkout Git trong thư mục đã cấu hình ở Storage và
-đọc lại các liên kết đã lưu. Có thể tìm kiếm, lọc theo trạng thái Git hoặc
-nhấp phải tiêu đề để chọn cột. Chọn một dòng để xem checkout, HEAD, manifest,
-upstream cục bộ và thời điểm **Quan sát lần cuối**. **Dùng để kiểm chứng**
-kiểm tra lại checkout và revision trước khi đặt ngữ cảnh kiểm chứng dùng chung.
+đọc lại các liên kết đã lưu. Danh sách có **Trạng thái Git** và **Trạng thái
+kiểm chứng**. Chọn **Kiểm chứng cần xử lý** để tìm checkout hoặc commit không
+khả dụng, hoặc hồ sơ không tương thích. **Liên kết sẵn sàng** nghĩa là registry
+đã kiểm tra checkout, revision và liên kết với hồ sơ nếu có. Xem các điều kiện
+chạy tác vụ trong Kiểm thử hoặc Đo kiểm. Nhấp phải tiêu đề để chọn cột. Chọn
+một dòng để xem checkout, HEAD, manifest, upstream cục bộ và thời điểm **Quan
+sát lần cuối**.
 
 Chọn **Sửa liên kết** để theo HEAD, ghim một commit chính xác hoặc chọn hồ sơ
-sản phẩm. Revision và hồ sơ vẫn được lưu khi không khả dụng. Registry kiểm
+sản phẩm. Thao tác lưu kiểm tra checkout, commit và liên kết với hồ sơ trước
+khi cập nhật. Nếu xác minh thất bại, hộp thoại nêu lý do và giữ cấu hình đã lưu.
+Revision và hồ sơ vẫn được lưu khi không khả dụng và xuất hiện trong chi tiết
+kho mã. **Dùng để kiểm chứng** và liên kết kho mã trong Tổng quan phát triển
+kiểm tra lại binding trước khi đặt ngữ cảnh dùng chung. Nếu binding không khả
+dụng hoặc revision của tác vụ đã đổi, Tổng quan nêu lý do và giữ nguyên trang.
+Registry kiểm
 tra danh tính và lịch sử đã ghi nhận trước khi dùng lại liên kết tại đường
 dẫn được khôi phục. Khi đổi thư mục dò, các liên kết cũ vẫn được giữ và đánh
 dấu nếu nằm ngoài thư mục mới. Phạm vi **Mọi kho mã** trong Tổng quan phát
@@ -751,4 +760,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: e61edc7b73c92a034e22ba98b49d6b2ec02e12c15f061865a6ab91773ed9b3c5 -->
+<!-- source-sha256: 070ea55d0dd386467552f840abc13d8bbdfb8724cc8c99192a59d34ff585ab55 -->
