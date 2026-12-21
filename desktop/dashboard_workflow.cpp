@@ -2478,6 +2478,8 @@ public:
         });
         connect(revision_, &QLineEdit::textChanged, this, [this] { updateProfileChoices(true); });
         connect(repositoryChoices_, &QComboBox::activated, this, [this] { chooseCheckout(); });
+        connect(repository_, &QLineEdit::textEdited, this, [this] { registryContext_ = false; });
+        connect(revision_, &QLineEdit::textEdited, this, [this] { registryContext_ = false; });
         connect(profileChoices_, &QComboBox::activated, this, [this] { rememberChoice("profiles", productProfile_->text()); });
         connect(productProfile_, &QLineEdit::editingFinished, this, [this] {
             const auto path = productProfile_->text().trimmed();
@@ -2612,6 +2614,7 @@ public:
             return;
         }
         deferredRepository_ = {};
+        registryContext_ = true;
         repository_->setText(path);
         revision_->setText(revision);
         productProfile_->setText(profile);
@@ -3777,6 +3780,7 @@ private:
     }
 
     void chooseCheckout() {
+        registryContext_ = false;
         if (checkoutKey(repository_->text()) != configurationChoicesRepository_) {
             revision_->clear();
             productProfile_->clear();
@@ -3802,7 +3806,7 @@ private:
                 choices.append({native, QFileInfo(path).fileName() + "  ·  " + copy_("%1 checks", "%1 phép kiểm")
                     .arg(entry.value("checkCount").toInt())});
         }
-        if (clearMismatch && mismatch && !matches && QRegularExpression("\\A[a-f0-9]{40}\\z").match(revision).hasMatch())
+        if (clearMismatch && !registryContext_ && mismatch && !matches && QRegularExpression("\\A[a-f0-9]{40}\\z").match(revision).hasMatch())
             productProfile_->clear();
         setChoices(profileChoices_, choices);
     }
@@ -3883,7 +3887,7 @@ private:
                 scannedProfiles_ = result.value("profiles").toArray();
                 const auto currentRevision = revision_->text().trimmed();
                 const bool staleRevision = changedCheckout && currentRevision == revisionBeforeCheckoutEdit_ && currentRevision != configurationChoiceRevision_;
-                if (!busy_ && !running_ && exact.match(head).hasMatch()
+                if (!busy_ && !running_ && !registryContext_ && exact.match(head).hasMatch()
                     && currentRevision == selection.revision && (currentRevision.isEmpty() || staleRevision)) {
                     if (staleRevision && productProfile_->text() == profileAtStart) productProfile_->clear();
                     revision_->setText(head);
@@ -3940,7 +3944,7 @@ private:
             box->setEnabled(editable);
         for (const auto &name : {"verificationBrowseRepository", "verificationBrowseEngine", "verificationBrowseProfile", "verificationGenerateProfile", "verificationRefreshChoices"})
             findChild<QPushButton *>(name)->setEnabled(editable);
-        discover_->setEnabled(idle);
+        discover_->setEnabled(idle && (!registryContext_ || !revision_->text().trimmed().isEmpty()));
         capabilities_->setEnabled(idle && capabilities_->count() > 0);
         preview_->setEnabled(idle && !capabilities_->currentData().toString().isEmpty());
         run_->setEnabled(idle && !fingerprint_.isEmpty());
@@ -5196,6 +5200,7 @@ private:
     bool historyObserved_ = false;
     bool readingHistoryList_ = false;
     WorkspaceRepository deferredRepository_;
+    bool registryContext_ = false;
     bool backgroundDiscovering_ = false;
     bool resolvingDiscoveryCompiler_ = false;
     bool foregroundDiscovery_ = false;

@@ -6,6 +6,10 @@
 
 ### Changed
 
+- Discover and reconcile local repositories at startup and on refresh. Show
+  Git state and verification bindings in a list and detail workspace with
+  explicit activation of the shared verification context.
+
 - Open a blocked verification workload from Dashboard after scoped discovery.
   Distinguish checkpoint scope limits from partial reads and keep verified
   plans out of Needs Attention unless they have actionable issues.

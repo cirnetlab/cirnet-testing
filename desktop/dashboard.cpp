@@ -1343,6 +1343,8 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
         workspacePreferences_.setValue("profile", connection_.profile);
         workspacePreferences_.sync();
         workspaceFor("Repositories");
+        const auto saved = repositories_->selection();
+        if (!saved.path.isEmpty()) selectRepository(saved);
     }
     renderPage();
     refresh(false);
@@ -1710,7 +1712,6 @@ bool Dashboard::showsCurrentDevelopment() const
 void Dashboard::syncOverviewScope()
 {
     if (!overviewActivity_) return;
-    if (repositories_) repositories_->observeRepositories(overviewRepository_->currentData().toString());
     auto bindings = repositories_ ? repositories_->registeredRepositories() : QList<WorkspaceRepository>{};
     const auto samePath = [](const WorkspaceRepository &binding, const QString &path) {
 #ifdef Q_OS_WIN
@@ -1903,16 +1904,29 @@ QWidget *Dashboard::workspaceFor(const QString &key)
     QWidget *page = nullptr;
     if (key == "Repositories") {
         repositories_ = new RepositoryWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
-        connect(repositories_, &RepositoryWorkspace::selectionChanged, this, &Dashboard::selectRepository);
+        repositories_->setFont(font());
+        repositories_->setInk(appearance_.effectiveForeground());
+        connect(repositories_, &RepositoryWorkspace::selectionChanged, this, [this](const WorkspaceRepository &binding) {
+            discoveryCache_.clear();
+            selectRepository(binding);
+        });
         connect(repositories_, &RepositoryWorkspace::repositoriesChanged, this, [this] {
+            const auto paths = repositories_->registeredPaths();
+            for (auto *view : {activity_, reports_})
+                if (view) view->setRepositoryChoices(paths);
             if (showsCurrentDevelopment()) overviewScopeTimer_.start();
+        });
+        connect(repositories_, &RepositoryWorkspace::discoverySettingsRequested, this, [this] {
+            navigate("Settings");
+            if (auto *storage = settings_->findChild<QPushButton *>("manageStorage")) storage->click();
         });
         page = repositories_;
     } else if (key == "Tools") {
         tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
-            if (repositories_) repositories_->setProfile(repository, profile);
+            if (repositories_ && repositories_->setProfile(repository, profile) && !repositories_->selection().path.isEmpty())
+                return;
             if (target_.path == repository) {
                 discoveryCache_.clear();
                 selectRepository({repository, target_.revision, profile});
@@ -1985,7 +1999,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 }
                 QTimer::singleShot(0, settings_, &DashboardSettings::retryPendingConnection);
             };
-            if (target_.path != connection_.repository || !target_.profile.isEmpty())
+            if (target_.path != connection_.repository || target_.revision != connection_.revision || !target_.profile.isEmpty())
                 verification->selectRepository(target_.path, target_.revision, target_.profile);
             page = verification;
         } else if (key == "Evidence") {
@@ -2949,6 +2963,10 @@ void Dashboard::applyAppearance()
     font.setPointSize(fontSize_);
     setFont(font);
     if (overviewPage_) overviewPage_->setFont(font);
+    if (repositories_) {
+        repositories_->setFont(font);
+        repositories_->setInk(appearance_.effectiveForeground());
+    }
 
     QHash<QString,QString> theme{
         {"canvas", light_ ? "#eef3f9" : "#101925"},
@@ -3222,7 +3240,7 @@ void Dashboard::applyAppearance()
         }
         QListWidget#documents { show-decoration-selected: 1; }
         QListWidget#testingCheckList, QTableWidget#testingReportsTable, QTreeWidget#verificationResultTree,
-        QTreeWidget#benchmarkCommandPreview {
+        QTreeWidget#benchmarkCommandPreview, QTableView#repositoryTable {
             background: @panel@; alternate-background-color: @soft@; color: @ink@;
             border: 1px solid @line@; border-radius: 7px;
             selection-background-color: @selection@; selection-color: @ink@;

@@ -173,10 +173,18 @@ filters are restored when reopening their views.
 
 ## Independent testing and benchmark
 
-Open **Repositories** to add or discover an existing local checkout and
-validate its binding. Use **Tools & Environments** to locate tools and work
-with the product profile for that checkout. Detection and profile validation
-report prerequisites. Test results come from executing the reviewed workload.
+Open **Repositories** to inspect the local registry. Startup and **Refresh**
+discover Git checkouts in the Storage discovery folder and observe existing
+bindings. Search or filter by Git status. Right-click the header to configure
+columns. Select a row to inspect the checkout, HEAD, manifests and local
+upstream. **Use for verification** sets the shared verification context.
+
+Use **Edit binding** to track HEAD, pin an exact commit, or choose a product
+profile. The configured revision and profile stay saved when unavailable.
+The registry checks recorded identity and history before reusing a binding at
+a restored path. Use the row menu to remove obsolete bindings. Use **Tools &
+Environments** to review the tools and workload prerequisites for the selected
+product profile.
 
 In **Testing**, check the repository, exact commit and Product profile in the
 context panel. Open **Configuration** to edit those inputs or choose a reviewed
@@ -239,9 +247,8 @@ profile** and **Reviewed Rust compiler**. Selecting a checkout scans its local
 Git history and stored profiles in the background. **Refresh lists** reads
 changes again. Selecting an item fills the full path or SHA.
 
-- Add a checkout in **Repositories** using **Add binding** or **Scan and add**, or browse
-  to an existing checkout in Testing or Benchmark. A checkout successfully
-  scanned there is remembered locally.
+- A checkout selected in Testing or Benchmark applies to that verification
+  session. Recent checkout choices are stored separately from the registry.
 - Commits come from local Git history. Commit changes or fetch the refs you need,
   then refresh. Paste the full SHA for an older local commit.
 - Profiles are listed for the selected checkout and exact commit. Use **Generate

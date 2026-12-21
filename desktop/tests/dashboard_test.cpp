@@ -21,6 +21,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QUrl>
 #include <QDesktopServices>
 #include <QFile>
@@ -116,6 +117,7 @@ private slots:
     void developmentOverview();
     void developmentOverviewProjection();
     void developmentOverviewRepositoryScope();
+    void repositoryRegistry();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -1290,9 +1292,13 @@ void DashboardTest::styledColumnResizing()
         auto *guideWidget = table->findChild<QWidget *>("dashboardColumnGuide");
         QVERIFY(guideWidget);
         QCoreApplication::processEvents();
-        QTRY_VERIFY(header->sectionSize(0) > 30 && header->sectionSize(1) > 30);
-        QTRY_VERIFY(table->rowAt(0) >= 0);
         const auto edge = [&] { return header->sectionViewportPosition(0) + header->sectionSize(0); };
+        const auto nextColumnIsVisible = [&] {
+            const auto next = header->logicalIndexAt(edge() + 2);
+            return next >= 0 && next != 0 && header->sectionSize(next) > 30;
+        };
+        QTRY_VERIFY(header->sectionSize(0) > 30 && nextColumnIsVisible());
+        QTRY_VERIFY(table->rowAt(0) >= 0);
         const auto verifyGuide = [&](const QString &capture = {}) {
             const auto shot = table->grab();
             const auto image = shot.toImage();
@@ -4028,6 +4034,183 @@ void DashboardTest::developmentOverviewRepositoryScope()
     QCOMPARE(requests(target, "action:Run\n"), 0);
 }
 
+void DashboardTest::repositoryRegistry()
+{
+    QTemporaryDir fixture(root_.filePath("registry-XXXXXX"));
+    QVERIFY(fixture.isValid());
+    const QDir base(fixture.path());
+    const auto discovery = base.filePath("checkouts");
+    const auto toolkit = base.filePath("toolkit");
+    const auto storage = base.filePath("storage");
+    const auto storageSettings = base.filePath("storage/.cirnet/storage-archives/cirnet-testing/dashboard");
+    QVERIFY(QDir().mkpath(discovery) && QDir().mkpath(toolkit + "/desktop") && QDir().mkpath(toolkit + "/scripts")
+        && QDir().mkpath(storageSettings));
+    const auto save = [](const QString &path, const QByteArray &contents) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+    };
+    QVERIFY(save(toolkit + "/desktop/read-core.ps1", {}) && save(toolkit + "/scripts/run-verification.ps1", {}));
+    QVERIFY(save(storageSettings + "/storage.json", QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"directory", discovery}}).toJson()));
+    const auto git = [](const QString &path, const QStringList &args) {
+        QProcess command;
+        command.start("git", QStringList{"-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false"} + args);
+        if (!command.waitForFinished(5000) || command.exitStatus() != QProcess::NormalExit || command.exitCode() != 0) return QString{};
+        return QString::fromUtf8(command.readAllStandardOutput()).trimmed();
+    };
+    const auto create = [&](const QString &path, const QString &identity) {
+        QDir().mkpath(path);
+        git(path, {"init", "--quiet", "--template="});
+        git(path, {"remote", "add", "origin", "https://github.com/cirnetlab/" + identity + ".git"});
+        save(path + "/package.json", "{}\n");
+        git(path, {"add", "--", "package.json"});
+        git(path, {"commit", "--no-verify", "--quiet", "-m", identity});
+        return git(path, {"rev-parse", "HEAD"});
+    };
+    const auto alpha = discovery + "/alpha";
+    const auto beta = discovery + "/beta";
+    const auto outside = base.filePath("manual-checkout");
+    const auto pinned = create(alpha, "alpha");
+    QVERIFY(pinned.size() == 40 && create(beta, "beta").size() == 40 && create(outside, "manual-checkout").size() == 40);
+    const auto profile = base.filePath("alpha-profile.json");
+    QVERIFY(save(profile, QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"repository", alpha}, {"revision", pinned},
+        {"checks", QJsonArray{QJsonObject{{"id", "fixture"}}}}}).toJson()));
+    QSettings preferences(base.filePath("registry.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("workspace/repositories", QJsonDocument(QJsonArray{
+        QJsonObject{{"path", alpha}, {"revision", pinned}, {"profile", profile}}}).toJson());
+    auto connection = connection_;
+    connection.repository = toolkit;
+    connection.storageRoot = storage;
+    Dashboard window(connection, preferences);
+    window.resize(1100, 850);
+    window.show();
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    nav->setCurrentRow(1);
+    auto *registry = window.findChild<RepositoryWorkspace *>();
+    auto *table = registry->findChild<QTableView *>("repositoryTable");
+    auto *refresh = registry->findChild<QPushButton *>("repositoryRefresh");
+    auto *activate = registry->findChild<QPushButton *>("repositoryActivate");
+    auto *head = registry->findChild<QLabel *>("repositoryHead");
+    auto *reason = registry->findChild<QLabel *>("repositoryIssue");
+    const auto choose = [&](const QString &path) {
+        for (int i = 0; i < table->model()->rowCount(); ++i) {
+            if (QDir::fromNativeSeparators(table->model()->index(i, 1).data().toString()) != path) continue;
+            table->setCurrentIndex(table->model()->index(i, 0));
+            return true;
+        }
+        return false;
+    };
+    const auto activeRevision = [&] { return registry->selection().revision; };
+    QTRY_COMPARE(table->model()->rowCount(), 2);
+    QVERIFY(!registry->registeredPaths().contains(outside));
+    QVERIFY(choose(alpha));
+    QTRY_COMPARE(head->text(), pinned);
+    QTRY_VERIFY(activate->isEnabled());
+    const auto allObserved = [&] {
+        const auto bindings = registry->registeredRepositories();
+        return std::all_of(bindings.cbegin(), bindings.cend(), [](const auto &binding) { return !binding.revision.isEmpty(); });
+    };
+    QTRY_VERIFY(allObserved());
+    QVERIFY(registry->selection().path.isEmpty());
+    activate->click();
+    QTRY_COMPARE(activeRevision(), pinned);
+    QVERIFY(choose(beta));
+    QCOMPARE(registry->selection().path, alpha);
+    QVERIFY(!registry->findChild<QPushButton *>("repositoryAdd"));
+    QVERIFY(!registry->findChild<QPlainTextEdit *>("repositoryDetails"));
+
+    QVERIFY(choose(alpha));
+    QCOMPARE(table->model()->index(table->currentIndex().row(), 3).data().toString(), pinned.left(10));
+    const auto evidence = qEnvironmentVariable("CIRNET_DESKTOP_REGISTRY_EVIDENCE");
+    if (!evidence.isEmpty()) QVERIFY(window.grab().save(QDir(evidence).filePath("repository-registry-light.png")));
+    git(alpha, {"commit", "--allow-empty", "--quiet", "--no-verify", "-m", "Advance HEAD"});
+    const auto newHead = git(alpha, {"rev-parse", "HEAD"});
+    QVERIFY(newHead.size() == 40 && newHead != pinned);
+    QVERIFY(save(alpha + "/local-change.txt", "changed"));
+    const auto gamma = discovery + "/gamma";
+    QVERIFY(create(gamma, "gamma").size() == 40);
+    refresh->click();
+    QTRY_COMPARE(table->model()->rowCount(), 3);
+    QTRY_COMPARE(head->text(), newHead);
+    QCOMPARE(activeRevision(), pinned);
+    QCOMPARE(registry->selection().profile, profile);
+    auto *filter = registry->findChild<QComboBox *>("repositoryStatusFilter");
+    filter->setCurrentIndex(filter->findData("modified"));
+    QTRY_COMPARE(table->model()->rowCount(), 1);
+    filter->setCurrentIndex(0);
+    QTRY_COMPARE(table->model()->rowCount(), 3);
+
+    for (const auto &[page, object] : QList<QPair<int, QString>>{{6, "testingWorkspace"}, {7, "benchmarkWorkspace"}}) {
+        nav->setCurrentRow(page);
+        auto *workspace = window.findChild<QWidget *>(object);
+        QVERIFY(workspace && workspace->isVisible());
+        QCOMPARE(QDir::fromNativeSeparators(workspace->findChild<QLineEdit *>("verificationRepository")->text()), alpha);
+        QCOMPARE(workspace->findChild<QLineEdit *>("verificationRevision")->text(), pinned);
+        QCOMPARE(QDir::fromNativeSeparators(workspace->findChild<QLineEdit *>("verificationProductProfile")->text()), profile);
+    }
+    nav->setCurrentRow(8);
+    auto *reports = window.findChild<QWidget *>("reportLibrary");
+    QVERIFY(reports);
+    QVERIFY(reports->findChild<QComboBox *>("activityRepositoryFilter")->findData(alpha) >= 0);
+    nav->setCurrentRow(12);
+    auto *tools = window.findChild<ToolsWorkspace *>();
+    QVERIFY(tools && tools->isVisible());
+    auto *toolsBinding = tools->findChild<QLabel *>("profileRepositoryBinding");
+    QVERIFY(toolsBinding && toolsBinding->text().contains(pinned));
+    nav->setCurrentRow(0);
+    QTRY_VERIFY(window.findChild<QComboBox *>("overviewRepository")->findData(gamma) >= 0);
+    nav->setCurrentRow(1);
+    QVERIFY(choose(alpha));
+
+    const auto parked = base.filePath("parked-alpha");
+    QVERIFY(QDir().rename(alpha, parked));
+    refresh->click();
+    QTRY_VERIFY(activeRevision().isEmpty());
+    QVERIFY(!activate->isEnabled());
+    QVERIFY(registry->registeredPaths().contains(alpha));
+    QVERIFY(create(alpha, "replacement").size() == 40);
+    refresh->click();
+    QTRY_VERIFY(reason->text().contains("different repository identity"));
+    QVERIFY(activeRevision().isEmpty());
+    QVERIFY(QDir().rename(alpha, base.filePath("parked-replacement")));
+    QVERIFY(QDir().rename(parked, alpha));
+    refresh->click();
+    QTRY_COMPARE(activeRevision(), pinned);
+
+    auto *edit = registry->findChild<QPushButton *>("repositoryEdit");
+    QTimer::singleShot(0, &window, [&] {
+        auto *dialog = window.findChild<QDialog *>("repositoryBindingDialog");
+        QVERIFY(dialog);
+        dialog->findChild<QLineEdit *>("repositoryPinnedRevision")->setText(QString(40, 'f'));
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+    });
+    edit->click();
+    QTRY_VERIFY(reason->text().contains("pinned commit is unavailable"));
+    QVERIFY(activeRevision().isEmpty());
+    const auto saved = QJsonDocument::fromJson(preferences.value("workspace/repositories").toByteArray()).array();
+    QCOMPARE(saved.size(), 3);
+    QCOMPARE(saved.first().toObject().value("revision").toString(), QString(40, 'f'));
+    QCOMPARE(saved.first().toObject().value("profile").toString(), profile);
+    nav->setCurrentRow(6);
+    auto *testing = window.findChild<QWidget *>("testingWorkspace");
+    QTRY_VERIFY(!testing->findChild<QPushButton *>("verificationDiscover")->isEnabled());
+    preferences.setValue("appearance/mode", "dark");
+    preferences.setValue("vietnamese", true);
+    Dashboard restarted(connection, preferences);
+    restarted.resize(920, 850);
+    restarted.show();
+    restarted.findChild<QListWidget *>("navigation")->setCurrentRow(1);
+    auto *reloaded = restarted.findChild<RepositoryWorkspace *>();
+    QTRY_COMPARE(reloaded->registeredPaths().size(), 3);
+    QCOMPARE(reloaded->selection().path, alpha);
+    QVERIFY(reloaded->selection().revision.isEmpty());
+    QCOMPARE(reloaded->selection().profile, profile);
+    QTRY_VERIFY(reloaded->findChild<QLabel *>("repositoryIssue")->text().contains(QString::fromUtf8("Commit đã ghim")));
+    QCOMPARE(reloaded->findChild<QSplitter *>("repositorySplitter")->orientation(), Qt::Vertical);
+    if (!evidence.isEmpty()) QVERIFY(restarted.grab().save(QDir(evidence).filePath("repository-registry-dark-vi.png")));
+}
+
 void DashboardTest::shellAndMonitoring()
 {
     QVERIFY(QDir(connection_.repository).mkpath("scripts"));
@@ -4200,6 +4383,15 @@ void DashboardTest::nativeOperationalProduct()
     preferences.setValue("vietnamese", true);
     preferences.setValue("light", false);
     preferences.remove("verificationProductProfile");
+    const auto registryTargets = config.value("registryTargets").toArray();
+    QJsonArray legacyBindings;
+    for (const auto &entry : registryTargets) {
+        auto binding = entry.toObject();
+        binding.insert("path", binding.take("repository"));
+        legacyBindings.append(binding);
+    }
+    if (!legacyBindings.isEmpty())
+        preferences.setValue("workspace/repositories", QJsonDocument(legacyBindings).toJson());
     Dashboard window(actual, preferences);
     window.setAttribute(Qt::WA_ShowWithoutActivating);
     window.resize(1200, 850);
@@ -4213,18 +4405,14 @@ void DashboardTest::nativeOperationalProduct()
         });
     };
     auto *nav = window.findChild<QListWidget *>("navigation");
-    if (const auto targets = config.value("registryTargets").toArray(); !targets.isEmpty()) {
+    if (!registryTargets.isEmpty()) {
         nav->setCurrentRow(1);
         auto *registry = window.findChild<RepositoryWorkspace *>("repositoryWorkspace");
         QVERIFY(registry && registry->isVisible());
-        auto *path = registry->findChild<QLineEdit *>("repositoryPath");
-        auto *add = registry->findChild<QPushButton *>("repositoryAdd");
-        for (const auto &entry : targets) {
+        for (const auto &entry : registryTargets) {
             const auto target = entry.toObject();
             const auto expected = target.value("revision").toString();
-            path->setText(target.value("repository").toString());
-            registry->findChild<QLineEdit *>("repositoryProfile")->setText(target.value("profile").toString());
-            add->click();
+            QTRY_VERIFY_WITH_TIMEOUT(registry->focusRepository(target.value("repository").toString()), 25000);
             QTRY_COMPARE_WITH_TIMEOUT(registry->selection().revision, expected, 25000);
         }
         QVERIFY(window.grab().save(QDir(folder).filePath("workspace-repositories.png")));

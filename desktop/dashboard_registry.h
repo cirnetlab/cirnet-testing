@@ -7,6 +7,7 @@
 #include <memory>
 
 class QSettings;
+class QColor;
 
 QStringList dashboardRustCompilerChoices(const QStringList &preferred);
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath);
@@ -27,15 +28,16 @@ public:
 
     WorkspaceRepository selection() const;
     QList<WorkspaceRepository> registeredRepositories() const;
-    void observeRepositories(const QString &scope);
     bool focusRepository(const QString &path);
     QStringList registeredPaths() const;
-    void setProfile(const QString &repository, const QString &profile);
+    bool setProfile(const QString &repository, const QString &profile);
+    void setInk(const QColor &ink);
     void retranslate(bool vietnamese);
 
 signals:
     void selectionChanged(const WorkspaceRepository &repository);
     void repositoriesChanged();
+    void discoverySettingsRequested();
 
 private:
     struct State;

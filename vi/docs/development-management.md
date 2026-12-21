@@ -168,10 +168,17 @@ Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại mà
 
 ## Kiểm thử và benchmark độc lập
 
-Mở **Kho mã** để thêm hoặc dò tìm checkout cục bộ đã có và xác minh liên kết.
-Dùng **Công cụ & Môi trường** để tìm công cụ và làm việc với hồ sơ sản phẩm của
-checkout đó. Bước dò tìm và kiểm tra hồ sơ báo các điều kiện cần có. Kết quả
-kiểm thử đến từ việc chạy workload đã được xem trước.
+Mở **Kho mã** để xem danh sách đăng ký cục bộ. Khi khởi động hoặc chọn **Làm
+mới**, Dashboard dò các checkout Git trong thư mục đã cấu hình ở Storage và
+đọc lại các liên kết đã lưu. Có thể tìm kiếm, lọc theo trạng thái Git hoặc
+nhấp phải tiêu đề để chọn cột. Chọn một dòng để xem checkout, HEAD, manifest
+và upstream cục bộ. **Dùng để kiểm chứng** đặt ngữ cảnh kiểm chứng dùng chung.
+
+Chọn **Sửa liên kết** để theo HEAD, ghim một commit chính xác hoặc chọn hồ sơ
+sản phẩm. Revision và hồ sơ vẫn được lưu khi không khả dụng. Registry kiểm
+tra danh tính và lịch sử đã ghi nhận trước khi dùng lại liên kết tại đường
+dẫn được khôi phục. Dùng menu của dòng để gỡ liên kết không còn dùng. Mở
+**Công cụ & Môi trường** để xem công cụ và điều kiện của hồ sơ đã chọn.
 
 Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩm ở khung
 thông tin. Mở **Cấu hình** để sửa các đầu vào đó hoặc chọn trình biên dịch đã
@@ -235,8 +242,8 @@ Dashboard quét lịch sử Git cục bộ và hồ sơ đã lưu ở chế đ�
 **Làm mới danh sách** đọc lại các thay đổi. Chọn một mục sẽ điền đường dẫn
 hoặc SHA đầy đủ.
 
-- Thêm kho trong **Kho mã** bằng **Thêm liên kết** hoặc **Quét và thêm**, hoặc dùng **Duyệt…**
-  trong Testing hay Benchmark. Kho quét thành công tại đó được ghi nhớ cục bộ.
+- Checkout chọn trong Kiểm thử hoặc Đo kiểm áp dụng cho phiên kiểm chứng
+  tương ứng. Các checkout dùng gần đây được lưu riêng với danh sách đăng ký.
 - Danh sách commit lấy từ lịch sử Git cục bộ. Commit thay đổi hoặc fetch ref
   cần dùng rồi làm mới. Có thể dán SHA đầy đủ của commit cục bộ cũ hơn.
 - Danh sách hồ sơ lọc theo kho và commit đã chọn. Bấm **Tạo hồ sơ kiểm thử
@@ -728,4 +735,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: be61960b76f74a85e9253b061f78d67dc2fd1a31f7a323ec6bdb1bf2e2ce26b1 -->
+<!-- source-sha256: 711d4879a92c62290ff1497b141e7494e544efdb69a976965adff1dd423df050 -->

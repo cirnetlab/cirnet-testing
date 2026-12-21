@@ -1,5 +1,6 @@
 #include "dashboard_registry.h"
 #include "dashboard_columns.h"
+#include "dashboard_icons.h"
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_process.h"
@@ -7,12 +8,16 @@
 #include "dashboard_workflow.h"
 
 #include <QAbstractTableModel>
+#include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QHash>
 #include <QItemSelectionModel>
 #include <QSet>
 #include <QCryptographicHash>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -26,17 +31,22 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProcessEnvironment>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QSaveFile>
 #include <QScrollBar>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -75,7 +85,8 @@ bool samePath(const QString &left, const QString &right)
 
 bool within(const QString &root, const QString &path)
 {
-    return !root.isEmpty() && (samePath(root, path) || QDir::fromNativeSeparators(path).startsWith(root + '/', pathCase));
+    const auto prefix = root.endsWith('/') ? root : root + '/';
+    return !root.isEmpty() && (samePath(root, path) || QDir::fromNativeSeparators(path).startsWith(prefix, pathCase));
 }
 
 QString localDirectory(const QString &path)
@@ -186,7 +197,7 @@ struct CommandReply {
     QString error;
 };
 
-void observeCommand(QObject *context, const QString &executable, const QStringList &arguments,
+DashboardProcess *observeCommand(QObject *context, const QString &executable, const QStringList &arguments,
                     const QString &workingDirectory, QProcessEnvironment environment, const QByteArray &inputBytes,
                     int timeout, qsizetype limit, std::function<void(CommandReply)> callback)
 {
@@ -194,7 +205,7 @@ void observeCommand(QObject *context, const QString &executable, const QStringLi
         CommandReply unavailable;
         unavailable.error = QStringLiteral("The selected executable is unavailable.");
         callback(std::move(unavailable));
-        return;
+        return nullptr;
     }
 
     DashboardCommand command;
@@ -223,6 +234,7 @@ void observeCommand(QObject *context, const QString &executable, const QStringLi
         }
         callback({result.output, result.diagnostics, result.exitCode, error});
     });
+    return process;
 }
 
 QProcessEnvironment readEnvironment()
@@ -305,100 +317,207 @@ QStringList manifests(const QString &root)
 
 } // namespace
 
+namespace {
+
+class RepositoryListModel final : public DashboardTableRows {
+public:
+    enum Column { Name, Path, Branch, Head, State, Upstream, Manifests, Profile };
+    explicit RepositoryListModel(QObject *parent) : DashboardTableRows(Path, parent) {}
+
+    void setInk(const QColor &ink) {
+        repositoryIcon = dashboardOutlineIcon(DashboardGlyph::Repository, ink);
+        if (rowCount()) emit dataChanged(index(0, Name), index(rowCount() - 1, Name), {Qt::DecorationRole});
+    }
+
+    QVariant data(const QModelIndex &index, int role) const override
+    {
+        if (!index.isValid()) return {};
+        if (role == Qt::UserRole) return DashboardTableRows::data(createIndex(index.row(), 8), Qt::DisplayRole);
+        if (role == Qt::DecorationRole && index.column() == Name) return repositoryIcon;
+        const auto value = DashboardTableRows::data(index, role);
+        if (role == Qt::DisplayRole && index.column() == Head) return value.toString().left(10);
+        return value;
+    }
+private:
+    QIcon repositoryIcon;
+};
+
+class RepositoryFilter final : public QSortFilterProxyModel {
+public:
+    using QSortFilterProxyModel::QSortFilterProxyModel;
+    void setState(const QString &next) {
+        if (state == next) return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        state = next;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(Direction::Rows);
+#else
+        invalidateFilter();
+#endif
+    }
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
+        const auto code = sourceModel()->index(row, RepositoryListModel::State, parent).data(Qt::UserRole).toString();
+        return (state.isEmpty() || code == state) && QSortFilterProxyModel::filterAcceptsRow(row, parent);
+    }
+private:
+    QString state;
+};
+
+class RepositoryStatusCell final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        QStyleOptionViewItem cell(option);
+        initStyleOption(&cell, index);
+        const auto title = cell.text;
+        cell.text.clear();
+        const auto *style = option.widget ? option.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, option.widget);
+        const auto code = index.data(Qt::UserRole).toString();
+        const bool dark = option.palette.color(QPalette::Base).lightness() < 128;
+        QColor ink = option.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
+        if (code == "clean") ink = dark ? QColor("#99edbb") : QColor("#08683b");
+        else if (code == "modified" || code == "stale") ink = dark ? QColor("#ffce91") : QColor("#8e4505");
+        else if (code == "unavailable") ink = dark ? QColor("#ffadb6") : QColor("#a12939");
+        QColor fill = ink;
+        fill.setAlpha(dark ? 36 : 24);
+        const auto area = option.rect.adjusted(7, 2, -5, -2);
+        const int h = qMin(area.height(), option.fontMetrics.height() + 4);
+        const QRect badge(area.left(), area.center().y() - h / 2,
+                          qMin(area.width(), option.fontMetrics.horizontalAdvance(title) + 14), h);
+        if (badge.isEmpty()) return;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(fill);
+        painter->drawRoundedRect(badge, h / 2.0, h / 2.0);
+        painter->setPen(ink);
+        painter->drawText(badge.adjusted(6, 0, -5, 0), Qt::AlignCenter,
+                          option.fontMetrics.elidedText(title, Qt::ElideRight, badge.width() - 11));
+        painter->restore();
+    }
+};
+
+} // namespace
+
 struct RepositoryWorkspace::State : QObject {
     struct Entry {
         WorkspaceRepository binding;
-        QString identity;
-        QString branch;
-        QString head;
-        QString upstream;
-        QString revisionOverride;
-        QString error;
+        QString pinned, identity, anchor, branch, head, upstream;
+        QString error, revisionError, profileError;
         QStringList manifests;
-        QStringList recentRuns;
-        bool historyObserved = false;
-        bool observed = false;
         bool dirty = false;
+        bool stale = false;
     };
+    using Status = DashboardStatus::State;
+    enum Detail { Identity, LocalPath, Branch, Head, Upstream, Manifests, Verification, Profile, DetailCount };
 
-    State(RepositoryWorkspace *parent, const DashboardConnection &connection, QSettings &preferences, bool vi)
-        : page(parent), connection(connection), settings(preferences), vietnamese(vi)
+    State(RepositoryWorkspace *parent, const DashboardConnection &source, QSettings &preferences, bool vi)
+        : page(parent), connection(source), settings(preferences), vietnamese(vi)
     {
         page->setObjectName("repositoryWorkspace");
-        const QString base = localDirectory(connection.repository);
-        approvedRoot = base.isEmpty() ? QString{} : QFileInfo(base).absolutePath();
+
         auto *layout = new QVBoxLayout(page);
         layout->setContentsMargins(0, 3, 0, 0);
         layout->setSpacing(10);
 
         auto *toolbar = new DashboardControlRow;
-        search = new QLineEdit;
-        search->setObjectName("repositorySearch");
-        toolbar->addWidget(search, 1);
-        browse = action(toolbar, "repositoryBrowse");
-        scan = action(toolbar, "repositoryScan");
+        hint = note("repositoryDiscoveryRoot");
+        hint->setWordWrap(false);
+        hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        toolbar->addWidget(hint, 1);
+        configure = action(toolbar, "repositoryConfigureRoot");
         refresh = action(toolbar, "repositoryRefresh");
         layout->addLayout(toolbar);
 
-        hint = note("repositoryDiscoveryRoot");
-        layout->addWidget(hint);
+        auto *filters = new DashboardControlRow;
+        search = new QLineEdit;
+        search->setObjectName("repositorySearch");
+        search->setClearButtonEnabled(true);
+        searchIcon = search->addAction(QIcon{}, QLineEdit::LeadingPosition);
+        filters->addWidget(search, 1);
+        filterState = new DashboardComboBox;
+        filterState->setObjectName("repositoryStatusFilter");
+        filters->addWidget(filterState);
+        layout->addLayout(filters);
 
-        model = new RegistryModel(this);
-        proxy = new QSortFilterProxyModel(this);
+        model = new RepositoryListModel(this);
+        proxy = new RepositoryFilter(this);
         proxy->setSourceModel(model);
         proxy->setFilterKeyColumn(-1);
         proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        proxy->setSortCaseSensitivity(Qt::CaseInsensitive);
         table = catalog(proxy, "repositoryTable");
+        table->setItemDelegateForColumn(RepositoryListModel::State, new RepositoryStatusCell(table));
+        table->setContextMenuPolicy(Qt::CustomContextMenu);
         search->setText(settings.value("workspace/repositoryFilter").toString());
         proxy->setFilterFixedString(search->text().trimmed());
-        empty = note("repositoryEmpty");
-        empty->setObjectName("meta");
-        layout->addWidget(empty);
-
-        auto *inspector = new QWidget;
-        auto *review = new QVBoxLayout(inspector);
-        review->setContentsMargins(0, 0, 0, 0);
         status = new DashboardStatus("repositoryStatus");
         status->attachPlaceholder(table->viewport());
-        review->addWidget(status);
-        auto *form = new QFormLayout;
-        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        path = input(form, &pathLabel, "repositoryPath", nullptr, nullptr);
-        revision = input(form, &revisionLabel, "repositoryRevisionOverride", nullptr, nullptr);
-        profile = input(form, &profileLabel, "repositoryProfile", &profileBrowse, "repositoryProfileBrowse");
-        review->addLayout(form);
+        layout->addWidget(status);
+
+        auto *inspector = new QScrollArea;
+        inspector->setObjectName("repositoryDetails");
+        inspector->setWidgetResizable(true);
+        inspector->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        inspector->setFrameShape(QFrame::NoFrame);
+        auto *body = new QFrame;
+        body->setObjectName("panel");
+        auto *review = new QVBoxLayout(body);
+        review->setContentsMargins(16, 13, 16, 13);
+        review->setSpacing(8);
+        title = note("panelTitle");
+        review->addWidget(title);
+        context = note("meta");
+        review->addWidget(context);
         auto *buttons = new DashboardControlRow;
-        add = action(buttons, "repositoryAdd");
-        update = action(buttons, "repositoryEdit");
-        validate = action(buttons, "repositoryValidate");
-        remove = action(buttons, "repositoryRemove");
+        activate = action(buttons, "repositoryActivate");
+        activate->setIcon(dashboardFeatureIcon(QStyle::SP_DialogApplyButton, page));
+        edit = action(buttons, "repositoryEdit");
         buttons->addStretch();
         review->addLayout(buttons);
-        info = new DashboardCodeView;
-        info->setObjectName("repositoryDetails");
-        info->setReadOnly(true);
-        review->addWidget(info, 1);
+        problem = note("repositoryIssue");
+        review->addWidget(problem);
+        details = new QFormLayout;
+        details->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        details->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        const QList<const char *> ids{"repositoryIdentity", "repositoryLocalPath", "repositoryBranch", "repositoryHead",
+            "repositoryUpstream", "repositoryManifests", "repositoryVerificationRevision", "repositoryProductProfile"};
+        for (const auto *id : ids) {
+            auto *label = note("meta");
+            auto *value = note(id);
+            value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            value->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+            labels.append(label);
+            values.append(value);
+            details->addRow(label, value);
+        }
+        review->addLayout(details);
+        review->addStretch();
+        inspector->setWidget(body);
 
         splitter = new QSplitter(Qt::Vertical);
         splitter->setObjectName("repositorySplitter");
         splitter->setChildrenCollapsible(false);
         splitter->addWidget(table);
         splitter->addWidget(inspector);
-        splitter->setStretchFactor(0, 2);
-        splitter->setStretchFactor(1, 1);
-        const QByteArray split = settings.value("workspace/repositorySplitter").toByteArray();
-        if (!split.isEmpty())
-            splitter->restoreState(split);
+        splitter->setStretchFactor(0, 3);
+        splitter->setStretchFactor(1, 2);
         layout->addWidget(splitter, 1);
+        page->installEventFilter(this);
+        hint->installEventFilter(this);
+        restoreSplit();
 
-        const QByteArray layoutHeader = settings.value("workspace/repositoryColumns").toByteArray();
         load();
-        if (entries.isEmpty() && !base.isEmpty())
-            path->setText(QDir::toNativeSeparators(base));
         applyLanguage(vietnamese);
-        if (!layoutHeader.isEmpty())
-            table->horizontalHeader()->restoreState(layoutHeader);
-        new DashboardColumns(table, settings, "workspace/repositoryColumnWidths", {145, 225, 145, 270, 145, 210});
+        for (const int column : {RepositoryListModel::Path, RepositoryListModel::Upstream,
+                                RepositoryListModel::Manifests, RepositoryListModel::Profile})
+            table->hideColumn(column);
+        table->sortByColumn(RepositoryListModel::Name, Qt::AscendingOrder);
+        new DashboardColumns(table, settings, "workspace/repositoryColumnWidths", {220, 250, 115, 125, 155, 170, 170, 210});
 
         filter.setSingleShot(true);
         filter.setInterval(100);
@@ -407,539 +526,664 @@ struct RepositoryWorkspace::State : QObject {
             filter.start();
         });
         connect(&filter, &QTimer::timeout, this, [this] {
-            const QSignalBlocker selection(table->selectionModel());
+            const QSignalBlocker silence(table->selectionModel());
             proxy->setFilterFixedString(search->text().trimmed());
-            const int row = find(selectedPath);
-            const auto current = proxy->mapFromSource(model->index(row, 0));
-            if (current.isValid()) table->setCurrentIndex(current);
-            updateCatalogState();
+            restoreRow();
+            updateSummary();
         });
-        connect(splitter, &QSplitter::splitterMoved, this, [this] {
-            settings.setValue("workspace/repositorySplitter", splitter->saveState());
-        });
-        connect(table->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, [this] {
-            settings.setValue("workspace/repositoryColumns", table->horizontalHeader()->saveState());
+        connect(filterState, &QComboBox::currentIndexChanged, this, [this] {
+            const QSignalBlocker silence(table->selectionModel());
+            proxy->setState(filterState->currentData().toString());
+            restoreRow();
+            updateSummary();
         });
         connect(table->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &row) {
-            if (!row.isValid() || updating)
-                return;
-            selectedPath = entries.at(proxy->mapToSource(row).row()).binding.path;
-            publishSelection();
-            showSelection();
-            enqueue(selectedPath);
+            if (!row.isValid()) return;
+            viewedPath = entries.at(proxy->mapToSource(row).row()).binding.path;
+            showDetails();
         });
-        connect(browse, &QPushButton::clicked, this, [this] {
-            const QString chosen = QFileDialog::getExistingDirectory(page,
-                txt("Select an existing repository", "Chọn kho mã hiện có"), approvedRoot);
-            if (!chosen.isEmpty()) {
-                path->setText(QDir::toNativeSeparators(chosen));
-                revision->clear();
-                profile->clear();
+        connect(table, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+            const auto index = table->indexAt(at);
+            if (!index.isValid()) return;
+            table->setCurrentIndex(index);
+            QMenu menu(table);
+            menu.addAction(edit->text(), this, [this] { editBinding(); });
+            menu.addAction(txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"), this, [this] { removeBinding(); });
+            menu.exec(table->viewport()->mapToGlobal(at));
+        });
+        connect(configure, &QPushButton::clicked, this, [this] { emit page->discoverySettingsRequested(); });
+        connect(refresh, &QPushButton::clicked, this, [this] { refreshAll(); });
+        connect(splitter, &QSplitter::splitterMoved, this, [this] {
+            customSplit = true;
+            settings.setValue(splitKey(), splitter->saveState());
+        });
+        connect(edit, &QPushButton::clicked, this, [this] { editBinding(); });
+        connect(activate, &QPushButton::clicked, this, [this] { activatePath(viewedPath); });
+        QTimer::singleShot(0, this, [this] { if (!connection.fixture) refreshAll(); });
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override {
+        if (object == hint && (event->type() == QEvent::Resize || dashboardFontEvent(event->type())))
+            updateRootLabel();
+        if (object == page && event->type() == QEvent::Resize) {
+            const int width = static_cast<QResizeEvent *>(event)->size().width();
+            const auto orientation = width >= 1060 ? Qt::Horizontal : Qt::Vertical;
+            if (splitter->orientation() != orientation) {
+                splitter->setOrientation(orientation);
+                restoreSplit();
             }
-        });
-        connect(profileBrowse, &QPushButton::clicked, this, [this] {
-            const QString chosen = QFileDialog::getOpenFileName(page,
-                txt("Select a reviewed product profile", "Chọn hồ sơ sản phẩm đã rà soát"),
-                profile->text(), txt("JSON profiles (*.json)", "Hồ sơ JSON (*.json)"));
-            if (!chosen.isEmpty())
-                profile->setText(QDir::toNativeSeparators(chosen));
-        });
-        connect(scan, &QPushButton::clicked, this, [this] { discover(); });
-        connect(refresh, &QPushButton::clicked, this, [this] {
-            enqueue(selectedPath);
-            for (const auto &entry : std::as_const(entries))
-                enqueue(entry.binding.path);
-        });
-        connect(validate, &QPushButton::clicked, this, [this] {
-            if (const int row = find(selectedPath); row >= 0)
-                enqueue(entries.at(row).binding.path);
-        });
-        connect(add, &QPushButton::clicked, this, [this] { saveBinding(false); });
-        connect(update, &QPushButton::clicked, this, [this] { saveBinding(true); });
-        connect(remove, &QPushButton::clicked, this, [this] { removeBinding(); });
-        if (!selectedPath.isEmpty())
-            enqueue(selectedPath);
+            adjustSplit();
+        }
+        return QObject::eventFilter(object, event);
+    }
+
+    QString splitKey() const {
+        return splitter->orientation() == Qt::Vertical ? "workspace/repositorySplitter" : "workspace/repositorySplitterWide";
+    }
+
+    void restoreSplit() {
+        const auto saved = settings.value(splitKey()).toByteArray();
+        customSplit = !saved.isEmpty() && splitter->restoreState(saved);
     }
 
     QString txt(const char *en, const char *vi) const { return trText(vietnamese, en, vi); }
 
-    int find(const QString &candidate) const
-    {
+    int find(const QString &candidate) const {
         for (int i = 0; i < entries.size(); ++i)
-            if (samePath(entries.at(i).binding.path, candidate))
-                return i;
+            if (samePath(entries.at(i).binding.path, candidate)) return i;
         return -1;
     }
 
-    WorkspaceRepository selection() const
-    {
-        const int row = find(selectedPath);
+    WorkspaceRepository selection() const {
+        const int row = find(activePath);
         return row < 0 ? WorkspaceRepository{} : entries.at(row).binding;
     }
 
-    void load()
-    {
-        const QJsonArray saved = QJsonDocument::fromJson(settings.value("workspace/repositories").toByteArray()).array();
+    void load() {
+        const auto saved = QJsonDocument::fromJson(settings.value("workspace/repositories").toByteArray()).array();
         for (const auto &value : saved) {
-            if (entries.size() == 128)
-                break;
-            const QJsonObject item = value.toObject();
-            const QString root = QDir::fromNativeSeparators(item.value("path").toString());
-            if (!localPath(root) || find(root) >= 0)
-                continue;
+            const auto item = value.toObject();
+            const auto path = QDir::cleanPath(QDir::fromNativeSeparators(item.value("path").toString()));
+            if (!localPath(path) || find(path) >= 0) continue;
             Entry entry;
-            entry.binding.path = root;
+            entry.binding.path = path;
             entry.binding.profile = item.value("profile").toString();
-            entry.revisionOverride = item.value("revision").toString();
+            entry.pinned = item.value("revision").toString();
+            entry.identity = item.value("identity").toString();
+            entry.binding.identity = entry.identity;
+            const auto anchor = item.value("anchor").toString();
+            if (exactRevision(anchor)) entry.anchor = anchor;
             entries.append(entry);
         }
-        selectedPath = settings.value("workspace/selectedRepository").toString();
-        if (find(selectedPath) < 0)
-            selectedPath = entries.isEmpty() ? QString{} : entries.first().binding.path;
+        activePath = settings.value("workspace/selectedRepository").toString();
+        if (find(activePath) < 0) activePath.clear();
+        viewedPath = activePath.isEmpty() ? connection.repository : activePath;
     }
 
-    void persist()
-    {
+    void persist() {
         QJsonArray saved;
         for (const auto &entry : std::as_const(entries))
             saved.append(QJsonObject{{"path", entry.binding.path}, {"profile", entry.binding.profile},
-                                     {"revision", entry.revisionOverride}});
+                {"revision", entry.pinned}, {"identity", entry.identity}, {"anchor", entry.anchor}});
         settings.setValue("workspace/repositories", QJsonDocument(saved).toJson(QJsonDocument::Compact));
-        settings.setValue("workspace/selectedRepository", selectedPath);
+        settings.setValue("workspace/selectedRepository", activePath);
         settings.sync();
     }
 
-    void publishSelection()
-    {
-        persist();
-        emit page->selectionChanged(selection());
-        emit page->repositoriesChanged();
+    QString name(const Entry &entry) const {
+        return entry.identity.isEmpty() ? QFileInfo(entry.binding.path).fileName() : entry.identity.section('/', -1);
     }
 
-    QString name(const Entry &entry) const
-    {
-        return entry.identity.isEmpty() ? QFileInfo(entry.binding.path).fileName() : entry.identity;
+    bool working(const QString &path) const { return samePath(path, probing) || pending.contains(path, pathCase); }
+
+    QString stateCode(const Entry &entry) const {
+        if (working(entry.binding.path)) return entry.head.isEmpty() ? "loading" : "refreshing";
+        if (!entry.error.isEmpty()) return entry.stale ? "stale" : "unavailable";
+        if (entry.head.isEmpty()) return "unobserved";
+        return entry.dirty ? "modified" : "clean";
     }
 
-    QStringList rowValues(const Entry &entry) const
-    {
-        return { name(entry), QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head,
-                 entry.observed ? (entry.dirty ? txt("Modified", "Có thay đổi") : txt("Clean", "Sạch"))
-                                : (!entry.error.isEmpty() ? txt("Unavailable", "Không khả dụng") : txt("Unobserved", "Chưa đọc")),
-                 entry.upstream, entry.manifests.join(", "),
-                 QDir::toNativeSeparators(entry.binding.profile) };
+    QString stateText(const QString &code) const {
+        if (code == "clean") return txt("Clean", "Sạch");
+        if (code == "modified") return txt("Modified", "Có thay đổi");
+        if (code == "unavailable") return txt("Unavailable", "Không khả dụng");
+        if (code == "stale") return txt("Stale", "Dữ liệu đã cũ");
+        if (code == "loading") return txt("Loading", "Đang tải");
+        if (code == "refreshing") return txt("Refreshing", "Đang làm mới");
+        return txt("Not observed", "Chưa quan sát");
     }
 
-    void refill()
-    {
-        updating = true;
-        const int scroll = table->verticalScrollBar()->value();
-        const QSignalBlocker selection(table->selectionModel());
+    bool active(const Entry &entry) const {
+        return samePath(activePath.isEmpty() ? connection.repository : activePath, entry.binding.path);
+    }
+
+    QStringList rowValues(const Entry &entry) const {
+        const auto state = stateCode(entry);
+        return {name(entry) + (active(entry) ? txt(" · Active", " · Đang dùng") : QString{}),
+                QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head, stateText(state),
+                entry.upstream, entry.manifests.join(", "), QDir::toNativeSeparators(entry.binding.profile), state};
+    }
+
+    void restoreRow() {
+        const auto current = proxy->mapFromSource(model->index(find(viewedPath), 0));
+        if (current.isValid()) table->setCurrentIndex(current);
+        else table->selectionModel()->clear();
+    }
+
+    void refill() {
+        const QSignalBlocker silence(table->selectionModel());
         QList<QStringList> rows;
-        for (const auto &entry : std::as_const(entries))
-            rows.append(rowValues(entry));
+        for (const auto &entry : std::as_const(entries)) rows.append(rowValues(entry));
         model->setRows(std::move(rows));
-        const int row = find(selectedPath);
-        if (row >= 0) {
-            const QModelIndex selected = proxy->mapFromSource(model->index(row, 0));
-            if (selected.isValid() && table->currentIndex().siblingAtColumn(0) != selected)
-                table->setCurrentIndex(selected);
-        }
-        table->verticalScrollBar()->setValue(scroll);
-        updating = false;
+        restoreRow();
+        showDetails();
+        adjustSplit();
     }
 
-    void updateCatalogState()
-    {
-        const bool hasMatches = proxy->rowCount() > 0;
-        table->setVisible(hasMatches || discovery);
-        empty->setVisible(!hasMatches && !discovery);
-        empty->setText(entries.isEmpty()
-            ? txt("No repositories registered. Add the current checkout below, browse for another, or scan the discovery root.",
-                  "Chưa đăng ký kho mã. Thêm checkout hiện tại bên dưới, chọn kho khác hoặc quét thư mục tìm kiếm.")
-            : txt("No repositories match this filter.", "Không có kho mã phù hợp với bộ lọc."));
-    }
-
-    void showSelection(bool loadEditor = true)
-    {
-        updateCatalogState();
-        const int row = find(selectedPath);
-        const bool found = row >= 0;
-        remove->setEnabled(found);
-        update->setEnabled(found);
-        validate->setEnabled(found);
-        info->setVisible(found);
-        if (!found) return;
-        const auto &entry = entries.at(row);
-        if (loadEditor) {
-            path->setText(QDir::toNativeSeparators(entry.binding.path));
-            revision->setText(entry.revisionOverride);
-            profile->setText(QDir::toNativeSeparators(entry.binding.profile));
-        }
-        QStringList lines{ name(entry), QDir::toNativeSeparators(entry.binding.path) };
-        if (!entry.error.isEmpty())
-            lines << entry.error;
-        if (entry.observed) {
-            lines << txt("Branch", "Nhánh") + "  •  " + entry.branch
-                  << "HEAD  •  " + entry.head
-                  << txt("Verification revision", "Revision kiểm chứng") + "  •  " + entry.binding.revision
-                  << txt("Observed upstream", "Upstream đã quan sát") + "  •  " + entry.upstream
-                  << txt("Manifests and source", "Manifest và nguồn") + "  •  " + entry.manifests.join(", ");
-            for (const auto &pair : {qMakePair("Cargo.toml", "cargo"), qMakePair("package.json", "node"),
-                                      qMakePair("CMakeLists.txt", "cmake"), qMakePair("rtl", "iverilog")}) {
-                if (entry.manifests.contains(QString::fromLatin1(pair.first))) {
-                    const QString tool = QString::fromLatin1(pair.second);
-                    const bool available = !installed(tool).isEmpty();
-                    lines << tool + "  •  " + (available ? txt("Executable detected", "Đã tìm thấy tệp thực thi")
-                                                          : txt("Executable not found on PATH", "Không tìm thấy tệp thực thi trong PATH"));
-                }
-            }
-            if (entry.historyObserved)
-                lines << (entry.recentRuns.isEmpty()
-                    ? txt("No saved run at this revision.", "Chưa có lượt chạy đã lưu tại revision này.")
-                    : txt("Recent local runs", "Lượt chạy cục bộ gần đây") + QChar(10) + entry.recentRuns.join(QChar(10)));
-            if (entry.binding.profile.isEmpty())
-                lines << txt("Choose or prepare a reviewed profile in Tools & Environments to establish workload readiness.",
-                             "Chọn hoặc chuẩn bị hồ sơ đã rà soát trong Công cụ & Môi trường để kiểm tra khả năng chạy.");
-        }
-        info->setPlainText(lines.join('\n'));
-    }
-
-    void setProfile(const QString &repository, const QString &newProfile)
-    {
-        const int row = find(repository);
-        if (row < 0)
-            return;
-        entries[row].binding.profile = newProfile;
-        model->updateRow(row, rowValues(entries.at(row)));
-        if (samePath(selectedPath, repository)) {
-            showSelection();
-            publishSelection();
+    void adjustSplit() {
+        if (customSplit) return;
+        if (splitter->orientation() == Qt::Horizontal) {
+            const int width = splitter->width();
+            splitter->setSizes({width * 3 / 5, width * 2 / 5});
         } else {
+            const int rows = qBound(2, proxy->rowCount(), 8);
+            const int listHeight = table->horizontalHeader()->sizeHint().height() + rows * table->verticalHeader()->defaultSectionSize() + 4;
+            const int height = splitter->height();
+            splitter->setSizes({qMin(listHeight, height / 2), qMax(height - listHeight, height / 2)});
+        }
+    }
+
+    void updateSummary() {
+        status->show();
+        if (discovery || !probing.isEmpty() || !pending.isEmpty()) {
+            status->setStatus(entries.isEmpty() ? Status::Loading : Status::Refreshing,
+                txt("Discovering and observing repositories…", "Đang dò và đọc trạng thái kho mã…"), entries.isEmpty());
+        } else if (!scanError.isEmpty()) {
+            status->setStatus(entries.isEmpty() ? Status::Error : Status::Stale, scanError);
+        } else if (!proxy->rowCount()) {
+            status->setStatus(Status::Empty, entries.isEmpty()
+                ? txt("No local Git repositories found.", "Không tìm thấy kho Git cục bộ.")
+                : txt("No repositories match the filters.", "Không có kho mã phù hợp với bộ lọc."));
+        } else {
+            status->setStatus(Status::Idle, {});
+            status->hide();
+        }
+    }
+
+    void showDetails() {
+        const int row = find(viewedPath);
+        activate->setEnabled(false);
+        edit->setEnabled(row >= 0);
+        if (row < 0) {
+            title->setText(txt("Repository details", "Chi tiết kho mã"));
+            context->setText(txt("Select a repository to inspect its configuration.", "Chọn một kho mã để xem cấu hình."));
+            problem->hide();
+            for (int i = 0; i < DetailCount; ++i) details->setRowVisible(i, false);
+            return;
+        }
+        const auto &entry = entries.at(row);
+        title->setText(name(entry));
+        const auto availability = stateText(stateCode(entry));
+        context->setText(availability + (active(entry) ? txt(" · Active verification context", " · Ngữ cảnh kiểm chứng đang dùng") : QString{})
+            + (!entry.error.isEmpty() && !entry.head.isEmpty() ? txt(" · Last observed details", " · Chi tiết lần đọc trước") : QString{}));
+        const auto revision = entry.pinned.isEmpty()
+            ? txt("Tracks HEAD", "Theo HEAD") + (entry.binding.revision.isEmpty() ? QString{} : "\n" + entry.binding.revision)
+            : txt("Pinned", "Đã ghim") + "\n" + entry.pinned;
+        const QStringList data{entry.identity, QDir::toNativeSeparators(entry.binding.path), entry.branch, entry.head, entry.upstream,
+            entry.manifests.join(", "), revision, QDir::toNativeSeparators(entry.binding.profile)};
+        for (int i = 0; i < DetailCount; ++i) {
+            details->setRowVisible(i, true);
+            values.at(i)->setText(data.at(i).isEmpty() ? QStringLiteral("—") : data.at(i));
+        }
+        QStringList errors{entry.error, entry.revisionError, entry.profileError};
+        errors.removeAll(QString{});
+        problem->setText(errors.join('\n'));
+        problem->setVisible(!errors.isEmpty());
+        activate->setEnabled(canActivate(entry));
+    }
+
+    bool canActivate(const Entry &entry) const {
+        return !working(entry.binding.path) && !entry.binding.revision.isEmpty() && entry.profileError.isEmpty();
+    }
+
+    bool activatePath(const QString &path) {
+        const int row = find(path);
+        if (row < 0 || !canActivate(entries.at(row))) return false;
+        activePath = entries.at(row).binding.path;
+        persist();
+        refill();
+        emit page->selectionChanged(selection());
+        return true;
+    }
+
+    QString profileProblem(const Entry &entry) const {
+        if (entry.binding.profile.isEmpty()) return {};
+        const auto document = readObject(entry.binding.profile);
+        const auto boundPath = document.value("repository").toString();
+        if (document.isEmpty() || !localPath(boundPath) || !samePath(localDirectory(boundPath), entry.binding.path)
+            || document.value("revision") != entry.binding.revision) {
+            return txt("The saved profile is unavailable or belongs to a different checkout or revision.",
+                       "Hồ sơ đã lưu không khả dụng hoặc thuộc checkout hay revision khác.");
+        }
+        return {};
+    }
+
+    void setProfile(const QString &repository, const QString &newProfile) {
+        const int row = find(repository);
+        if (row < 0) return;
+        auto &entry = entries[row];
+        entry.binding.profile = newProfile;
+        entry.profileError = profileProblem(entry);
+        persist();
+        refill();
+        emit page->repositoriesChanged();
+        if (samePath(activePath, repository)) emit page->selectionChanged(selection());
+    }
+
+    void editBinding() {
+        const int row = find(viewedPath);
+        if (row < 0) return;
+        const auto path = entries.at(row).binding.path;
+        QDialog dialog(page);
+        dialog.setObjectName("repositoryBindingDialog");
+        dialog.setWindowTitle(txt("Edit verification binding", "Sửa liên kết kiểm chứng"));
+        auto *layout = new QVBoxLayout(&dialog);
+        auto *form = new QFormLayout;
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        auto *mode = new DashboardComboBox;
+        mode->addItem(txt("Track HEAD", "Theo HEAD"), false);
+        mode->addItem(txt("Pin exact commit", "Ghim commit chính xác"), true);
+        auto *revision = new QLineEdit(entries.at(row).pinned);
+        revision->setObjectName("repositoryPinnedRevision");
+        mode->setCurrentIndex(revision->text().isEmpty() ? 0 : 1);
+        revision->setEnabled(mode->currentData().toBool());
+        connect(mode, &QComboBox::currentIndexChanged, revision, [mode, revision] { revision->setEnabled(mode->currentData().toBool()); });
+        auto *profile = new QLineEdit(QDir::toNativeSeparators(entries.at(row).binding.profile));
+        profile->setObjectName("repositoryBindingProfile");
+        auto *profileRow = new DashboardControlRow;
+        profileRow->addWidget(profile, 1);
+        auto *browse = action(profileRow, "repositoryBindingProfileBrowse");
+        browse->setText(txt("Browse…", "Duyệt…"));
+        connect(browse, &QPushButton::clicked, &dialog, [this, &dialog, profile] {
+            const auto chosen = QFileDialog::getOpenFileName(&dialog, txt("Select a reviewed product profile", "Chọn hồ sơ sản phẩm đã rà soát"),
+                profile->text(), txt("JSON profiles (*.json)", "Hồ sơ JSON (*.json)"));
+            if (!chosen.isEmpty()) profile->setText(QDir::toNativeSeparators(chosen));
+        });
+        form->addRow(txt("Revision mode", "Chế độ revision"), mode);
+        form->addRow(txt("Exact commit", "Commit chính xác"), revision);
+        form->addRow(txt("Product profile", "Hồ sơ sản phẩm"), profileRow);
+        layout->addLayout(form);
+        auto *message = note("repositoryBindingError");
+        layout->addWidget(message);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            const auto pinned = mode->currentData().toBool() ? revision->text().trimmed() : QString{};
+            const auto profilePath = QDir::fromNativeSeparators(profile->text().trimmed());
+            if ((mode->currentData().toBool() && !exactRevision(pinned)) || (!profilePath.isEmpty() && !localPath(profilePath))) {
+                message->setText(txt("Enter a full commit SHA and an absolute local profile path.", "Nhập SHA commit đầy đủ và đường dẫn hồ sơ cục bộ tuyệt đối."));
+                return;
+            }
+            const int current = find(path);
+            if (current < 0) { dialog.reject(); return; }
+            auto &entry = entries[current];
+            entry.pinned = pinned;
+            entry.binding.profile = profilePath;
+            entry.binding.revision.clear();
+            entry.revisionError.clear();
+            entry.profileError.clear();
             persist();
-        }
+            if (samePath(activePath, path)) emit page->selectionChanged(selection());
+            enqueue(path);
+            refill();
+            dialog.accept();
+        });
+        dialog.resize(560, dialog.sizeHint().height());
+        dialog.exec();
     }
 
-    void saveBinding(bool replace)
-    {
-        const QString candidate = localDirectory(path->text().trimmed());
-        const QString exact = revision->text().trimmed();
-        const QString profilePath = QDir::fromNativeSeparators(profile->text().trimmed());
-        if (candidate.isEmpty() || !gitMarker(candidate) || (!approvedRoot.isEmpty() && !within(approvedRoot, candidate))) {
-            status->setText(txt("Select a local Git worktree within the approved discovery root.",
-                                "Chọn worktree Git cục bộ trong thư mục khám phá đã duyệt."));
-            return;
-        }
-        if ((!exact.isEmpty() && !exactRevision(exact)) ||
-            (!profilePath.isEmpty() && (!localPath(profilePath) || !QFileInfo(profilePath).isFile()))) {
-            status->setText(txt("Use a complete 40-character commit and an existing local profile file.",
-                                "Dùng mã commit đầy đủ 40 ký tự và tệp hồ sơ cục bộ hiện có."));
-            return;
-        }
-        const int before = replace ? find(selectedPath) : -1;
-        const int duplicate = find(candidate);
-        if (duplicate >= 0 && before != duplicate) {
-            status->setText(txt("This repository is already registered.", "Kho mã này đã được đăng ký."));
-            return;
-        }
-        if (before < 0 && entries.size() >= 128) {
-            status->setText(txt("The local registry has reached its 128-binding limit.", "Danh sách đã đạt giới hạn 128 liên kết."));
-            return;
-        }
-        Entry entry;
-        entry.binding = {candidate, {}, profilePath};
-        entry.revisionOverride = exact;
-        if (before >= 0)
-            entries[before] = entry;
-        else
-            entries.append(entry);
-        selectedPath = candidate;
-        refill();
-        showSelection();
-        publishSelection();
-        enqueue(candidate);
-    }
-
-    void removeBinding()
-    {
-        const int row = find(selectedPath);
+    void removeBinding() {
+        const int row = find(viewedPath);
         if (row < 0 || QMessageBox::question(page, txt("Remove repository binding", "Gỡ liên kết kho mã"),
-            txt("Remove this binding from the local catalog?", "Gỡ liên kết này khỏi danh sách cục bộ?")) != QMessageBox::Yes)
-            return;
+            txt("Remove this binding? A checkout still in the discovery root will be discovered again.",
+                "Gỡ liên kết này? Checkout còn trong thư mục dò sẽ được phát hiện lại.")) != QMessageBox::Yes) return;
+        const auto path = entries.at(row).binding.path;
+        const bool wasActive = samePath(activePath, path);
+        if (wasActive) activePath.clear();
+        pending.removeAll(path);
+        if (samePath(path, probing)) cancelProbe();
         entries.removeAt(row);
-        selectedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size() - 1))).binding.path;
+        viewedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size()) - 1)).binding.path;
+        persist();
         refill();
-        publishSelection();
-        showSelection();
-        if (!selectedPath.isEmpty())
-            enqueue(selectedPath);
+        if (wasActive) emit page->selectionChanged({});
+        emit page->repositoriesChanged();
+        next();
     }
 
-    void discover()
-    {
-        if (discovery) return;
-        if (approvedRoot.isEmpty()) {
-            status->setStatus(DashboardStatus::State::Error, txt("The approved repository discovery root is unavailable.",
-                                "Thư mục khám phá kho mã đã duyệt không khả dụng."));
-            return;
+    QString discoveryRoot() const {
+        for (const auto *file : {".cirnet/storage-archives/cirnet-testing/dashboard/storage.json", "cirnet-testing-storage/dashboard/storage.json"}) {
+            if (!localPath(connection.storageRoot)) break;
+            const auto path = QDir(connection.storageRoot).filePath(file);
+            if (!QFileInfo::exists(path)) continue;
+            const auto document = readObject(path, 16384);
+            const auto root = document.value("directory").toString();
+            if (document.value("schemaVersion").toInt() != 1 || (document.contains("directory") && !localPath(root))) return {};
+            if (!root.isEmpty()) return QDir::cleanPath(QDir::fromNativeSeparators(root));
+            break;
         }
-        struct Scan { QStringList paths; int inspected = 0; };
+        return localPath(connection.repository) ? QFileInfo(connection.repository).absolutePath() : QString{};
+    }
+
+    void cancelProbe() {
+        if (probe) {
+            probe->cancel();
+            probe->deleteLater();
+            probe = nullptr;
+        }
+        probing.clear();
+    }
+
+    void refreshAll() {
+        if (discovery) {
+            discovery->cancel();
+            discovery->deleteLater();
+            discovery = nullptr;
+        }
+        cancelProbe();
+        pending.clear();
+        scanError.clear();
+        approvedRoot = discoveryRoot();
+        updateRootLabel();
+        struct Scan { QStringList paths; bool truncated = false; };
         const auto result = std::make_shared<Scan>();
         DashboardCommand request;
         request.loading = DashboardLoad::Background;
         request.timeoutMs = 15000;
-        request.preflight = [root = approvedRoot, result] {
-            QDirIterator folders(root, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
-            while (folders.hasNext() && result->inspected < 256) {
+        const auto missing = txt("The repository discovery root is unavailable.", "Thư mục dò tìm kho mã không khả dụng.");
+        request.preflight = [root = approvedRoot, result, missing] {
+            const auto canonical = localDirectory(root);
+            if (canonical.isEmpty()) return missing;
+            if (gitMarker(canonical)) result->paths.append(canonical);
+            QDirIterator folders(canonical, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+            int inspected = 0;
+            while (folders.hasNext() && inspected++ < 256) {
                 const auto candidate = localDirectory(folders.next());
-                ++result->inspected;
-                if (!candidate.isEmpty() && within(root, candidate) && gitMarker(candidate))
+                if (!candidate.isEmpty() && within(canonical, candidate) && gitMarker(candidate))
                     result->paths.append(candidate);
             }
+            result->truncated = folders.hasNext();
             return QString{};
         };
         discovery = new DashboardProcess(std::move(request), this);
-        scan->setEnabled(false);
-        status->setStatus(DashboardStatus::State::Loading,
-            txt("Discovering repositories…", "Đang dò tìm kho mã…"), entries.isEmpty());
-        updateCatalogState();
         connect(discovery, &DashboardProcess::completed, this, [this, result](const DashboardCommandResult &reply) {
             std::exchange(discovery, nullptr)->deleteLater();
-            scan->setEnabled(true);
-            if (reply.failure != DashboardCommandResult::Failure::None) {
-                status->setStatus(DashboardStatus::State::Error,
-                    txt("Repository discovery did not finish.", "Dò tìm kho mã chưa hoàn tất."));
-                updateCatalogState();
-                return;
-            }
-            int added = 0;
-            for (const auto &candidate : std::as_const(result->paths)) {
-                if (entries.size() >= 128) break;
-                if (find(candidate) >= 0) continue;
+            if (reply.failure != DashboardCommandResult::Failure::None)
+                scanError = reply.detail.isEmpty() ? txt("Repository discovery did not finish.", "Dò tìm kho mã chưa hoàn tất.") : reply.detail;
+            else if (result->truncated)
+                scanError = txt("Discovery reached its folder limit. Choose a narrower root in Storage settings.",
+                                "Đã đạt giới hạn thư mục dò tìm. Hãy chọn thư mục hẹp hơn trong cài đặt Storage.");
+            bool added = false;
+            for (const auto &path : std::as_const(result->paths)) {
+                if (find(path) >= 0) continue;
+                if (entries.size() >= 128) {
+                    scanError = txt("Discovery reached the 128-binding limit.", "Đã đạt giới hạn 128 liên kết.");
+                    break;
+                }
                 Entry entry;
-                entry.binding.path = candidate;
+                entry.binding.path = path;
                 entries.append(entry);
-                ++added;
+                added = true;
             }
-            if (selectedPath.isEmpty() && !entries.isEmpty())
-                selectedPath = entries.first().binding.path;
+            if (find(viewedPath) < 0 && !entries.isEmpty()) viewedPath = entries.first().binding.path;
+            for (const auto &entry : std::as_const(entries)) pending.append(entry.binding.path);
+            if (!activePath.isEmpty() && pending.removeAll(activePath)) pending.prepend(activePath);
+            if (added) persist();
             refill();
-            publishSelection();
-            showSelection();
-            status->setStatus(entries.isEmpty() ? DashboardStatus::State::Empty : DashboardStatus::State::Success,
-                txt("Added %1 binding(s) from %2 immediate folders.",
-                    "Đã thêm %1 liên kết sau khi đọc %2 thư mục trực tiếp.").arg(added).arg(result->inspected));
-            if (!selectedPath.isEmpty()) enqueue(selectedPath);
+            emit page->repositoriesChanged();
+            next();
         });
+        updateSummary();
     }
 
-    void enqueue(const QString &candidate)
-    {
-        const int row = find(candidate);
-        if (candidate.isEmpty() || row < 0 ||
-            (samePath(candidate, probing) && probingRevision == entries.at(row).revisionOverride))
-            return;
-        if (samePath(candidate, selectedPath)) {
-            pending.removeAll(candidate);
-            pending.prepend(candidate);
-        } else if (!pending.contains(candidate)) {
-            pending.append(candidate);
-        }
+    void enqueue(const QString &path) {
+        if (samePath(path, probing)) cancelProbe();
+        pending.removeAll(path);
+        pending.prepend(path);
         next();
     }
 
-    void git(const QString &candidate, const QStringList &args, std::function<void(CommandReply)> done)
-    {
-        const QString tool = installed("git");
+    void git(const QString &candidate, const QStringList &args, QByteArray inputBytes, std::function<void(CommandReply)> done) {
         const QStringList options{"--no-pager", "--no-optional-locks", "--no-replace-objects",
                                   "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", candidate};
-        observeCommand(this, tool, options + args, candidate, readEnvironment(), {}, 10000, 128 * 1024, std::move(done));
+        probe = observeCommand(this, gitTool, options + args, candidate, readEnvironment(), inputBytes, 10000, 128 * 1024, std::move(done));
     }
 
-    void complete(const QString &candidate, Entry entry)
-    {
-        const int row = find(candidate);
-        if (row >= 0 && entries.at(row).revisionOverride == entry.revisionOverride) {
-            entry.binding.profile = entries.at(row).binding.profile;
-            entry.binding.identity = entry.identity;
-            entries[row] = entry;
-            model->updateRow(row, rowValues(entry));
-            emit page->repositoriesChanged();
-            if (samePath(selectedPath, candidate)) {
-                if (!discovery) status->setStatus(entry.error.isEmpty() ? DashboardStatus::State::Success : DashboardStatus::State::Error,
-                    entry.error.isEmpty() ? txt("Repository observed locally.", "Đã xác minh kho mã cục bộ.")
-                                          : txt("Repository validation requires attention.", "Cần xem lại việc xác minh kho mã."));
-                showSelection(false);
-                emit page->selectionChanged(entry.binding);
-                if (entry.observed)
-                    readHistory(entry.binding);
+    void complete(Entry entry) {
+        const int row = find(entry.binding.path);
+        probe = nullptr;
+        probing.clear();
+        if (row >= 0) {
+            const auto previous = entries.at(row);
+            if (entry.binding.profile != previous.binding.profile) {
+                entry.binding.profile = previous.binding.profile;
+                entry.profileError = profileProblem(entry);
+            }
+            const bool identityChanged = previous.identity != entry.identity || previous.anchor != entry.anchor;
+            const bool bindingChanged = previous.binding.revision != entry.binding.revision || previous.binding.profile != entry.binding.profile
+                || previous.binding.identity != entry.binding.identity;
+            entries[row] = std::move(entry);
+            {
+                const QSignalBlocker silence(table->selectionModel());
+                model->updateRow(row, rowValues(entries.at(row)));
+                restoreRow();
+            }
+            if (identityChanged) persist();
+            if (samePath(viewedPath, entries.at(row).binding.path)) showDetails();
+            if (bindingChanged) {
+                if (samePath(activePath, entries.at(row).binding.path)) emit page->selectionChanged(selection());
+                emit page->repositoriesChanged();
             }
         }
-        probing.clear();
         QTimer::singleShot(0, this, [this] { next(); });
     }
 
-    void readHistory(const WorkspaceRepository &binding)
-    {
-        inspectVerification(this, connection, binding, "History", {}, {},
-            [this, binding](const QJsonObject &response, const QString &) {
-                const int row = find(binding.path);
-                if (row < 0 || entries[row].binding.revision != binding.revision
-                    || entries[row].binding.profile != binding.profile || response.value("status") != "PASS")
-                    return;
-                auto &entry = entries[row];
-                entry.recentRuns.clear();
-                const auto runs = response.value("result").toObject().value("runs").toArray();
-                for (const auto &value : runs) {
-                    const auto run = value.toObject();
-                    if (run.value("revision").toString() != binding.revision)
-                        continue;
-                    entry.recentRuns << run.value("status").toString() + "  •  " + run.value("checkId").toString()
-                        + "  •  " + run.value("completedAt").toString() + "  •  " + run.value("runId").toString();
-                    if (entry.recentRuns.size() == 3)
-                        break;
-                }
-                entry.historyObserved = true;
-                if (samePath(selectedPath, binding.path))
-                    showSelection(false);
-            });
-    }
-
-    void next()
-    {
-        if (!probing.isEmpty() || pending.isEmpty())
-            return;
-        const QString candidate = pending.takeFirst();
+    void next() {
+        if (!probing.isEmpty()) return;
+        if (pending.isEmpty()) { updateSummary(); return; }
+        const auto candidate = pending.takeFirst();
         const int row = find(candidate);
-        if (row < 0) {
-            QTimer::singleShot(0, this, [this] { next(); });
-            return;
-        }
+        if (row < 0) { QTimer::singleShot(0, this, [this] { next(); }); return; }
         probing = candidate;
-        probingRevision = entries.at(row).revisionOverride;
-        Entry observation;
-        observation.binding = {candidate, {}, entries.at(row).binding.profile};
-        observation.revisionOverride = entries.at(row).revisionOverride;
-        if (samePath(selectedPath, candidate) && !discovery)
-            status->setStatus(DashboardStatus::State::Loading,
-                txt("Validating local Git state…", "Đang xác minh trạng thái Git cục bộ…"));
-        if (localDirectory(candidate).isEmpty() || !gitMarker(candidate)) {
-            observation.error = txt("The registered Git worktree is unavailable.", "Worktree Git đã đăng ký không khả dụng.");
-            complete(candidate, observation);
+        model->updateRow(row, rowValues(entries.at(row)));
+        updateSummary();
+        Entry observed = entries.at(row);
+        observed.binding.revision.clear();
+        observed.error.clear();
+        observed.revisionError.clear();
+        observed.profileError.clear();
+        const auto directory = localDirectory(candidate);
+        if (directory.isEmpty() || !samePath(directory, candidate) || !gitMarker(candidate)) {
+            observed.error = txt("The registered Git checkout is unavailable.", "Checkout Git đã đăng ký không khả dụng.");
+            observed.stale = false;
+            complete(observed);
             return;
         }
-        const QString requested = observation.revisionOverride.isEmpty() ? "HEAD" : observation.revisionOverride;
-        git(candidate, {"rev-parse", "--path-format=absolute", "--show-toplevel", requested + "^{commit}"},
-            [this, candidate, observation](CommandReply identity) mutable {
-                const QStringList lines = QString::fromUtf8(identity.output).trimmed().split('\n');
-                if (identity.exitCode != 0 || !identity.error.isEmpty() || lines.size() != 2 ||
-                    !samePath(lines.value(0).trimmed(), candidate) || !exactRevision(lines.value(1).trimmed())) {
-                    observation.error = txt("Unable to verify the worktree root or revision.", "Không xác minh được thư mục gốc hoặc revision.")
-                        + "\n" + outputError(identity);
-                    complete(candidate, observation);
+        if (gitTool.isEmpty()) gitTool = installed("git");
+        if (gitTool.isEmpty()) {
+            observed.error = txt("Git is unavailable on PATH.", "Git không có trong PATH.");
+            observed.stale = !observed.head.isEmpty();
+            complete(observed);
+            return;
+        }
+        git(candidate, {"rev-parse", "--path-format=absolute", "--show-toplevel", "HEAD^{commit}"}, {},
+            [this, candidate, observed](CommandReply reply) mutable {
+                const auto lines = QString::fromUtf8(reply.output).trimmed().split('\n');
+                if (reply.exitCode != 0 || !reply.error.isEmpty() || lines.size() != 2 ||
+                    !samePath(lines.first().trimmed(), candidate) || !exactRevision(lines.last().trimmed())) {
+                    observed.error = txt("Could not verify this checkout and its HEAD.", "Không xác minh được checkout và HEAD.")
+                        + "\n" + outputError(reply);
+                    observed.stale = !observed.head.isEmpty();
+                    complete(observed);
                     return;
                 }
-                observation.binding.revision = lines.value(1).trimmed();
-                observation.manifests = manifests(candidate);
-                git(candidate, {"status", "--porcelain=v2", "--branch", "--ignore-submodules=all", "--untracked-files=normal"},
-                    [this, candidate, observation](CommandReply result) mutable {
-                        if (result.exitCode != 0 || !result.error.isEmpty()) {
-                            observation.error = outputError(result);
-                            observation.binding.revision.clear();
-                            complete(candidate, observation);
-                            return;
-                        }
-                        observation.observed = true;
-                        QString counts;
-                        for (const auto &line : QString::fromUtf8(result.output).split('\n', Qt::SkipEmptyParts)) {
-                            if (line.startsWith("# branch.head "))
-                                observation.branch = line.mid(14).trimmed();
-                            else if (line.startsWith("# branch.oid "))
-                                observation.head = line.mid(13).trimmed();
-                            else if (line.startsWith("# branch.upstream "))
-                                observation.upstream = line.mid(18).trimmed();
-                            else if (line.startsWith("# branch.ab "))
-                                counts = line.mid(12).trimmed();
-                            else if (!line.startsWith('#'))
-                                observation.dirty = true;
-                        }
-                        if (observation.upstream.isEmpty())
-                            observation.upstream = txt("No local tracking ref", "Không có ref theo dõi cục bộ");
-                        else if (!counts.isEmpty())
-                            observation.upstream += "  (" + counts + ')';
-                        git(candidate, {"config", "--local", "--no-includes", "--get", "remote.origin.url"},
-                            [this, candidate, observation](CommandReply origin) mutable {
-                                if (origin.exitCode == 0 && origin.error.isEmpty())
-                                    observation.identity = remoteIdentity(QString::fromUtf8(origin.output));
-                                complete(candidate, observation);
-                            });
-                    });
+                inspectOrigin(std::move(observed), lines.last().trimmed());
             });
     }
 
-    void applyLanguage(bool vi)
-    {
+    void inspectOrigin(Entry entry, const QString &head) {
+        const auto candidate = entry.binding.path;
+        git(candidate, {"config", "--local", "--no-includes", "--get", "remote.origin.url"}, {},
+            [this, entry, head](CommandReply reply) mutable {
+                const auto origin = reply.exitCode == 0 ? remoteIdentity(QString::fromUtf8(reply.output)) : QString{};
+                if (!reply.error.isEmpty() || (reply.exitCode != 0 && reply.exitCode != 1)) {
+                    entry.error = txt("Could not read repository identity.", "Không đọc được danh tính kho mã.");
+                    entry.stale = !entry.head.isEmpty();
+                    complete(entry);
+                    return;
+                }
+                if (!entry.identity.isEmpty() && entry.identity.compare(origin, Qt::CaseInsensitive) != 0) {
+                    entry.error = txt("This path now has a different repository identity.", "Đường dẫn này hiện thuộc kho mã khác.");
+                    entry.stale = false;
+                    complete(entry);
+                    return;
+                }
+                inspectCommits(std::move(entry), head, origin);
+            });
+    }
+
+    void inspectCommits(Entry entry, const QString &head, const QString &origin) {
+        // The persisted history anchor guards local repositories that have no origin.
+        QStringList checks;
+        for (const auto &sha : {entry.anchor, entry.pinned})
+            if (exactRevision(sha) && sha != head && !checks.contains(sha)) checks.append(sha);
+        auto validated = [this, entry, head, origin, checks](CommandReply reply) mutable {
+            QSet<QString> commits{head};
+            if (reply.exitCode == 0 && reply.error.isEmpty()) {
+                const auto lines = QString::fromUtf8(reply.output).split('\n', Qt::SkipEmptyParts);
+                for (const auto &line : lines) {
+                    const auto hash = line.trimmed().section(' ', 0, 0);
+                    if (checks.contains(hash) && line.trimmed().section(' ', 1) == "commit") commits.insert(hash);
+                }
+            }
+            if (!entry.anchor.isEmpty() && !commits.contains(entry.anchor)) {
+                entry.error = txt("The previously observed repository history could not be verified.",
+                                  "Không xác minh được lịch sử kho mã đã quan sát trước đây.");
+                entry.stale = reply.exitCode != 0 || !reply.error.isEmpty();
+                complete(entry);
+                return;
+            }
+            const auto resolved = entry.pinned.isEmpty() ? head : entry.pinned;
+            if (!commits.contains(resolved))
+                entry.revisionError = txt("The pinned commit is unavailable in this checkout.", "Commit đã ghim không khả dụng trong checkout này.");
+            inspectWorktree(std::move(entry), head, origin, commits.contains(resolved) ? resolved : QString{});
+        };
+        if (checks.isEmpty()) { validated({{}, {}, 0, {}}); return; }
+        git(entry.binding.path, {"cat-file", "--batch-check=%(objectname) %(objecttype)"}, checks.join('\n').toUtf8() + '\n', validated);
+    }
+
+    void inspectWorktree(Entry entry, const QString &head, const QString &origin, const QString &revision) {
+        const auto candidate = entry.binding.path;
+        git(candidate, {"status", "--porcelain=v2", "--branch", "--ignore-submodules=all", "--untracked-files=normal"}, {},
+            [this, entry, head, origin, revision](CommandReply reply) mutable {
+                if (reply.exitCode != 0 || !reply.error.isEmpty()) {
+                    entry.error = outputError(reply);
+                    entry.stale = !entry.head.isEmpty();
+                    complete(entry);
+                    return;
+                }
+                QString counts, observedHead;
+                entry.branch.clear();
+                entry.upstream.clear();
+                entry.dirty = false;
+                for (const auto &line : QString::fromUtf8(reply.output).split('\n', Qt::SkipEmptyParts)) {
+                    if (line.startsWith("# branch.head ")) entry.branch = line.mid(14).trimmed();
+                    else if (line.startsWith("# branch.oid ")) observedHead = line.mid(13).trimmed();
+                    else if (line.startsWith("# branch.upstream ")) entry.upstream = line.mid(18).trimmed();
+                    else if (line.startsWith("# branch.ab ")) counts = line.mid(12).trimmed();
+                    else if (!line.startsWith('#')) entry.dirty = true;
+                }
+                if (observedHead != head) {
+                    entry.error = txt("HEAD changed during observation. Refresh to read the new state.",
+                                      "HEAD đã đổi trong lúc đọc. Hãy làm mới để xem trạng thái mới.");
+                    entry.stale = true;
+                    complete(entry);
+                    return;
+                }
+                if (!entry.upstream.isEmpty() && !counts.isEmpty()) entry.upstream += "  (" + counts + ')';
+                entry.identity = origin;
+                if (entry.anchor.isEmpty()) entry.anchor = head;
+                entry.head = head;
+                entry.manifests = manifests(entry.binding.path);
+                entry.binding.revision = revision;
+                entry.binding.identity = origin;
+                entry.profileError = profileProblem(entry);
+                entry.stale = false;
+                complete(entry);
+            });
+    }
+
+    void updateRootLabel() {
+        const auto root = approvedRoot.isEmpty() ? txt("Unavailable", "Không khả dụng") : QDir::toNativeSeparators(approvedRoot);
+        const auto caption = txt("Discovery root", "Thư mục dò tìm") + " · ";
+        const auto metrics = hint->fontMetrics();
+        hint->setText(caption + metrics.elidedText(root, Qt::ElideMiddle, qMax(0, hint->width() - metrics.horizontalAdvance(caption))));
+        hint->setToolTip(root);
+        hint->setAccessibleName(caption + root);
+    }
+
+    void applyLanguage(bool vi) {
         vietnamese = vi;
-        search->setPlaceholderText(txt("Filter name, path, branch or manifest", "Lọc tên, đường dẫn, nhánh hoặc manifest"));
+        search->setPlaceholderText(txt("Search repositories", "Tìm kho mã"));
         search->setAccessibleName(search->placeholderText());
-        browse->setText(txt("Browse…", "Duyệt…"));
-        scan->setText(txt("Scan and add", "Quét và thêm"));
-        refresh->setText(txt("Refresh all", "Làm mới tất cả"));
-        add->setText(txt("Add binding", "Thêm liên kết"));
-        update->setText(txt("Apply edits", "Lưu chỉnh sửa"));
-        validate->setText(txt("Validate", "Xác minh"));
-        remove->setText(txt("Remove binding", "Gỡ liên kết"));
-        profileBrowse->setText(txt("Browse…", "Duyệt…"));
-        pathLabel->setText(txt("Checkout", "Checkout"));
-        revisionLabel->setText(txt("Pinned revision", "Revision đã ghim"));
-        revision->setPlaceholderText(txt("Use current HEAD when blank", "Để trống để dùng HEAD hiện tại"));
-        profileLabel->setText(txt("Product profile", "Hồ sơ sản phẩm"));
-        hint->setText(txt("Discovery root", "Thư mục khám phá") + "  •  " +
-            (approvedRoot.isEmpty() ? txt("Unavailable", "Không khả dụng") : QDir::toNativeSeparators(approvedRoot)));
-        model->setHeaders({txt("Repository", "Kho mã"), txt("Local path", "Đường dẫn"), txt("Branch", "Nhánh"),
-                           "HEAD", txt("Worktree", "Worktree"), txt("Local upstream", "Upstream cục bộ"),
-                           txt("Manifests", "Manifest"), txt("Profile", "Hồ sơ")});
+        refresh->setText(txt("Refresh", "Làm mới"));
+        page->findChild<QPushButton *>("repositoryConfigureRoot")->setText(txt("Discovery settings", "Cài đặt dò tìm"));
+        activate->setText(txt("Use for verification", "Dùng để kiểm chứng"));
+        edit->setText(txt("Edit binding…", "Sửa liên kết…"));
+        const auto current = filterState->currentData().toString();
+        const QSignalBlocker silence(filterState);
+        filterState->clear();
+        filterState->setAccessibleName(txt("Repository status", "Trạng thái kho mã"));
+        filterState->addItem(txt("All statuses", "Mọi trạng thái"), QString{});
+        for (const auto *code : {"clean", "modified", "unavailable", "stale", "loading", "refreshing", "unobserved"})
+            filterState->addItem(stateText(code), QString::fromLatin1(code));
+        filterState->setCurrentIndex(qMax(0, filterState->findData(current)));
+        updateRootLabel();
+        model->setHeaders({txt("Repository", "Kho mã"), txt("Local path", "Đường dẫn"), txt("Branch", "Nhánh"), "HEAD",
+            txt("Git status", "Trạng thái Git"), txt("Local upstream", "Upstream cục bộ"), txt("Manifests", "Manifest"), txt("Profile", "Hồ sơ")});
+        const QStringList captions{txt("Identity", "Danh tính"), txt("Local checkout", "Checkout cục bộ"), txt("Branch", "Nhánh"),
+            txt("Current HEAD", "HEAD hiện tại"), txt("Local upstream", "Upstream cục bộ"), txt("Detected manifests", "Manifest đã phát hiện"),
+            txt("Verification revision", "Revision kiểm chứng"), txt("Product profile", "Hồ sơ sản phẩm")};
+        for (int i = 0; i < DetailCount; ++i) labels.at(i)->setText(captions.at(i));
         refill();
-        showSelection(path->text().isEmpty());
+        updateSummary();
     }
 
     RepositoryWorkspace *page;
     DashboardConnection connection;
     QSettings &settings;
     bool vietnamese;
-    bool updating = false;
-    QString approvedRoot;
-    QString selectedPath;
-    QString probing;
-    QString probingRevision;
+    bool customSplit = false;
+    QString approvedRoot, activePath, viewedPath, probing, gitTool, scanError;
     QStringList pending;
     QList<Entry> entries;
-    RegistryModel *model = nullptr;
-    QSortFilterProxyModel *proxy = nullptr;
+    RepositoryListModel *model = nullptr;
+    RepositoryFilter *proxy = nullptr;
     QTableView *table = nullptr;
     QSplitter *splitter = nullptr;
     QLineEdit *search = nullptr;
-    QLineEdit *path = nullptr;
-    QLineEdit *revision = nullptr;
-    QLineEdit *profile = nullptr;
-    QLabel *hint = nullptr;
+    QAction *searchIcon = nullptr;
+    QComboBox *filterState = nullptr;
+    QLabel *hint = nullptr, *title = nullptr, *context = nullptr, *problem = nullptr;
+    QFormLayout *details = nullptr;
+    QList<QLabel *> labels, values;
     DashboardStatus *status = nullptr;
-    DashboardProcess *discovery = nullptr;
+    DashboardProcess *discovery = nullptr, *probe = nullptr;
     QTimer filter;
-    QLabel *empty = nullptr;
-    QLabel *pathLabel = nullptr;
-    QLabel *revisionLabel = nullptr;
-    QLabel *profileLabel = nullptr;
-    QPlainTextEdit *info = nullptr;
-    QPushButton *profileBrowse = nullptr;
-    QPushButton *browse = nullptr;
-    QPushButton *scan = nullptr;
-    QPushButton *refresh = nullptr;
-    QPushButton *add = nullptr;
-    QPushButton *update = nullptr;
-    QPushButton *validate = nullptr;
-    QPushButton *remove = nullptr;
+    QPushButton *refresh = nullptr, *configure = nullptr, *activate = nullptr, *edit = nullptr;
 };
+
 
 RepositoryWorkspace::RepositoryWorkspace(const DashboardConnection &connection, QSettings &settings, bool vietnamese,
                                          QWidget *parent)
@@ -958,22 +1202,9 @@ QList<WorkspaceRepository> RepositoryWorkspace::registeredRepositories() const
     return bindings;
 }
 
-void RepositoryWorkspace::observeRepositories(const QString &scope)
-{
-    for (const auto &entry : std::as_const(state_->entries))
-        if ((scope.isEmpty() || samePath(entry.binding.path, scope))
-            && !entry.observed && entry.error.isEmpty()) state_->enqueue(entry.binding.path);
-}
-
 bool RepositoryWorkspace::focusRepository(const QString &path)
 {
-    const int index = state_->find(path);
-    if (index < 0 || state_->entries.at(index).binding.revision.isEmpty()) return false;
-    state_->selectedPath = state_->entries.at(index).binding.path;
-    state_->refill();
-    state_->showSelection();
-    state_->publishSelection();
-    return true;
+    return state_->activatePath(path);
 }
 
 QStringList RepositoryWorkspace::registeredPaths() const
@@ -983,12 +1214,22 @@ QStringList RepositoryWorkspace::registeredPaths() const
     return paths;
 }
 
-void RepositoryWorkspace::setProfile(const QString &repository, const QString &profile)
+bool RepositoryWorkspace::setProfile(const QString &repository, const QString &profile)
 {
+    if (state_->find(repository) < 0) return false;
     state_->setProfile(repository, profile);
+    return true;
 }
 
 void RepositoryWorkspace::retranslate(bool vietnamese) { state_->applyLanguage(vietnamese); }
+
+void RepositoryWorkspace::setInk(const QColor &ink)
+{
+    state_->model->setInk(ink);
+    state_->configure->setIcon(dashboardOutlineIcon(DashboardGlyph::Settings, ink));
+    state_->refresh->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, ink));
+    state_->searchIcon->setIcon(dashboardOutlineIcon(DashboardGlyph::Search, ink));
+}
 
 namespace {
 
