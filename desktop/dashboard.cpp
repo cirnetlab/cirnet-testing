@@ -3191,7 +3191,7 @@ void Dashboard::applyAppearance()
         QWidget { color: @ink@; font-size: @interfaceSize@; }
         QAbstractItemView { outline: 0; }
         QAbstractItemView::item { border: 1px solid transparent; }
-        QAbstractItemView::item:focus { border-color: @focus@; }
+        QListView::item:focus { border-color: @focus@; }
         QFrame#rail { background: #0c203a; }
         QWidget#workspaceSearchPanel { background: @panel@; border: 1px solid @line@; border-radius: 12px; }
         QWidget#planningScrollSurface, QScrollArea#benchmarkMeasurementsScroll,
@@ -3219,7 +3219,6 @@ void Dashboard::applyAppearance()
         }
         QTreeWidget#planGroupedList::item { border: 0; border-bottom: 1px solid @line@; }
         QTreeWidget#planGroupedList::item:selected { background: @selection@; color: @selectionInk@; }
-        QTreeWidget#planGroupedList::item:focus { border-bottom-color: @focus@; }
         QFrame#progressSummary, QFrame#progressDetailPanel {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }

@@ -1305,6 +1305,22 @@ void DashboardTest::styledColumnResizing()
         };
         QTRY_VERIFY(header->sectionSize(0) > 30 && nextColumnIsVisible());
         QTRY_VERIFY(table->rowAt(0) >= 0);
+        const int row = table->rowAt(0);
+        const auto firstCell = table->model()->index(row, 0);
+        const auto nextCell = table->model()->index(row, header->logicalIndexAt(edge() + 2));
+        table->window()->activateWindow();
+        table->setFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY(table->hasFocus());
+        table->setCurrentIndex(firstCell);
+        table->selectRow(row);
+        const auto selectedRow = QRect(0, table->rowViewportPosition(row), body->width(), table->rowHeight(row));
+        const auto before = body->grab(selectedRow).toImage();
+        QVERIFY(table->selectionModel()->isRowSelected(row, {}));
+        table->selectionModel()->setCurrentIndex(nextCell, QItemSelectionModel::NoUpdate);
+        QCOMPARE(table->currentIndex(), nextCell);
+        QVERIFY(table->selectionModel()->isRowSelected(row, {}));
+        QCOMPARE(body->grab(selectedRow).toImage(), before);
+
         const auto verifyGuide = [&](const QString &capture = {}) {
             const auto shot = table->grab();
             const auto image = shot.toImage();
