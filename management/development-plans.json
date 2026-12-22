@@ -5,86 +5,6 @@
       "versions": [
         {
           "revisionNumber": 1,
-          "savedAt": "2026-12-12T16:46:57.1252118Z",
-          "record": {
-            "id": "roadmap-lab",
-            "kind": "roadmap",
-            "title": "CIRNET Lab Development",
-            "parentId": null,
-            "scope": "organization",
-            "repository": "",
-            "revision": "",
-            "paths": [],
-            "status": "draft",
-            "priority": "",
-            "order": 1,
-            "description": "Hello",
-            "dependencies": [],
-            "requirements": [],
-            "acceptanceCriteria": [],
-            "specification": "",
-            "specificationPath": "",
-            "references": [],
-            "checkpointKey": ""
-          }
-        },
-        {
-          "revisionNumber": 2,
-          "savedAt": "2026-12-12T16:49:46.3770317Z",
-          "record": {
-            "id": "roadmap-lab",
-            "kind": "roadmap",
-            "title": "CIRNET Lab Development",
-            "parentId": null,
-            "scope": "organization",
-            "repository": "",
-            "revision": "",
-            "paths": [],
-            "status": "draft",
-            "priority": "",
-            "order": 1,
-            "description": "Hello. How are you",
-            "dependencies": [],
-            "requirements": [],
-            "acceptanceCriteria": [],
-            "specification": "",
-            "specificationPath": "",
-            "references": [],
-            "checkpointKey": ""
-          }
-        },
-        {
-          "revisionNumber": 3,
-          "savedAt": "2026-12-12T17:13:49.4870962Z",
-          "record": {
-            "id": "roadmap-lab",
-            "kind": "roadmap",
-            "title": "CIRNET Lab Development",
-            "parentId": null,
-            "scope": "organization",
-            "repository": "",
-            "revision": "",
-            "paths": [],
-            "status": "draft",
-            "priority": "",
-            "order": 1,
-            "description": "Hello. How are you",
-            "dependencies": [],
-            "requirements": [],
-            "acceptanceCriteria": [],
-            "specification": "",
-            "specificationPath": "",
-            "references": [],
-            "checkpointKey": ""
-          },
-          "lifecycle": "deleted"
-        }
-      ]
-    },
-    {
-      "versions": [
-        {
-          "revisionNumber": 1,
           "savedAt": "2026-12-12T20:07:09.0548928Z",
           "record": {
             "id": "cirnet-development",
@@ -2195,5 +2115,8 @@
         ]
       }
     }
+  ],
+  "retiredIds": [
+    "roadmap-lab"
   ]
 }
