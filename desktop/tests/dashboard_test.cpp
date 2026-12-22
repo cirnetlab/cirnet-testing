@@ -4582,7 +4582,9 @@ void DashboardTest::repositoryRegistry()
     const auto profile = base.filePath("alpha-profile.json");
     QVERIFY(save(profile, QJsonDocument(QJsonObject{{"schemaVersion", 1}, {"repository", alpha}, {"revision", pinned},
         {"checks", QJsonArray{QJsonObject{{"id", "fixture"}}}}}).toJson()));
-    QSettings preferences(base.filePath("registry.ini"), QSettings::IniFormat);
+    const auto settingsDir = base.filePath("settings");
+    QVERIFY(QDir().mkpath(settingsDir));
+    QSettings preferences(settingsDir + "/registry.ini", QSettings::IniFormat);
     preferences.setValue("autoRefresh", false);
     preferences.setValue("workspace/repositories", QJsonDocument(QJsonArray{
         QJsonObject{{"path", alpha}, {"revision", pinned}, {"profile", profile}}}).toJson());
@@ -4768,6 +4770,39 @@ void DashboardTest::repositoryRegistry()
     QVERIFY(choose(gamma));
     QTRY_COMPARE(removeEnabled(), 1);
     const auto savedBeforeCancel = preferences.value("workspace/repositories");
+    preferences.sync();
+    QCOMPARE(preferences.status(), QSettings::NoError);
+    const auto savedSettings = base.filePath("settings-backup");
+    QVERIFY(QDir().rename(settingsDir, savedSettings));
+    QVERIFY(save(settingsDir, "A file prevents the settings directory from being created"));
+    const auto restoreSettings = qScopeGuard([&] {
+        if (QFileInfo(settingsDir).isFile()) {
+            QFile::remove(settingsDir);
+            QDir().rename(savedSettings, settingsDir);
+        }
+    });
+    QSignalSpy persistenceFailures(registry, &RepositoryWorkspace::persistenceFailed);
+    QSignalSpy bindingChanges(registry, &RepositoryWorkspace::repositoriesChanged);
+    QCOMPARE(removeEnabled(QMessageBox::Yes), 1);
+    QCOMPARE(persistenceFailures.size(), 1);
+    QCOMPARE(status->property("statusState").toString(), "error");
+    QVERIFY(registry->registeredPaths().contains(gamma));
+    QCOMPARE(bindingChanges.size(), 0);
+    QCOMPARE(registry->setProfile(alpha, {}), RepositoryWorkspace::ProfileUpdate::SaveFailed);
+    QCOMPARE(registry->selection().profile, profile);
+    QCOMPARE(bindingChanges.size(), 0);
+    QSignalSpy activationChanges(registry, &RepositoryWorkspace::selectionChanged);
+    std::optional<QString> activationError;
+    registry->focusRepository(beta, {}, [&](const QString &error) { activationError = error; });
+    QTRY_VERIFY(activationError.has_value());
+    QVERIFY(activationError->contains("Could not save"));
+    QCOMPARE(registry->selection().path, alpha);
+    QCOMPARE(activationChanges.size(), 0);
+    QVERIFY(QFile::remove(settingsDir));
+    QVERIFY(QDir().rename(savedSettings, settingsDir));
+    preferences.sync();
+    QCOMPARE(preferences.value("workspace/repositories"), savedBeforeCancel);
+
     QCOMPARE(removeEnabled(QMessageBox::No), 1);
     QCOMPARE(preferences.value("workspace/repositories"), savedBeforeCancel);
     QCOMPARE(removeEnabled(QMessageBox::Yes), 1);

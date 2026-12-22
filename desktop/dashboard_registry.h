@@ -44,7 +44,8 @@ public:
     void focusRepository(const QString &path, const QString &expectedRevision,
                          std::function<void(const QString &error)> finished);
     QStringList registeredPaths() const;
-    bool setProfile(const QString &repository, const QString &profile);
+    enum class ProfileUpdate { NotRegistered, Saved, SaveFailed };
+    ProfileUpdate setProfile(const QString &repository, const QString &profile);
     void setInk(const QColor &ink);
     void retranslate(bool vietnamese);
 
@@ -53,6 +54,7 @@ signals:
     void repositoriesChanged();
     void discoveryChanged();
     void discoverySettingsRequested();
+    void persistenceFailed(const QString &message);
 
 private:
     struct State;

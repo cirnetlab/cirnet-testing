@@ -126,8 +126,9 @@ including each record's lifecycle and revision count, then confirm.
 One atomic update removes the selected records and reserves their IDs.
 A retained child or dependency in any revision, any approved revision, a
 checkpoint link, or recorded progress or evidence blocks the entire selection.
-Git history, imported records, and external checkpoint and evidence files
-remain available.
+Archive completed records to remove them from active development while
+keeping their approval and evidence provenance available. Git history,
+imported records, and external checkpoint and evidence files remain available.
 
 CLI callers can use **PreviewLifecycle** with an ID and operation, then
 pass the returned basis with the ID and explicit owner confirmation:
@@ -252,7 +253,10 @@ and **Last observed** timestamp.
 Use **Edit binding** to track HEAD, pin an exact commit, or choose a product
 profile. Save checks the checkout, commit and profile association before
 updating the binding. If validation fails, the dialog shows the reason and
-keeps the previously saved binding. The configured revision and profile stay
+keeps the previously saved binding. Registry changes take effect after settings
+are written successfully. A save failure leaves the previous binding or
+selection in place. Check the settings file and write access before retrying.
+The configured revision and profile stay
 saved when unavailable and appear in the repository details.
 **Use for verification** and repository links from the Development Overview
 recheck the binding before setting the shared context. If the binding is

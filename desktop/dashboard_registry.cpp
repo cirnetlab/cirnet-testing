@@ -674,14 +674,43 @@ struct RepositoryWorkspace::State : QObject {
         viewedPath = activePath.isEmpty() ? connection.repository : activePath;
     }
 
-    void persist() {
+    QString persist(const QList<Entry> &candidate, const QString &selection) const {
         QJsonArray saved;
-        for (const auto &entry : std::as_const(entries))
+        for (const auto &entry : candidate)
             saved.append(QJsonObject{{"path", entry.binding.path}, {"profile", entry.binding.profile},
                 {"revision", entry.pinned}, {"identity", entry.identity}, {"anchor", entry.anchor}});
-        settings.setValue("workspace/repositories", QJsonDocument(saved).toJson(QJsonDocument::Compact));
-        settings.setValue("workspace/selectedRepository", activePath);
-        settings.sync();
+        const auto error = [this] {
+            return txt("Could not save the Repository Registry. Check the settings file and write access. The previous settings were kept.",
+                       "Không lưu được danh sách kho mã. Hãy kiểm tra tệp cài đặt và quyền ghi. Cài đặt trước đó được giữ lại.");
+        };
+
+        // Use a fresh handle because QSettings::status() retains the first error on a handle.
+        QSettings writer(settings.fileName(), settings.format());
+        writer.setAtomicSyncRequired(true);
+        writer.sync();
+        if (writer.status() != QSettings::NoError) return error();
+
+        const QString bindingsKey = "workspace/repositories";
+        const QString selectionKey = "workspace/selectedRepository";
+        const auto previousBindings = writer.value(bindingsKey);
+        const auto previousSelection = writer.value(selectionKey);
+        writer.setValue(bindingsKey, QJsonDocument(saved).toJson(QJsonDocument::Compact));
+        writer.setValue(selectionKey, selection);
+        writer.sync();
+        if (writer.status() == QSettings::NoError) return {};
+
+        // Discard pending registry edits so a later sync cannot write a rejected change.
+        if (previousBindings.isValid()) writer.setValue(bindingsKey, previousBindings);
+        else writer.remove(bindingsKey);
+        if (previousSelection.isValid()) writer.setValue(selectionKey, previousSelection);
+        else writer.remove(selectionKey);
+        return error();
+    }
+
+    void reportPersistenceFailure(const QString &error) {
+        persistenceError = error;
+        updateSummary();
+        emit page->persistenceFailed(error);
     }
 
     QString name(const Entry &entry) const {
@@ -771,7 +800,9 @@ struct RepositoryWorkspace::State : QObject {
 
     void updateSummary() {
         status->show();
-        if (discovery || !probing.isEmpty() || !pending.isEmpty()) {
+        if (!persistenceError.isEmpty()) {
+            status->setStatus(Status::Error, persistenceError);
+        } else if (discovery || !probing.isEmpty() || !pending.isEmpty()) {
             status->setStatus(entries.isEmpty() ? Status::Loading : Status::Refreshing,
                 txt("Discovering and observing repositories…", "Đang dò và đọc trạng thái kho mã…"), entries.isEmpty());
         } else if (!scanError.isEmpty()) {
@@ -842,21 +873,26 @@ struct RepositoryWorkspace::State : QObject {
         showDetails();
     }
 
-    bool finishActivation(const Entry &entry, bool registered) {
+    bool finishActivation(const Entry &entry, bool registered, QString error = {}) {
         if (!activation || !samePath(activation->path, entry.binding.path)) return false;
         auto request = std::move(*activation);
         activation.reset();
-        auto error = entry.problem();
+        if (error.isEmpty()) error = entry.problem();
         if (error.isEmpty() && entry.binding.revision.isEmpty())
             error = txt("The verification revision is unavailable.", "Revision kiểm chứng không khả dụng.");
         if (error.isEmpty() && !request.expectedRevision.isEmpty() && request.expectedRevision != entry.binding.revision)
             error = txt("The workload revision changed. Refresh the Dashboard and try again.",
                         "Revision của tác vụ đã thay đổi. Hãy làm mới Dashboard và thử lại.");
         if (error.isEmpty()) {
-            activePath = registered ? entry.binding.path : QString{};
-            persist();
-            refill();
-            emit page->selectionChanged(entry.context());
+            const auto candidate = registered ? entry.binding.path : QString{};
+            error = persist(entries, candidate);
+            if (error.isEmpty()) {
+                activePath = candidate;
+                persistenceError.clear();
+                updateSummary();
+                refill();
+                emit page->selectionChanged(entry.context());
+            } else reportPersistenceFailure(error);
         }
         if (request.finished) request.finished(error);
         return error.isEmpty();
@@ -882,16 +918,25 @@ struct RepositoryWorkspace::State : QObject {
         return {};
     }
 
-    void setProfile(const QString &repository, const QString &newProfile) {
+    ProfileUpdate setProfile(const QString &repository, const QString &newProfile) {
         const int row = find(repository);
-        if (row < 0) return;
-        auto &entry = entries[row];
+        if (row < 0) return ProfileUpdate::NotRegistered;
+        auto candidate = entries;
+        auto &entry = candidate[row];
         entry.binding.profile = newProfile;
         entry.profileError = profileProblem(entry);
-        persist();
+        const auto error = persist(candidate, activePath);
+        if (!error.isEmpty()) {
+            reportPersistenceFailure(error);
+            return ProfileUpdate::SaveFailed;
+        }
+        entries = std::move(candidate);
+        persistenceError.clear();
+        updateSummary();
         refill();
         emit page->repositoriesChanged();
         if (samePath(activePath, repository)) emit page->selectionChanged(selection());
+        return ProfileUpdate::Saved;
     }
 
     void editBinding() {
@@ -1017,10 +1062,17 @@ struct RepositoryWorkspace::State : QObject {
             return;
         }
         const int row = find(path);
-        entries.removeAt(row);
+        auto candidate = entries;
+        candidate.removeAt(row);
+        const auto error = persist(candidate, activePath);
+        if (!error.isEmpty()) {
+            reportPersistenceFailure(error);
+            return;
+        }
+        entries = std::move(candidate);
+        persistenceError.clear();
         if (samePath(viewedPath, path))
             viewedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size()) - 1)).binding.path;
-        persist();
         refill();
         emit page->repositoriesChanged();
         next();
@@ -1058,6 +1110,7 @@ struct RepositoryWorkspace::State : QObject {
         cancelProbe();
         pending.clear();
         scanError.clear();
+        persistenceError.clear();
         const auto root = discoveryRoot();
         if (!samePath(approvedRoot, root)) {
             canonicalRoot.clear();
@@ -1108,18 +1161,26 @@ struct RepositoryWorkspace::State : QObject {
             else if (result->truncated)
                 scanError = txt("Discovery reached its folder limit. Choose a narrower root in Storage settings.",
                                 "Đã đạt giới hạn thư mục dò tìm. Hãy chọn thư mục hẹp hơn trong cài đặt Storage.");
-            bool added = false;
+            auto candidate = entries;
             const auto paths = completed ? result->paths : QStringList{};
             for (const auto &path : paths) {
                 if (find(path) >= 0) continue;
-                if (entries.size() >= 128) {
+                if (candidate.size() >= 128) {
                     scanError = txt("Discovery reached the 128-binding limit.", "Đã đạt giới hạn 128 liên kết.");
                     break;
                 }
                 Entry entry;
                 entry.binding.path = path;
-                entries.append(entry);
-                added = true;
+                candidate.append(entry);
+            }
+            if (candidate.size() != entries.size()) {
+                const auto error = persist(candidate, activePath);
+                if (error.isEmpty()) entries = std::move(candidate);
+                else {
+                    reportPersistenceFailure(error);
+                    if (!scanError.isEmpty()) scanError += '\n';
+                    scanError += error;
+                }
             }
             discoveryState = !rootAvailable ? RepositoryDiscovery::State::Unavailable
                 : scanError.isEmpty() ? RepositoryDiscovery::State::Ready : RepositoryDiscovery::State::Incomplete;
@@ -1132,7 +1193,6 @@ struct RepositoryWorkspace::State : QObject {
                 pending.removeAll(activation->path);
                 pending.prepend(activation->path);
             }
-            if (added) persist();
             refill();
             emit page->repositoriesChanged();
             emit page->discoveryChanged();
@@ -1162,17 +1222,30 @@ struct RepositoryWorkspace::State : QObject {
         probing.clear();
         auto edit = bindingEdit && samePath(bindingEdit->path, entry.binding.path)
             ? std::exchange(bindingEdit, std::nullopt) : std::nullopt;
-        const auto editError = edit ? entry.problem() : QString{};
-        if (row >= 0 && edit && !editError.isEmpty()) {
-            model->updateRow(row, rowValues(entries.at(row)));
-            if (samePath(viewedPath, entry.binding.path)) showDetails();
-        } else if (row >= 0) {
-            const auto previous = entries.at(row);
+        auto editError = edit ? entry.problem() : QString{};
+        if (row >= 0 && editError.isEmpty()) {
+            const auto &previous = entries.at(row);
             if (!edit && entry.binding.profile != previous.binding.profile) {
                 entry.binding.profile = previous.binding.profile;
                 entry.profileError = profileProblem(entry);
             }
-            const bool identityChanged = previous.identity != entry.identity || previous.anchor != entry.anchor;
+            if (edit || previous.identity != entry.identity || previous.anchor != entry.anchor) {
+                auto candidate = entries;
+                candidate[row] = entry;
+                editError = persist(candidate, activePath);
+                if (!editError.isEmpty()) reportPersistenceFailure(editError);
+                else if (edit) {
+                    persistenceError.clear();
+                    updateSummary();
+                }
+            }
+        }
+        if (row >= 0 && !editError.isEmpty()) {
+            model->updateRow(row, rowValues(entries.at(row)));
+            if (samePath(viewedPath, entry.binding.path)) showDetails();
+            finishActivation(entry, true, editError);
+        } else if (row >= 0) {
+            const auto previous = entries.at(row);
             const auto before = previous.context();
             const auto after = entry.context();
             const bool bindingChanged = before.revision != after.revision || before.profile != after.profile || before.identity != after.identity;
@@ -1183,7 +1256,6 @@ struct RepositoryWorkspace::State : QObject {
                 model->updateRow(row, rowValues(entries.at(row)));
                 restoreRow();
             }
-            if (identityChanged || edit) persist();
             if (samePath(viewedPath, entries.at(row).binding.path)) showDetails();
             const bool activated = finishActivation(entries.at(row), true);
             if (bindingChanged && !activated && samePath(activePath, entries.at(row).binding.path))
@@ -1390,7 +1462,7 @@ struct RepositoryWorkspace::State : QObject {
     QSettings &settings;
     bool vietnamese;
     bool customSplit = false;
-    QString approvedRoot, canonicalRoot, activePath, viewedPath, probing, gitTool, scanError;
+    QString approvedRoot, canonicalRoot, activePath, viewedPath, probing, gitTool, scanError, persistenceError;
     std::optional<Activation> activation;
     std::optional<BindingEdit> bindingEdit;
     RepositoryDiscovery::State discoveryState = RepositoryDiscovery::State::Loading;
@@ -1456,11 +1528,9 @@ QStringList RepositoryWorkspace::registeredPaths() const
     return paths;
 }
 
-bool RepositoryWorkspace::setProfile(const QString &repository, const QString &profile)
+RepositoryWorkspace::ProfileUpdate RepositoryWorkspace::setProfile(const QString &repository, const QString &profile)
 {
-    if (state_->find(repository) < 0) return false;
-    state_->setProfile(repository, profile);
-    return true;
+    return state_->setProfile(repository, profile);
 }
 
 void RepositoryWorkspace::retranslate(bool vietnamese) { state_->applyLanguage(vietnamese); }
@@ -2489,9 +2559,8 @@ struct ToolsWorkspace::State : QObject {
             invalidProfile(txt("Could not save the reviewed local profile.", "Không thể lưu hồ sơ cục bộ đã rà soát."));
             return;
         }
-        selected.profile = path;
+        invalidProfile(txt("Reviewed profile file saved.", "Đã lưu tệp hồ sơ đã rà soát."));
         emit page->profileSaved(selected.path, path);
-        invalidProfile(txt("Reviewed profile saved and selected for this repository.", "Đã lưu và chọn hồ sơ đã rà soát cho kho mã."));
     }
 
     void applyLanguage(bool vi)

@@ -125,8 +125,10 @@ và số phiên bản rồi xác nhận. Sổ quản lý xóa toàn bộ mục �
 một lần cập nhật nguyên tử và giữ ID để tránh cấp lại. Hồ sơ con hoặc
 phụ thuộc còn giữ trong bất kỳ phiên bản nào, phiên bản từng được phê
 duyệt, liên kết checkpoint, tiến độ hoặc bằng chứng đã ghi đều chặn toàn
-bộ lượt xóa. Lịch sử Git, hồ sơ đã nhập, tệp checkpoint và bằng chứng
-bên ngoài vẫn có thể truy cập.
+bộ lượt xóa. Hãy lưu trữ hồ sơ đã hoàn thành để đưa hồ sơ ra khỏi phạm
+vi phát triển hiện hành và vẫn truy xuất được nguồn gốc phê duyệt, bằng
+chứng. Lịch sử Git, hồ sơ đã nhập, tệp checkpoint và bằng chứng bên ngoài
+vẫn có thể truy cập.
 
 Với CLI, gọi **PreviewLifecycle** với ID và thao tác, rồi gửi lại basis
 được trả về cùng ID và xác nhận của chủ dự án:
@@ -248,6 +250,9 @@ sát lần cuối**.
 Chọn **Sửa liên kết** để theo HEAD, ghim một commit chính xác hoặc chọn hồ sơ
 sản phẩm. Thao tác lưu kiểm tra checkout, commit và liên kết với hồ sơ trước
 khi cập nhật. Nếu xác minh thất bại, hộp thoại nêu lý do và giữ cấu hình đã lưu.
+Thay đổi registry chỉ có hiệu lực sau khi ghi cài đặt thành công. Nếu lưu
+thất bại, liên kết hoặc kho đang chọn được giữ nguyên. Hãy kiểm tra tệp cài
+đặt và quyền ghi trước khi thử lại.
 Revision và hồ sơ vẫn được lưu khi không khả dụng và xuất hiện trong chi tiết
 kho mã. **Dùng để kiểm chứng** và liên kết kho mã trong Tổng quan phát triển
 kiểm tra lại binding trước khi đặt ngữ cảnh dùng chung. Nếu binding không khả
@@ -830,4 +835,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: f3861a499c3d5ff427998dcfc112224aaaf4fd812f837cdd6fda615c6a0f7d14 -->
+<!-- source-sha256: b8b6212e770cf39efccafeee3767189796b4f326199abdf58c9aa67ea29a1d67 -->

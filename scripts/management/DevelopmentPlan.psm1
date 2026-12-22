@@ -861,7 +861,7 @@ function Get-PlanDependencyMaterials($Record, $Index, $Local, $MaterialCache) {
     $materials
 }
 
-function Get-PlanEvidenceBasis($Record, $Index, $Local, $Unavailable = @{}, $MaterialCache = @{}) {
+function Get-PlanEvidenceBasis($Record, $Index, $Local, $Unavailable = @{}, $MaterialCache = @{}, [switch]$ReferencesOnly) {
     $basis = [ordered]@{}
     if ($Record.status -cne 'approved' -or $Record.kind -cne 'plan') { return $basis }
     $scope = @{
@@ -912,6 +912,7 @@ function Get-PlanEvidenceBasis($Record, $Index, $Local, $Unavailable = @{}, $Mat
                 continue
             }
         }
+        if ($ReferencesOnly) { continue }
         $requirements = [ordered]@{}
         foreach ($requirement in $Record.requirements) {
             if (-not $criterion.requirementIds.Count -or $requirement.id -cin $criterion.requirementIds) {
@@ -923,11 +924,12 @@ function Get-PlanEvidenceBasis($Record, $Index, $Local, $Unavailable = @{}, $Mat
     $basis
 }
 
-function Get-PlanEvidenceObservation($Record, $Index, $Local, $Projection) {
-    if (!$Projection.observations.ContainsKey($Record.id)) {
+function Get-PlanEvidenceObservation($Record, $Index, $Local, $Projection, [switch]$ReferencesOnly) {
+    $existing = $Projection.observations[$Record.id]
+    if (!$existing -or (!$ReferencesOnly -and $existing.referencesOnly)) {
         $unavailable = @{}
-        $basis = Get-PlanEvidenceBasis $Record $Index $Local $unavailable $Projection.dependencies
-        $Projection.observations[$Record.id] = @{ basis = $basis; unavailable = $unavailable }
+        $basis = Get-PlanEvidenceBasis $Record $Index $Local $unavailable $Projection.dependencies -ReferencesOnly:$ReferencesOnly
+        $Projection.observations[$Record.id] = @{ basis = $basis; unavailable = $unavailable; referencesOnly = [bool]$ReferencesOnly }
     }
     $Projection.observations[$Record.id]
 }
@@ -967,7 +969,9 @@ function Get-PlanProgressView($State, $Index, $PlanIds, $Projection = @{ observa
         if ($null -ne $scope -and !$scope.Contains($planId)) { continue }
         $row = $Index[$planId]
         $latest = $row.versions[-1]
-        $current = Get-PlanEvidenceObservation $latest.record $Index $State.references $Projection
+        # Older progress events can lack a digest to compare, but still report missing references.
+        $hasRecordedBasis = $event.Contains('evidenceBasis') -and $event.evidenceBasis.psbase.Count -gt 0
+        $current = Get-PlanEvidenceObservation $latest.record $Index $State.references $Projection -ReferencesOnly:(!$hasRecordedBasis)
         $recordedPlan = $row.versions[$event.revisionNumber - 1].record
         $approvedRevision = $recordedPlan.revision
         $evidence = @(foreach ($observation in $event.entry.evidence) {
@@ -1281,7 +1285,10 @@ function Get-PlanPermanentDelete($State, $Index, $Request) {
         Get-PlanRetirementBlockers $State.ledger $ledger $ids
         if ($null -eq $State.delta) { @{ id = ''; relationship = 'ledger-conflict' } }
     )
-    if (!$blockers.Count) {
+    if (!$blockers.Count -and ![object]::ReferenceEquals($State.baseLedger, $State.ledger)) {
+        # A dirty ledger must also prove the result against the committed history.
+        # For an identical validated snapshot, the blockers already verify closure over
+        # retained revisions and progress. The candidate only removes rows and reserves IDs.
         Assert-PlanLedger $ledger
         if ($null -eq (Get-PlanLedgerDelta $State.baseLedger $ledger)) {
             $blockers = @(@{ id = ''; relationship = 'committed-reference' })

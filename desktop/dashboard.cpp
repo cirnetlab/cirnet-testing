@@ -2023,6 +2023,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             syncOverviewScope();
             renderPage();
         });
+        connect(repositories_, &RepositoryWorkspace::persistenceFailed, this, [this](const QString &message) {
+            if (pageKey() != "Repositories") showNotice(message, NoticeKind::Error, "Repositories");
+        });
         connect(repositories_, &RepositoryWorkspace::discoverySettingsRequested, this, [this] {
             navigate("Settings");
             if (auto *storage = settings_->findChild<QPushButton *>("manageStorage")) storage->click();
@@ -2032,8 +2035,12 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
-            if (repositories_ && repositories_->setProfile(repository, profile) && !repositories_->selection().path.isEmpty())
-                return;
+            if (repositories_) {
+                const auto result = repositories_->setProfile(repository, profile);
+                if (result == RepositoryWorkspace::ProfileUpdate::SaveFailed ||
+                    (result == RepositoryWorkspace::ProfileUpdate::Saved && !repositories_->selection().path.isEmpty()))
+                    return;
+            }
             if (target_.path == repository) {
                 discoveryCache_.clear();
                 selectRepository({repository, target_.revision, profile});
