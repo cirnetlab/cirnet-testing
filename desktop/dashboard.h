@@ -105,6 +105,8 @@ private:
     void receivePage(const QJsonObject &response, const QString &error);
     void renderPage();
     void readRecords();
+    void retranslateArchiveTabs();
+    bool pinnedArchiveReader() const;
     void fillRecords();
     void queueRecordFilter();
     void filterTasksInBackground();
@@ -198,6 +200,8 @@ private:
     QString pendingRecordRoute_, pendingRecordId_, pendingHighlight_, detailHighlight_;
     QTimer activityTimer_;
     QHash<QString,QString> pageFilters_, pageSelections_, pageStates_;
+    struct ArchiveReaderLocation { QJsonObject response; QString id; int scroll = 0, listScroll = -1; };
+    QHash<QString, ArchiveReaderLocation> archiveReaders_;
     QString previousPage_;
     QPushButton *searchButton_ = nullptr, *notificationButton_ = nullptr, *recordColumns_ = nullptr;
     bool light_ = true;
@@ -225,8 +229,8 @@ private:
     QSplitter *recordsSplit_ = nullptr;
     QStackedWidget *recordLists_;
     QLineEdit *filter_;
-    QComboBox *stateFilter_;
-    QLabel *recordCount_;
+    QComboBox *stateFilter_, *documentSort_;
+    QLabel *recordCount_, *archivePin_;
     QTableView *table_;
     DashboardRecordModel *recordModel_;
     QSortFilterProxyModel *recordProxy_;

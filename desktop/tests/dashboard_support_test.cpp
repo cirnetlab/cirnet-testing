@@ -130,6 +130,7 @@ class DashboardSupportTest : public QObject {
 private slots:
     void nativePlanningProgressAndContinuity();
     void nativePlanningLifecycle();
+    void nativeArchive();
     void nativePlanningLayouts();
     void nativeProgressTimeline();
     void nativeProductReportInspection();
@@ -703,10 +704,10 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QCOMPARE(archive->count(), 4);
     list = archive->findChild<QTreeWidget *>("planGroupedList");
     QTRY_VERIFY_WITH_TIMEOUT(!find("life-plan") && find("life-milestone"), 15000);
-    QCOMPARE(find("life-milestone")->text(2), "Archived");
+    QVERIFY(QDateTime::fromString(find("life-milestone")->text(2), "yyyy-MM-dd HH:mm").isValid());
     archive->setCurrentIndex(1);
     QTRY_VERIFY(find("life-plan") && !find("life-milestone"));
-    QCOMPARE(find("life-plan")->text(2), "Deleted");
+    QVERIFY(QDateTime::fromString(find("life-plan")->text(2), "yyyy-MM-dd HH:mm").isValid());
     QVERIFY(screenshot(window, output, "roadmap-lifecycle-recovery.png"));
     QVERIFY(invokeAction("life-plan", "roadmapRestore", QMessageBox::Ok, "life-milestone"));
     archive->setCurrentIndex(0);
@@ -760,6 +761,284 @@ void DashboardSupportTest::nativePlanningLifecycle()
     QVERIFY(language && language->count() == 2);
     language->setCurrentIndex(1);
     QTRY_COMPARE(archive->tabText(1), QString::fromUtf8("Thùng rác"));
+}
+
+void DashboardSupportTest::nativeArchive()
+{
+    const auto input = qEnvironmentVariable("CIRNET_DASHBOARD_ARCHIVE_FIXTURE");
+    if (input.isEmpty()) QSKIP("No disposable Archive fixture selected.");
+    QCOMPARE(QGuiApplication::platformName(), "windows");
+    const auto fixture = QJsonDocument::fromJson(bytes(input)).object();
+    const QDir output(QFileInfo(input).absolutePath());
+    QCOMPARE(fixture.value("repository").toString(), output.filePath("repository"));
+    const DashboardConnection connection{fixture.value("repository").toString(), fixture.value("revision").toString(),
+        qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), qEnvironmentVariable("CIRNET_DASHBOARD_SHELL"),
+        {}, false, false, true, output.filePath("isolated-runs")};
+    QCOMPARE(gitHead(connection), connection.revision.toLatin1());
+    auto basis = planAction(connection, "List").value("basis").toString();
+    QVERIFY(!basis.isEmpty());
+    const auto save = [&](const QJsonObject &record) {
+        basis = planAction(connection, "Save", {{"record", record}, {"basis", basis}, {"confirmOwner", true}}).value("basis").toString();
+        return !basis.isEmpty();
+    };
+    QVERIFY(save({{"id", "archive-root"}, {"title", "Archive parent"}, {"kind", "roadmap"}}));
+    QVERIFY(save({{"id", "archive-milestone"}, {"title", "Retained milestone"}, {"kind", "milestone"}, {"parentId", "archive-root"}}));
+    QVERIFY(save({{"id", "archive-child"}, {"title", "Retained child"}, {"kind", "plan"}, {"parentId", "archive-milestone"}}));
+    QVERIFY(save({{"id", "archive-a"}, {"title", "Disposable A"}, {"kind", "plan"}, {"repository", "cirnetlab/cirnet-testing"}}));
+    QVERIFY(save({{"id", "archive-b"}, {"title", "Disposable B"}, {"kind", "plan"}}));
+    const auto transition = [&](const QString &id, const QString &operation) {
+        basis = planAction(connection, operation, {{"id", id}, {"basis", basis}, {"confirmOwner", true}}).value("basis").toString();
+        return !basis.isEmpty();
+    };
+    QVERIFY(transition("archive-child", "Delete"));
+    QVERIFY(transition("archive-milestone", "Archive"));
+    QVERIFY(transition("archive-a", "Delete"));
+    QVERIFY(transition("archive-b", "Archive"));
+
+    const bool vi = qEnvironmentVariableIsSet("CIRNET_DASHBOARD_ARCHIVE_VI");
+    QSettings preferences(output.filePath("archive.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("vietnamese", vi);
+    preferences.setValue("light", !vi);
+    preferences.setValue("appearance/mode", vi ? "dark" : "light");
+    preferences.setValue("fontSize", vi ? 13 : 12);
+    Dashboard window(connection, preferences);
+    window.resize(1320, 820);
+    auto *nav = window.findChild<QListWidget *>("navigation");
+    QVERIFY(nav);
+    QElapsedTimer catalogTime;
+    catalogTime.start();
+    nav->setCurrentRow(10);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *tabs = window.findChild<QTabWidget *>("archiveTabs");
+    QVERIFY(tabs);
+    QCOMPARE(tabs->count(), 4);
+    for (int i = 0; i < tabs->count(); ++i) QVERIFY(!tabs->tabIcon(i).isNull());
+    QCOMPARE(tabs->tabText(1), vi ? QString::fromUtf8("Thùng rác") : QStringLiteral("Trash"));
+    auto *tree = tabs->findChild<QTreeWidget *>("planGroupedList");
+    auto *search = tabs->findChild<QLineEdit *>("planSearch");
+    auto *repo = tabs->findChild<QComboBox *>("planRepositoryFilter");
+    auto *type = tabs->findChild<QComboBox *>("planRecoveryKind");
+    auto *sort = tabs->findChild<QComboBox *>("planSort");
+    auto *empty = tabs->findChild<QLabel *>("archiveEmpty");
+    auto *status = tabs->findChild<QLabel *>("planStatus");
+    auto *refresh = window.findChild<QPushButton *>("refresh");
+    QVERIFY(tree && search && repo && type && sort && empty && status && refresh);
+    const auto row = [tree](const QString &id) { return planningRow(tree, id); };
+    QTRY_VERIFY_WITH_TIMEOUT(row("archive-milestone") && row("archive-b"), 30000);
+    qInfo() << "Archive catalog ready in" << catalogTime.elapsed() << "ms, DPI" << window.devicePixelRatio();
+    QCOMPARE(sort->currentData().toString(), "latest");
+    const auto firstId = [&] {
+        for (int i = 0; i < tree->topLevelItemCount(); ++i)
+            if (const auto *item = tree->topLevelItem(i); !item->isHidden()) return item->data(0, Qt::UserRole).toString();
+        return QString{};
+    };
+    QCOMPARE(firstId(), "archive-b");
+    sort->setCurrentIndex(sort->findData("oldest"));
+    QCOMPARE(firstId(), "archive-milestone");
+    type->setCurrentIndex(type->findData("milestone"));
+    QVERIFY(row("archive-milestone") && !row("archive-b"));
+    type->setCurrentIndex(0);
+    QCOMPARE(tree->headerItem()->text(2), vi ? QString::fromUtf8("Ngày lưu trữ") : QStringLiteral("Archived at"));
+    QVERIFY(QDateTime::fromString(row("archive-milestone")->text(2), "yyyy-MM-dd HH:mm").isValid());
+    const auto checkToolbar = [&] {
+        const QList<QWidget *> filters{search, repo, type, sort};
+        for (auto *widget : filters) {
+            const QRect bounds(widget->mapTo(tabs, QPoint{}), widget->size());
+            if (!widget->isVisible() || !tabs->rect().contains(bounds)) return false;
+            for (auto *other : filters)
+                if (widget != other && bounds.intersects(QRect(other->mapTo(tabs, QPoint{}), other->size()))) return false;
+        }
+        return search->width() >= 160 && search->width() <= 280;
+    };
+    QTRY_VERIFY(checkToolbar());
+    window.resize(850, 650);
+    QTRY_VERIFY(checkToolbar());
+    QTRY_COMPARE(type->mapTo(tabs, QPoint{}).y(), sort->mapTo(tabs, QPoint{}).y());
+    const auto tabSurface = [&] {
+        auto *bar = tabs->tabBar();
+        const auto activeTab = bar->tabRect(tabs->currentIndex()).intersected(bar->rect());
+        const auto capture = bar->grab().toImage();
+        return capture.pixelColor(qRound(activeTab.center().x() * capture.devicePixelRatio()),
+                                  qRound((activeTab.top() + 3) * capture.devicePixelRatio()));
+    };
+    QTRY_COMPARE(tabSurface().lightness() < 128, vi);
+    QTRY_VERIFY(tree->columnWidth(0) > tree->columnWidth(2));
+    QVERIFY(screenshot(window, output, "archive-narrow.png"));
+    window.resize(1320, 820);
+    search->setText("no such record");
+    QTRY_VERIFY(empty->isVisible());
+    QVERIFY(empty->text().contains(vi ? QString::fromUtf8("khớp bộ lọc") : QStringLiteral("match these filters")));
+    search->setText("Retained");
+    QTRY_VERIFY(row("archive-milestone") && !row("archive-b"));
+    tree->setCurrentItem(row("archive-milestone"));
+    tabs->setCurrentIndex(1);
+    QVERIFY(search->text().isEmpty());
+    QVERIFY(row("archive-child") && row("archive-a"));
+    const int repository = repo->findData("cirnetlab/cirnet-testing");
+    QVERIFY(repository >= 0);
+    repo->setCurrentIndex(repository);
+    QVERIFY(!row("archive-child") && row("archive-a"));
+    repo->setCurrentIndex(0);
+    tabs->setCurrentIndex(0);
+    QCOMPARE(search->text(), "Retained");
+    QCOMPARE(tree->currentItem(), row("archive-milestone"));
+    catalogTime.restart();
+    refresh->click();
+    auto *reload = tabs->findChild<QPushButton *>("planReload");
+    QVERIFY(reload);
+    QTRY_VERIFY_WITH_TIMEOUT(reload->isEnabled(), 30000);
+    QCOMPARE(tree->currentItem(), row("archive-milestone"));
+    QCOMPARE(search->text(), "Retained");
+    qInfo() << "Archive catalog refreshed in" << catalogTime.elapsed() << "ms";
+    auto *detail = tabs->findChild<QTabWidget *>("planDetailTabs");
+    QVERIFY(detail);
+    catalogTime.restart();
+    openPlanningRow(tree, row("archive-milestone"));
+    QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible(), 30000);
+    qInfo() << "Archive detail loaded in" << catalogTime.elapsed() << "ms";
+    detail->setCurrentIndex(1);
+    QTRY_VERIFY(hasVisibleText(window, "Retained child"));
+    QVERIFY(hasVisibleText(window, vi ? QString::fromUtf8("Trong Thùng rác") : QStringLiteral("In Trash")));
+    QVERIFY(!tabs->findChild<QPushButton *>("planEdit")->isVisible());
+    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(0);
+    QTRY_VERIFY(detail->isVisible());
+    QCOMPARE(detail->currentIndex(), 1);
+    QVERIFY(screenshot(window, output, "archive-detail.png"));
+    QPushButton *child = nullptr;
+    for (auto *link : tabs->findChildren<QPushButton *>("planRelatedRecord"))
+        if (link->isVisible() && link->property("recordId") == "archive-child") child = link;
+    QVERIFY(child);
+    child->click();
+    QTRY_VERIFY_WITH_TIMEOUT(detail->tabText(1).contains(vi ? QString::fromUtf8("tiêu chí") : QStringLiteral("criteria")), 30000);
+    tabs->findChild<QPushButton *>("planBack")->click();
+    QTRY_COMPARE_WITH_TIMEOUT(detail->currentIndex(), 1, 30000);
+    QTRY_VERIFY(hasVisibleText(window, "Retained child"));
+    QPushButton *parent = nullptr;
+    for (auto *crumb : tabs->findChildren<QPushButton *>("planBreadcrumbAncestor"))
+        if (crumb->property("recordId") == "archive-root") parent = crumb;
+    QVERIFY(parent && parent->isVisible());
+    parent->click();
+    QCOMPARE(nav->currentRow(), 2);
+    nav->setCurrentRow(10);
+    tabs->findChild<QPushButton *>("planBackToList")->click();
+    search->clear();
+    QTRY_VERIFY(row("archive-b"));
+
+    for (int tab : {2, 3}) {
+        tabs->setCurrentIndex(tab);
+        auto *reader = tabs->findChild<QTextBrowser *>("detail");
+        auto *open = tabs->findChild<QPushButton *>("related");
+        QVERIFY(reader && reader->isReadOnly() && open);
+        QTRY_VERIFY_WITH_TIMEOUT(open->isVisible(), 30000);
+        open->click();
+        const auto pin = vi ? QString::fromUtf8("Revision đã ghim") : QStringLiteral("Pinned revision");
+        QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, pin), 30000);
+        QVERIFY(!reader->toPlainText().isEmpty());
+    }
+    tabs->setCurrentIndex(0);
+    if (vi) {
+        QCOMPARE(gitHead(connection), connection.revision.toLatin1());
+        return;
+    }
+    const auto inspectDialog = [&](const char *dialogName, QMessageBox::StandardButton answer,
+                                   const QStringList &expected, const std::function<void()> &start,
+                                   const std::function<bool()> &beforeConfirm = {}) {
+        bool handled = false, matched = false;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != dialogName) return;
+            timer.stop();
+            const auto text = dialog->text() + dialog->informativeText() + dialog->detailedText();
+            matched = std::all_of(expected.begin(), expected.end(), [&](const auto &part) { return text.contains(part); });
+            matched &= dialog->defaultButton() != dialog->button(QMessageBox::Yes) || answer == QMessageBox::Ok;
+            if (beforeConfirm) matched &= beforeConfirm();
+            handled = true;
+            if (auto *choice = dialog->button(answer)) choice->click();
+            else dialog->reject();
+        });
+        timer.start(20);
+        start();
+        return QTest::qWaitFor([&] { return handled; }, 30000) && matched;
+    };
+    const auto contextAction = [&](const QString &id, const char *name) {
+        if (auto *item = row(id)) {
+            tree->scrollToItem(item);
+            QTimer::singleShot(0, &window, [name] {
+                if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                    auto *action = menu->findChild<QAction *>(name);
+                    menu->close();
+                    if (action && !action->icon().isNull() && !menu->findChild<QAction *>("roadmapEdit")) action->trigger();
+                }
+            });
+            tree->customContextMenuRequested(tree->visualItemRect(item).center());
+        }
+    };
+    tabs->setCurrentIndex(1);
+    QVERIFY(inspectDialog("roadmapLifecycleConfirmation", QMessageBox::Ok, {"archive-child", "archive-milestone"},
+                         [&] { contextAction("archive-child", "roadmapRestore"); }));
+    QVERIFY(row("archive-child"));
+    tabs->setCurrentIndex(0);
+    QTRY_VERIFY(row("archive-b") && row("archive-milestone"));
+    QVERIFY(inspectDialog("planningPermanentDeleteConfirmation", QMessageBox::Ok, {"archive-milestone", "archive-child"},
+                         [&] { contextAction("archive-milestone", "roadmapPermanentDelete"); }));
+    QVERIFY(inspectDialog("roadmapLifecycleConfirmation", QMessageBox::Yes, {"archive-milestone", QString::fromUtf8("→")},
+                         [&] { contextAction("archive-milestone", "roadmapRestore"); }));
+    QTRY_VERIFY_WITH_TIMEOUT(!row("archive-milestone") && reload->isEnabled(), 30000);
+    QVERIFY(inspectDialog("roadmapLifecycleConfirmation", QMessageBox::Yes, {"archive-b", QString::fromUtf8("→")},
+                         [&] { contextAction("archive-b", "roadmapDelete"); }));
+    QTRY_VERIFY_WITH_TIMEOUT(!row("archive-b") && reload->isEnabled(), 30000);
+    QTRY_VERIFY(empty->isVisible());
+    tabs->setCurrentIndex(1);
+    QVERIFY(inspectDialog("roadmapLifecycleConfirmation", QMessageBox::Yes, {"archive-child"},
+                         [&] { contextAction("archive-child", "roadmapRestore"); }));
+    QTRY_VERIFY_WITH_TIMEOUT(!row("archive-child") && reload->isEnabled(), 30000);
+    const auto selectBatch = [&] {
+        for (const auto &id : {"archive-a", "archive-b"}) {
+            if (!row(id)) return false;
+            row(id)->setSelected(true);
+        }
+        return true;
+    };
+    QVERIFY(selectBatch());
+    auto *purge = tabs->findChild<QPushButton *>("planPermanentDelete");
+    QVERIFY(purge && purge->isEnabled() && purge->isVisible());
+    const QStringList batch{"archive-a", "archive-b", QString::fromUtf8("→")};
+    QVERIFY(inspectDialog("planningPermanentDeleteConfirmation", QMessageBox::Cancel, batch, [&] { purge->click(); }));
+    QVERIFY(row("archive-a") && row("archive-b"));
+    QVERIFY(inspectDialog("planningPermanentDeleteConfirmation", QMessageBox::Yes, batch, [&] { purge->click(); }, [&] {
+        basis = planAction(connection, "List").value("basis").toString();
+        return save({{"id", "archive-concurrent"}, {"title", "Concurrent fixture record"}, {"kind", "plan"}});
+    }));
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("basis changed", Qt::CaseInsensitive) && reload->isEnabled(), 30000);
+    QVERIFY(row("archive-a") && row("archive-b"));
+    refresh->click();
+    QTRY_VERIFY_WITH_TIMEOUT(reload->isEnabled(), 30000);
+    QCOMPARE(tree->selectedItems().size(), 2);
+    QVERIFY(inspectDialog("planningPermanentDeleteConfirmation", QMessageBox::Yes, batch, [&] { purge->click(); }));
+    QTRY_VERIFY_WITH_TIMEOUT(!row("archive-a") && !row("archive-b") && reload->isEnabled(), 30000);
+    const auto catalog = planAction(connection, "List", {{"includeInactive", true}}).value("records").toArray();
+    QCOMPARE(catalog.size(), 4);
+    for (const auto &entry : catalog) QCOMPARE(entry.toObject().value("lifecycle").toString(), "active");
+    const auto ledger = QDir(connection.repository).filePath("management/development-plans.json");
+    const auto savedLedger = bytes(ledger);
+    QVERIFY(!savedLedger.isEmpty() && saveJson(ledger, {{"schemaVersion", 0}}));
+    refresh->click();
+    const auto unavailable = vi ? QString::fromUtf8("Không thể tải hồ sơ lưu trữ") : QStringLiteral("Could not load archive records");
+    QTRY_VERIFY_WITH_TIMEOUT(empty->isVisible() && empty->text().contains(unavailable), 30000);
+    const auto restoreFixture = [&] {
+        QFile file(ledger);
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+            file.write(savedLedger) == savedLedger.size() && file.flush();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(restoreFixture(), 5000);
+    refresh->click();
+    const auto emptyTrash = vi ? QString::fromUtf8("Thùng rác trống") : QStringLiteral("Trash is empty");
+    QTRY_VERIFY_WITH_TIMEOUT(empty->isVisible() && empty->text().contains(emptyTrash), 30000);
+    QCOMPARE(gitHead(connection), connection.revision.toLatin1());
 }
 
 void DashboardSupportTest::nativePlanningLayouts()

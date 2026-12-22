@@ -119,11 +119,14 @@ cầu, tiêu chí và lịch sử đã ghi nhận.
 
 **Lộ trình và kế hoạch** hiển thị hồ sơ đang hoạt động và lịch sử phiên
 bản của từng hồ sơ. Nhấp phải để lưu trữ hoặc chuyển hồ sơ vào **Thùng
-rác**. Mở **Lưu trữ** trên thanh bên để tìm, lọc và xem **Hồ sơ đã lưu
-trữ** và **Thùng rác**. Có thể khôi phục hồ sơ ở cả hai mục với trạng thái
-phê duyệt đã lưu. Hồ sơ đã lưu trữ cũng có thể chuyển thẳng vào Thùng rác.
-**Nhiệm vụ lịch sử** và **Tài liệu đã nhập** trong trang Lưu trữ hiển thị
-hồ sơ Context đã ghim ở chế độ chỉ đọc.
+rác**. Mở **Lưu trữ** trên thanh bên để tìm và lọc **Hồ sơ đã lưu trữ**
+và **Thùng rác** theo kho mã và loại hồ sơ. Danh sách mặc định xếp mới
+nhất trước theo thời điểm ghi nhận lần chuyển trạng thái. Có thể khôi phục
+hồ sơ với trạng thái phê duyệt đã lưu hoặc chuyển hồ sơ đã lưu trữ vào
+Thùng rác. Trang chi tiết hiển thị hồ sơ con còn được giữ và trạng thái
+vòng đời của chúng. Tham chiếu đến hồ sơ đang hoạt động mở trong **Lộ
+trình và kế hoạch**. **Nhiệm vụ lịch sử** và **Tài liệu đã nhập** hiển thị
+hồ sơ Context đã ghim ở chế độ chỉ đọc kèm thông tin nguồn.
 
 Hộp thoại xác nhận hiển thị hồ sơ, phiên bản và trạng thái đích. Lưu trữ và
 xóa bị chặn nếu còn hồ sơ con hoặc hồ sơ phụ thuộc đang hoạt động. Khôi phục
@@ -136,7 +139,8 @@ Chọn **Xóa vĩnh viễn** trong menu của từng hồ sơ, hoặc chọn nhi
 trong Thùng rác rồi chọn **Xóa vĩnh viễn mục đã chọn**. Có thể xóa trực
 tiếp hồ sơ đủ điều kiện ở cả ba trạng thái đang hoạt động, đã lưu trữ và
 trong Thùng rác, kể cả bản nháp đã commit. Rà soát từng hồ sơ, trạng thái
-và số phiên bản rồi xác nhận. Sổ quản lý xóa toàn bộ mục đã chọn trong
+và số phiên bản rồi xác nhận. Nếu sổ quản lý đã thay đổi, hãy làm mới và
+rà soát bản xem trước mới. Sổ quản lý xóa toàn bộ mục đã chọn trong
 một lần cập nhật nguyên tử và giữ ID để tránh cấp lại. Hồ sơ con hoặc
 phụ thuộc còn giữ trong bất kỳ phiên bản nào, phiên bản từng được phê
 duyệt, liên kết checkpoint, tiến độ hoặc bằng chứng đã ghi đều chặn toàn
@@ -850,4 +854,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 376679dfdbec58c60b9d915ebd90b943c6ec036af134043f610400c1f1ac5026 -->
+<!-- source-sha256: 1e8623f0af86d6fd418edf7fd17f1bc0f3d34fc6608d5d5b7484ce97206041d1 -->

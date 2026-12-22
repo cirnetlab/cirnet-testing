@@ -54,6 +54,7 @@
 #include <QTableView>
 #include <QAbstractTableModel>
 #include <QSortFilterProxyModel>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -1567,6 +1568,10 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
         adaptLayout();
     });
     connect(refresh_, &QPushButton::clicked, this, [this] {
+        if (pageKey() == "ArchivePlanning" && archiveTabs_) {
+            reloadPlanningWorkspace(archiveTabs_->findChild<QWidget *>("planningRecovery"));
+            return;
+        }
         if (refreshingVisibleQuery()) stopRefresh();
         else refresh();
     });
@@ -1681,6 +1686,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     filter_ = new QLineEdit;
     filter_->setObjectName("filter");
     filter_->setClearButtonEnabled(true);
+    filter_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *filter_), QLineEdit::LeadingPosition);
     stateFilter_ = new DashboardComboBox;
     stateFilter_->setObjectName("taskStateFilter");
     recordCount_ = plainLabel("meta");
@@ -1690,6 +1696,16 @@ QWidget *Dashboard::makeRecordWorkspace()
     inspectorToggle_->setObjectName("toggleInspector");
     toolbar->addWidget(filter_, 1);
     toolbar->addWidget(stateFilter_);
+    documentSort_ = new DashboardComboBox;
+    documentSort_->setObjectName("archiveDocumentSort");
+    documentSort_->addItem(QString{}, "path");
+    documentSort_->addItem(QString{}, "title");
+    documentSort_->hide();
+    toolbar->addWidget(documentSort_);
+    toolbar->addStretch();
+    archivePin_ = plainLabel("meta");
+    archivePin_->hide();
+    toolbar->addWidget(archivePin_);
     toolbar->addWidget(recordCount_);
     recordColumns_ = new QPushButton;
     recordColumns_->setObjectName("taskTableColumns");
@@ -1777,6 +1793,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     connect(&taskFilterTimer_, &QTimer::timeout, this, &Dashboard::filterTasksInBackground);
     connect(filter_, &QLineEdit::textChanged, this, &Dashboard::queueRecordFilter);
     connect(stateFilter_, &QComboBox::currentIndexChanged, this, &Dashboard::fillRecords);
+    connect(documentSort_, &QComboBox::currentIndexChanged, this, &Dashboard::fillRecords);
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
         [this](const QModelIndex &index) { selectRecord(recordProxy_->mapToSource(index).row()); });
     connect(table_, &QTableView::doubleClicked, this, [this] { openRecord(); });
@@ -1829,6 +1846,11 @@ void Dashboard::showPage(int index)
 {
     if (index < 0)
         return;
+    if (archiveTabs_ && (previousPage_ == "Archive" || previousPage_ == "Tasks")) {
+        auto &location = archiveReaders_[previousPage_];
+        location.scroll = detail_->verticalScrollBar()->value();
+        location.listScroll = previousPage_ == "Tasks" ? table_->verticalScrollBar()->value() : documents_->verticalScrollBar()->value();
+    }
     if (!previousPage_.isEmpty()) {
         pageFilters_[previousPage_] = filter_->text();
         pageSelections_[previousPage_] = selectedId_;
@@ -2077,6 +2099,7 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     overviewRefreshStarted_ = {};
     if (archiveTabs_ && archiveTabs_->isAncestorOf(recordsPage_)) surface_->addWidget(recordsPage_);
     archiveTabs_ = nullptr;
+    archiveReaders_.clear();
     for (auto *page : std::as_const(workspaces_)) {
         surface_->removeWidget(page);
         delete page;
@@ -2160,10 +2183,7 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     if (auto *planning = workspaces_.value("Roadmap")) retranslatePlanningWorkspace(planning, vietnamese_);
     if (archiveTabs_) {
         retranslatePlanningWorkspace(archiveTabs_, vietnamese_);
-        archiveTabs_->setTabText(ArchivedRecords, label("Archived records", "Hồ sơ đã lưu trữ"));
-        archiveTabs_->setTabText(Trash, label("Trash", "Thùng rác"));
-        archiveTabs_->setTabText(HistoricalTasks, label("Historical tasks", "Nhiệm vụ lịch sử"));
-        archiveTabs_->setTabText(ImportedDocuments, label("Imported documents", "Tài liệu đã nhập"));
+        retranslateArchiveTabs();
     }
     settings_->retranslate(vietnamese_);
     adaptLayout();
@@ -2755,16 +2775,18 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (recovery) {
                 archiveTabs_ = new QTabWidget(surface_);
                 archiveTabs_->setObjectName("archiveTabs");
-                const auto addTab = [this](const QString &name) {
+                archiveTabs_->tabBar()->setObjectName("archiveTabBar");
+                archiveTabs_->tabBar()->setDrawBase(false);
+                archiveTabs_->setUsesScrollButtons(true);
+                archiveTabs_->setElideMode(Qt::ElideNone);
+                archiveTabs_->setIconSize(QSize(16, 16));
+                for (int i = ArchivedRecords; i <= ImportedDocuments; ++i) {
                     auto *tab = new QWidget;
                     auto *layout = new QVBoxLayout(tab);
-                    layout->setContentsMargins(8, 8, 8, 8);
-                    archiveTabs_->addTab(tab, name);
-                };
-                addTab(label("Archived records", "Hồ sơ đã lưu trữ"));
-                addTab(label("Trash", "Thùng rác"));
-                addTab(label("Historical tasks", "Nhiệm vụ lịch sử"));
-                addTab(label("Imported documents", "Tài liệu đã nhập"));
+                    layout->setContentsMargins(0, 9, 0, 0);
+                    archiveTabs_->addTab(tab, QString{});
+                }
+                retranslateArchiveTabs();
                 page = archiveTabs_;
                 container = archiveTabs_->widget(ArchivedRecords);
             } else {
@@ -2776,8 +2798,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 navigate("Progress");
                 focusProgressPlan(workspaceFor("Progress"), plan);
             };
+            const auto openActive = [this](const QString &id) { openSearchResult("Roadmap", id); };
             auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed,
-                                                    recovery, synchronizeSnapshot, openProgress);
+                                                    recovery, synchronizeSnapshot, openProgress, openActive);
             if (repositories_) setPlanningRepositories(planning, repositories_->registeredRepositories());
             container->layout()->addWidget(planning);
             if (recovery)
@@ -3188,14 +3211,40 @@ void Dashboard::renderPage()
     }
 }
 
+void Dashboard::retranslateArchiveTabs()
+{
+    const QStringList labels{label("Archived records", "Hồ sơ đã lưu trữ"), label("Trash", "Thùng rác"),
+        label("Historical tasks", "Nhiệm vụ lịch sử"), label("Imported documents", "Tài liệu đã nhập")};
+    constexpr std::array glyphs{DashboardGlyph::Archive, DashboardGlyph::Trash, DashboardGlyph::History, DashboardGlyph::Evidence};
+    for (int i = ArchivedRecords; i <= ImportedDocuments; ++i) {
+        archiveTabs_->setTabText(i, labels.at(i));
+        archiveTabs_->setTabIcon(i, dashboardMenuIcon(glyphs[i], *archiveTabs_));
+    }
+}
+
+bool Dashboard::pinnedArchiveReader() const
+{
+    const auto key = pageKey();
+    return archiveTabs_ && !connection_.fixture && (key == "Tasks" || key == "Archive");
+}
+
 void Dashboard::readRecords()
 {
     const auto key = pageKey();
     const bool tasks = key == "Tasks";
     recordLists_->setCurrentWidget(tasks ? static_cast<QWidget *>(table_) : documents_);
-    taskStatus_->setVisible(tasks);
-    stateFilter_->setVisible(tasks);
+    const bool pinned = pinnedArchiveReader();
+    taskStatus_->setVisible(tasks || pinned);
+    stateFilter_->setVisible(tasks || pinned);
     recordColumns_->setVisible(tasks);
+    filter_->setMaximumWidth(pinned ? 280 : QWIDGETSIZE_MAX);
+    archivePin_->setVisible(pinned);
+    archivePin_->setText(label("Pinned · %1", "Đã ghim · %1").arg(shortened(connection_.revision)));
+    archivePin_->setToolTip(connection_.revision);
+    documentSort_->setVisible(pinned && !tasks);
+    documentSort_->setItemText(0, label("Path order", "Theo đường dẫn"));
+    documentSort_->setItemText(1, label("Title A to Z", "Tiêu đề A đến Z"));
+    documentSort_->setAccessibleName(label("Sort documents", "Sắp xếp tài liệu"));
     filter_->setPlaceholderText(tasks ? label("Search tasks", "Tìm nhiệm vụ")
                                       : label("Search documents", "Tìm tài liệu"));
     filter_->setAccessibleName(filter_->placeholderText());
@@ -3225,7 +3274,7 @@ void Dashboard::readRecords()
                 id = path;
             if (id.isEmpty())
                 continue;
-            const auto state = data.value("state").toString();
+            const auto state = pinned && !tasks ? path.section('/', 0, 0) : data.value("state").toString();
             if (!state.isEmpty() && !statuses.contains(state))
                 statuses.append(state);
             auto title = data.value("title").toString();
@@ -3238,10 +3287,17 @@ void Dashboard::readRecords()
         const QSignalBlocker blocker(stateFilter_);
         const auto state = stateFilter_->currentData().toString();
         stateFilter_->clear();
-        stateFilter_->addItem(label("All task states", "Mọi trạng thái"), QString{});
+        stateFilter_->addItem(tasks ? label("All task states", "Mọi trạng thái") : label("All document types", "Mọi loại tài liệu"), QString{});
+        stateFilter_->setAccessibleName(tasks ? label("Task state", "Trạng thái nhiệm vụ") : label("Document type", "Loại tài liệu"));
         statuses.sort();
-        for (const auto &status : statuses)
-            stateFilter_->addItem(historicalReadiness(status, vietnamese_), status);
+        for (const auto &status : statuses) {
+            const auto caption = tasks ? historicalReadiness(status, vietnamese_)
+                : status == "archive" ? label("Archived documents", "Tài liệu đã lưu trữ")
+                : status == "decisions" ? label("Decisions", "Quyết định")
+                : status == "known-issues" ? label("Known issues", "Vấn đề đã biết")
+                : status == "reports" ? label("Reports", "Báo cáo") : status;
+            stateFilter_->addItem(caption, status);
+        }
         stateFilter_->setCurrentIndex(qMax(0, stateFilter_->findData(state)));
     }
     if (pendingRecordRoute_ == key && !pendingRecordId_.isEmpty()) {
@@ -3265,6 +3321,11 @@ void Dashboard::readRecords()
         }
     }
     fillRecords();
+    if (pinned && responses_.contains(key) && archiveReaders_.contains(key)) {
+        auto &location = archiveReaders_[key];
+        if (location.listScroll >= 0)
+            (tasks ? table_->verticalScrollBar() : documents_->verticalScrollBar())->setValue(std::exchange(location.listScroll, -1));
+    }
 }
 
 Dashboard::FilteredTasks Dashboard::filterTasks(const QVector<Record> &records, const QString &text,
@@ -3333,10 +3394,25 @@ void Dashboard::fillRecords()
         return;
     }
     QList<int> visible;
+    const bool pinned = pinnedArchiveReader();
+    const auto type = stateFilter_->currentData().toString();
     for (int index = 0; index < records_.size(); ++index) {
         const auto &record = records_.at(index);
+        if (pinned && !type.isEmpty() && record.state != type) continue;
         if (text.isEmpty() || (record.id + ' ' + record.title + ' ' + record.state).contains(text, Qt::CaseInsensitive))
             visible.append(index);
+    }
+    if (pinned) {
+        const bool byTitle = documentSort_->currentData() == "title";
+        std::sort(visible.begin(), visible.end(), [this, byTitle](int left, int right) {
+            const auto &a = records_.at(left).id;
+            const auto &b = records_.at(right).id;
+            if (byTitle) {
+                const int title = QString::localeAwareCompare(QFileInfo(a).completeBaseName(), QFileInfo(b).completeBaseName());
+                if (title != 0) return title < 0;
+            }
+            return a < b;
+        });
     }
     displayRecords(std::move(visible));
 }
@@ -3346,6 +3422,7 @@ void Dashboard::displayRecords(QList<int> visible, QList<QStringList> rows)
     const bool tasks = pageKey() == "Tasks";
     const QSignalBlocker blockedTable(table_->selectionModel());
     const QSignalBlocker blockedDocuments(documents_);
+    const int documentScroll = documents_->verticalScrollBar()->value();
     if (!tasks) documents_->clear();
     visibleRecords_ = std::move(visible);
     int active = -1;
@@ -3371,6 +3448,7 @@ void Dashboard::displayRecords(QList<int> visible, QList<QStringList> rows)
         }
     } else {
         documents_->setCurrentRow(active);
+        documents_->verticalScrollBar()->setValue(documentScroll);
     }
     recordCount_->setText(QStringLiteral("%1 / %2").arg(visibleRecords_.size()).arg(records_.size()));
     recordCount_->setToolTip(label("Visible records / total records", "Hồ sơ đang hiển thị / tổng hồ sơ"));
@@ -3382,24 +3460,28 @@ void Dashboard::updateTaskLoading()
 {
     if (!taskStatus_) return;
     using State = DashboardStatus::State;
-    if (pageKey() != "Tasks") {
+    if (pageKey() != "Tasks" && !pinnedArchiveReader()) {
         taskFiltering_ = false;
         taskStatus_->setStatus(State::Idle, {});
         return;
     }
-    const bool pending = activeQuery_ == "Tasks" || requests_.contains("Tasks");
-    const bool empty = !recordModel_->rowCount();
+    const auto key = pageKey();
+    const bool tasks = key == "Tasks";
+    const bool pending = activeQuery_ == key || requests_.contains(key);
+    const bool empty = tasks ? !recordModel_->rowCount() : !documents_->count();
     if (pending || taskFiltering_) {
         taskStatus_->setStatus(State::Loading,
             taskFiltering_ ? label("Filtering tasks…", "Đang lọc nhiệm vụ…")
-            : empty ? label("Loading tasks…", "Đang tải nhiệm vụ…")
-                    : label("Refreshing tasks…", "Đang làm mới nhiệm vụ…"), empty && !responses_.contains("Tasks"));
-    } else if (queryErrors_.contains("Tasks")) {
-        taskStatus_->setStatus(State::Error, queryErrors_.value("Tasks"));
-    } else if (empty && responses_.contains("Tasks")) {
-        taskStatus_->setStatus(State::Empty, label("No matching tasks.", "Không có nhiệm vụ phù hợp."));
+            : !responses_.contains(key) ? label("Loading pinned records…", "Đang tải hồ sơ đã ghim…")
+                    : label("Refreshing pinned records…", "Đang làm mới hồ sơ đã ghim…"), empty && !responses_.contains(key));
+    } else if (queryErrors_.contains(key) || !recordsUnavailable_.isEmpty()) {
+        taskStatus_->setStatus(State::Error, queryErrors_.value(key, recordsUnavailable_));
+    } else if (empty && responses_.contains(key)) {
+        taskStatus_->setStatus(State::Empty, records_.isEmpty()
+            ? (tasks ? label("No historical tasks.", "Chưa có nhiệm vụ lịch sử.") : label("No imported documents.", "Chưa có tài liệu đã nhập."))
+            : label("No records match these filters.", "Không có hồ sơ khớp bộ lọc."));
     } else {
-        taskStatus_->setStatus(responses_.contains("Tasks") ? State::Success : State::Idle, {});
+        taskStatus_->setStatus(responses_.contains(key) ? State::Success : State::Idle, {});
     }
 }
 
@@ -3448,6 +3530,16 @@ void Dashboard::selectRecord(int row)
     const bool tasks = pageKey() == "Tasks";
     related_->setText(tasks ? label("Open task source", "Mở hồ sơ nguồn")
                             : label("Read document", "Đọc tài liệu"));
+    if (pinnedArchiveReader()) {
+        const auto location = archiveReaders_.value(pageKey());
+        if (location.id == record.id && !location.response.isEmpty()) {
+            detailModal_ = false;
+            detailHighlight_.clear();
+            receiveDetail(location.response, {});
+            detail_->verticalScrollBar()->setValue(location.scroll);
+            return;
+        }
+    }
     if (!tasks) {
         detail_->setPlainText(label("Read the selected document from the pinned source.",
                                    "Đọc tài liệu đã chọn từ nguồn được ghim."));
@@ -3626,6 +3718,13 @@ void Dashboard::receiveDetail(const QJsonObject &response, const QString &error)
         if (!detailHighlight_.isEmpty()) browser->find(detailHighlight_);
         if (!detailModal_) {
             recordHeading_->setVisible(!document.startsWith("# "));
+            if (pinnedArchiveReader()) {
+                documentMeta.prepend(label("Pinned revision · %1", "Revision đã ghim · %1").arg(inspectedRevision_));
+                auto &location = archiveReaders_[pageKey()];
+                if (location.id != inspectedId_) location.scroll = 0;
+                location.id = inspectedId_;
+                location.response = response;
+            }
             recordMeta_->setText(documentMeta.join(QChar(10)));
             recordMeta_->setToolTip(documentMeta.join(QChar(10)));
         } else if (dialog && !documentMeta.isEmpty()) {
@@ -3692,9 +3791,10 @@ void Dashboard::updateChrome()
     const bool independent = visibleActivity();
     const bool showWorking = showsCurrentDevelopment();
     if (key == "Overview") heading_->setText(label("Development Overview", "Tổng quan phát triển"));
-    refresh_->setVisible(showCore && key != "Progress" && !independent);
-    source_->setVisible(showCore && key != "Progress" && !independent && !showWorking);
-    status_->setVisible(showCore && key != "Progress" && !independent && !showWorking);
+    const bool archive = key == "ArchivePlanning" || pinnedArchiveReader();
+    refresh_->setVisible(archive || (showCore && key != "Progress" && !independent));
+    source_->setVisible(!archive && showCore && key != "Progress" && !independent && !showWorking);
+    status_->setVisible(!archive && showCore && key != "Progress" && !independent && !showWorking);
     overviewToolbar_->setVisible(showWorking);
     overviewSource_->setText(label("Working state", "Trạng thái hiện hành"));
     overviewHistory_->setText(label("History", "Lịch sử"));
@@ -4269,7 +4369,8 @@ void Dashboard::applyAppearance()
         QPushButton#settingsColorApply:enabled:focus { border-color: @focus@; }
         QPushButton#settingsColorApply:disabled { background: @soft@; color: @muted@; border-color: @line@; }
         QPlainTextEdit, QTabWidget::pane { background: @panel@; border: 1px solid @line@; border-radius: 7px; }
-        QTabWidget#reportTabs::pane { background: @canvas@; border: 0; }
+        QTabWidget#reportTabs::pane, QTabWidget#archiveTabs::pane { background: @canvas@; border: 0; }
+        QMessageBox QPushButton[destructive="true"]:enabled { color: @bad@; border-color: @bad@; }
         QProgressBar { background: @soft@; border: 1px solid @line@; border-radius: 5px;
             text-align: center; min-height: 18px; }
         QProgressBar::chunk { background: @selection@; border-radius: 4px; }
@@ -4282,6 +4383,12 @@ void Dashboard::applyAppearance()
         QTabBar::tab:selected { color: @ink@; border-bottom-color: @accent@; font-weight: 650; }
         QTabWidget#storageTabs QTabBar::tab { font-weight: 600; }
         QTabBar::tab:focus { background: @selection@; }
+        QTabBar#archiveTabBar { background: @panel@; border-radius: 6px; }
+        QTabBar#archiveTabBar::tab { background: @panel@; }
+        QTabBar#archiveTabBar::tab:hover { background: @soft@; }
+        QTabBar#archiveTabBar::tab:focus { background: @selection@; }
+        QTabBar#archiveTabBar QToolButton { background: @panel@; border: 0; }
+        QTabBar#archiveTabBar QToolButton:hover { background: @selection@; }
         QScrollBar:horizontal { height: 10px; background: transparent; margin: 0; }
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }

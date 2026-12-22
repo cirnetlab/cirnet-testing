@@ -120,10 +120,13 @@ to inspect its requirements, criteria and recorded history.
 
 **Roadmap & Plans** shows active records and their individual revision
 histories. Right-click a record to archive it or move it to **Trash**.
-Open **Archive** in the sidebar to search, filter and inspect **Archived
-records** and **Trash**. Restore either type with its saved approval state.
-Archived records can also move directly to Trash. **Historical tasks**
-and **Imported documents** in Archive show pinned, read-only Context records.
+Open **Archive** in the sidebar to search and filter **Archived records** and
+**Trash** by repository and record type. The lists default to newest first
+using the saved time of the lifecycle transition. Restore a record with its
+saved approval state, or move an archived record to Trash. Record details
+show retained children and their lifecycle states. Active references open in
+**Roadmap & Plans**. **Historical tasks** and **Imported documents** show
+pinned, read-only Context records with source details.
 
 The confirmation shows the exact record, revision and resulting state.
 Archive and Delete are blocked while active children or dependents refer to
@@ -136,8 +139,8 @@ Choose **Permanently delete** from an individual record's menu, or select
 multiple records in Trash and choose **Permanently delete selected**. Eligible
 active, archived and trashed records can be removed directly, including
 eligible drafts already committed to Git. Review the exact selection,
-including each record's lifecycle and revision count, then confirm.
-One atomic update removes the selected records and reserves their IDs.
+including each record's lifecycle and revision count, then confirm. Refresh
+and review a new preview if the ledger changed. One atomic update removes the selected records and reserves their IDs.
 A retained child or dependency in any revision, any approved revision, a
 checkpoint link, or recorded progress or evidence blocks the entire selection.
 Archive completed records to remove them from active development while
