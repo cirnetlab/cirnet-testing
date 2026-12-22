@@ -3160,7 +3160,6 @@ void Dashboard::applyAppearance()
     };
     theme["interfaceSize"] = relativeText(1.0);
     theme["secondaryActionSize"] = relativeText(0.9);
-    theme["planMenuSize"] = QString::number(qMin(fontSize_ * 1.8, 21.0), 'f', 2) + "pt";
     const QFontMetrics interfaceMetrics(font);
     table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
     const auto rowLine = interfaceMetrics.height();
@@ -3242,9 +3241,6 @@ void Dashboard::applyAppearance()
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus { border-color: @focus@; }
-        #planningWorkspace QPushButton#planDetailMenu {
-            font-size: @planMenuSize@; font-weight: 700;
-        }
         #planningWorkspace QPushButton#planRelatedRecord { text-align: left; padding: 4px 8px; }
         QLabel#planDetailLabel { font-weight: 650; }
         QPushButton[planTypeCard="true"] { min-height: 38px; }

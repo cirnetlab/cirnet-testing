@@ -4346,6 +4346,11 @@ void DashboardTest::planningTree()
     tree->setCurrentItem(row("plan-1"), 0);
     QTest::keyClick(tree, Qt::Key_Space);
     QTRY_VERIFY(detail->isVisible());
+    auto *edit = detail->findChild<QPushButton *>("planEdit");
+    auto *recordActions = detail->findChild<QPushButton *>("planDetailMenu");
+    QVERIFY(edit && edit->isVisible() && recordActions && recordActions->isVisible());
+    QCOMPARE(recordActions->height(), edit->height());
+    QCOMPARE(recordActions->y(), edit->y());
     const auto labels = detail->findChildren<QLabel *>();
     QVERIFY(std::any_of(labels.cbegin(), labels.cend(),
         [](const auto *label) { return label->text().contains("Reverification needed"); }));
