@@ -127,6 +127,7 @@ private slots:
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
+    void progressActivity();
     void responsiveWhileBackendBusy();
     void loadingIndicatorTracksOperations();
     void boundedProcessQueue();
@@ -2892,6 +2893,130 @@ void DashboardTest::operationalControls()
     nav->setCurrentRow(6);
     QVERIFY(testing->isVisible());
     QCOMPARE(testing->findChild<QLineEdit *>("verificationProductProfile")->text(), root_.filePath("another-product.json"));
+}
+
+void DashboardTest::progressActivity()
+{
+    QTemporaryDir storage(root_.filePath("progress-activity-XXXXXX"));
+    QVERIFY(storage.isValid());
+    const QDir root(storage.path());
+    const QString shared = ".cirnet/tasks/cirnet-shared-repository";
+    const QString scoped = ".cirnet/tasks/cirnet-testing";
+    QVERIFY(root.mkpath(shared));
+    QVERIFY(root.mkpath(scoped));
+    const QByteArray older = "2026-12-01T01:00:00Z | task=older-task | repository=cirnet-testing\r\n";
+    const QByteArray newer = "2026-12-15T12:01:01.1234567Z | task=regular-change | repository=cirnetlab/cirnet-testing"
+                             " | files=desktop/dashboard.cpp | verification=Build PASS\r\n";
+    const QByteArray legacy = "Legacy log entry without fields\r\n";
+    const auto sharedPath = root.filePath(shared + "/source-update-history.log");
+    {
+        QFile log(sharedPath);
+        QVERIFY(log.open(QIODevice::WriteOnly));
+        QByteArray payload = older;
+        // The page boundary falls inside a normal entry.
+        const QByteArray filler = "2026-12-02T01:00:00Z | task=filler | files=" + QByteArray(970, 'a') + "\r\n";
+        for (int i = 0; i < 300; ++i) payload += filler;
+        payload += newer + legacy;
+        QCOMPARE(log.write(payload), payload.size());
+    }
+    {
+        QFile log(root.filePath(scoped + "/source-update-history.log"));
+        QVERIFY(log.open(QIODevice::WriteOnly));
+        QCOMPARE(log.write(newer), newer.size());
+    }
+
+    const QDir checkout(connection_.repository);
+    QVERIFY(checkout.mkpath("scripts"));
+    const auto script = checkout.filePath("scripts/development-plan.ps1");
+    const auto marker = checkout.filePath("activity-progress");
+    const bool hadScript = QFile::exists(script);
+    const auto cleanup = qScopeGuard([&] {
+        if (!hadScript) QFile::remove(script);
+        QFile::remove(marker);
+    });
+    for (const auto &path : {hadScript ? QString{} : script, marker}) {
+        if (path.isEmpty()) continue;
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    QSettings preferences(root.filePath("preferences.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    auto connection = connection_;
+    connection.storageRoot = storage.path();
+    Dashboard window(connection, preferences);
+    window.resize(1440, 850);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(4);
+    auto *source = window.findChild<QPushButton *>("progressSourceMode");
+    auto *development = window.findChild<QPushButton *>("progressDevelopmentMode");
+    auto *olderButton = window.findChild<QPushButton *>("progressLoadOlder");
+    auto *updates = window.findChild<QListWidget *>("progressUpdates");
+    auto *repository = window.findChild<QComboBox *>("progressRepository");
+    auto *search = window.findChild<QLineEdit *>("progressSearch");
+    auto *scope = window.findChild<QLabel *>("progressStatus");
+    auto *split = window.findChild<QSplitter *>("progressSplitter");
+    QVERIFY(source && development && olderButton && updates && repository && search && scope && split);
+    QTRY_COMPARE(updates->count(), 3);
+    QCOMPARE(repository->count(), 2);
+    QCOMPARE(repository->itemData(1).toString(), "cirnetlab/cirnet-testing");
+    QVERIFY(updates->item(1)->text().contains("Archived plan title"));
+    QVERIFY(updates->item(1)->text().contains("Implemented · Archived plan"));
+    QVERIFY(updates->item(2)->text().contains("Original plan title"));
+    QVERIFY(updates->item(2)->text().contains("Reported verified"));
+    const auto screenshotRoot = qEnvironmentVariable("CIRNET_PROGRESS_SCREENSHOTS");
+    if (!screenshotRoot.isEmpty())
+        QVERIFY(window.grab().save(QDir(screenshotRoot).filePath("development-updates-timeline.png")));
+
+    source->click();
+    QVERIFY(olderButton->isVisible());
+    QVERIFY(scope->text().contains("Older entries available"));
+    QVERIFY(updates->isVisible() && split->widget(1)->isVisible());
+    QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("task").toString(), "regular-change");
+    const auto hasVisibleLabel = [&](const QString &text) {
+        for (const auto *label : split->widget(1)->findChildren<QLabel *>())
+            if (label->isVisible() && label->text() == text) return true;
+        return false;
+    };
+    QVERIFY(hasVisibleLabel("Build PASS"));
+    QVERIFY(hasVisibleLabel("desktop/dashboard.cpp"));
+    auto *metadata = window.findChild<QToolButton *>("progressTechnical");
+    QVERIFY(metadata && !metadata->isChecked());
+    metadata->click();
+    QVERIFY(hasVisibleLabel("2026-12-15T12:01:01.1234567Z"));
+    if (!screenshotRoot.isEmpty()) {
+        QTRY_VERIFY(updates->verticalScrollBar()->maximum() > 0);
+        QTest::qWait(150);
+        QVERIFY(window.grab().save(QDir(screenshotRoot).filePath("source-updates-timeline.png")));
+    }
+
+    search->setText("older-task");
+    QTRY_COMPARE(updates->count(), 0);
+    olderButton->click();
+    QTRY_COMPARE(updates->count(), 2);
+    QVERIFY(!olderButton->isVisible());
+    QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("task").toString(), "older-task");
+    search->setText("legacy log");
+    QTRY_VERIFY(hasVisibleLabel("Legacy log entry without fields"));
+    QVERIFY(!hasVisibleLabel("Build PASS"));
+
+    search->clear();
+    repository->setCurrentIndex(repository->findData("cirnetlab/cirnet-testing"));
+    QCOMPARE(updates->count(), 2);
+    QCOMPARE(repository->count(), 2);
+    development->click();
+    source->click();
+    QCOMPARE(repository->currentData().toString(), "cirnetlab/cirnet-testing");
+    QCOMPARE(updates->count(), 2);
+    repository->setCurrentIndex(0);
+    QVERIFY(olderButton->isVisible());
+    window.resize(850, 720);
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QVERIFY(split->widget(0)->isVisible() && split->widget(1)->isVisible());
+    QVERIFY(QFile::remove(sharedPath));
+    window.findChild<QPushButton *>("progressRefresh")->click();
+    QVERIFY(scope->text().contains("unavailable"));
+    QCOMPARE(updates->count(), 0);
 }
 
 void DashboardTest::localizedTextLayout_data()

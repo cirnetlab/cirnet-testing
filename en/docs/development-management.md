@@ -70,6 +70,15 @@ observable current inputs differ. Restoring identical inputs can make a
 historical observation applicable again. Progress & Changelog identifies
 the status reported at the time separately from the current plan state.
 
+**Progress & Changelog** has two read-only modes with a shared timeline and
+detail panel. **Development updates** shows ledger entries under the plan
+title recorded for that revision and identifies archived plans and plans in
+Trash. **Source updates** reads the existing Storage history and also covers
+routine changes without a Development Plan. All repositories reads the shared
+history. A repository selection reads its own log. Search and date filters
+apply to the loaded range. Use **Load older updates** to extend it. Entries in
+older formats remain readable, with unavailable metadata left blank.
+
 For rehearsal, pass `-Isolated` with a disposable Git worktree that has a
 local commit and no origin. The Dashboard launch option `--isolated-authoring`
 enables that same scope. Imported Context records are read-only. See

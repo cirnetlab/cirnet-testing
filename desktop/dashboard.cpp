@@ -2209,7 +2209,7 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             page = makeProgressView(connection_, vietnamese_, preferences_, surface_, [this] {
                 enqueueQuery("WorkingPlans", true, DashboardLoad::Background);
                 requestNext();
-            });
+            }, [this](const QString &plan) { openSearchResult("Roadmap", plan, {}); });
         }
     }
     if (page) {
@@ -3021,7 +3021,7 @@ void Dashboard::updateChrome()
     const bool showWorking = showsCurrentDevelopment();
     if (key == "Overview") heading_->setText(label("Development Overview", "Tổng quan phát triển"));
     refresh_->setVisible(showCore && key != "Progress" && !independent);
-    source_->setVisible(showCore && !independent && !showWorking);
+    source_->setVisible(showCore && key != "Progress" && !independent && !showWorking);
     status_->setVisible(showCore && key != "Progress" && !independent && !showWorking);
     overviewToolbar_->setVisible(showWorking);
     overviewSource_->setText(label("Working state", "Trạng thái hiện hành"));
@@ -3054,8 +3054,6 @@ void Dashboard::updateChrome()
                                             : label("Historical snapshot · read-only", "Snapshot lịch sử · chỉ đọc");
     if (key == "Continuity" && !connection_.fixture)
         source_->setText(label("Local checkpoint discovery", "Tìm checkpoint cục bộ"));
-    else if (key == "Progress")
-        source_->setText(label("Working planning records", "Hồ sơ kế hoạch đang làm việc") + "   /   " + connection_.repository);
     else
         source_->setText(source + "   /   " + (revision.isEmpty() ? QStringLiteral("—") : revision));
     source_->setToolTip(connection_.repository + '\n' + revision);
@@ -3287,29 +3285,26 @@ void Dashboard::applyAppearance()
         }
         QTreeWidget#planGroupedList::item { border: 0; border-bottom: 1px solid @line@; }
         QTreeWidget#planGroupedList::item:selected { background: @selection@; color: @selectionInk@; }
-        QFrame#progressSummary, QFrame#progressDetailPanel {
+        QFrame#progressDetailPanel {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
         QWidget#progressDetailSurface { background: @canvas@; }
-        QTabBar#progressDetailTabs { background: @panel@; border-radius: 6px; }
-        QPushButton#planBack, QPushButton#progressBack {
+        QPushButton#progressDevelopmentMode:checked, QPushButton#progressSourceMode:checked {
+            background: @selection@; color: @selectionInk@; border-color: @accent@;
+        }
+        QPushButton#planBack {
             qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
-            qproperty-iconSize: 16px 16px;
+            qproperty-iconSize: 18px 18px;
         }
-        QPushButton#planBack { qproperty-iconSize: 18px 18px; }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
-        QLabel#progressTotalCount, QLabel#progressVerifiedCount, QLabel#progressImplementedCount {
-            color: @ink@; font-size: @panelTitleSize@; font-weight: 710;
-        }
-        QLabel#progressVerifiedCount { color: @good@; }
         QListWidget#progressUpdates {
             background: @canvas@; color: @ink@; border: 0;
             selection-background-color: @selection@; selection-color: @ink@;
         }
-        QToolButton#progressEvidenceToggle {
+        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
-        QToolButton#progressEvidenceToggle:focus { border-color: @focus@; }
+        QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus { border-color: @focus@; }
         QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
         QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }

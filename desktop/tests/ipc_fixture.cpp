@@ -233,6 +233,16 @@ int main(int argc, char **argv)
             result.insert("progress", QJsonArray{QJsonObject{{"planId", "localized-text"},
                 {"repository", "cirnet-testing"}, {"recordedAt", "2026-12-16T01:00:00.0000000Z"}, {"entry", entry}}});
         }
+        if (action == "List" && QFileInfo::exists(root.filePath("activity-progress"))) {
+            const QJsonObject active{{"id", "activity-active"}, {"status", "verified"}, {"summary", "Applied an update"}};
+            const QJsonObject archived{{"id", "activity-archived"}, {"status", "implemented"}, {"summary", "Historical update"}};
+            result.insert("progress", QJsonArray{
+                QJsonObject{{"planId", "activity-plan"}, {"planTitle", "Original plan title"}, {"planLifecycle", "active"},
+                            {"repository", "cirnet-testing"}, {"recordedAt", "2026-12-16T01:00:00.0000000Z"}, {"entry", active}},
+                QJsonObject{{"planId", "archived-plan"}, {"planTitle", "Archived plan title"}, {"planLifecycle", "archived"},
+                            {"repository", "cirnetlab/cirnet-testing"}, {"recordedAt", "2026-12-16T02:00:00.0000000Z"}, {"entry", archived}}
+            });
+        }
         if (action == "SyncStatus")
             result = {{"state", "modified"}, {"canCommit", true}, {"canPush", false},
                       {"pendingRecordIds", QJsonArray{"plan-01"}}};

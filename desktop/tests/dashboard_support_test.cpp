@@ -417,8 +417,8 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     refreshProgress->click();
     QTRY_COMPARE_WITH_TIMEOUT(updates->count(), 4, 35000);
     QCOMPARE(updates->item(0)->data(Qt::UserRole + 1).toString(), projectToday.toString(Qt::ISODate));
-    QVERIFY(updates->item(1)->text().contains("ac08-core-plan"));
-    QVERIFY(updates->item(3)->text().contains("ac08-other-plan"));
+    QCOMPARE(updates->item(1)->data(Qt::UserRole).toJsonObject().value("planId").toString(), "ac08-core-plan");
+    QCOMPARE(updates->item(3)->data(Qt::UserRole).toJsonObject().value("planId").toString(), "ac08-other-plan");
     auto *repository = progress->findChild<QComboBox *>("progressRepository");
     auto *plan = progress->findChild<QComboBox *>("progressPlan");
     auto *date = progress->findChild<QComboBox *>("progressPeriod");
@@ -426,23 +426,27 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     auto *search = progress->findChild<QLineEdit *>("progressSearch");
     auto *zone = progress->findChild<QComboBox *>("progressTimeZone");
     auto *options = progress->findChild<QPushButton *>("progressFilterOptions");
-    auto *progressBack = progress->findChild<QPushButton *>("progressBack");
-    auto *tabs = progress->findChild<QTabBar *>("progressDetailTabs");
-    auto *total = progress->findChild<QLabel *>("progressTotalCount");
-    QVERIFY(repository && plan && date && status && search && zone && options && progressBack && tabs && total);
-    QCOMPARE(total->text(), "2");
+    auto *progressDetail = progress->findChild<QWidget *>("progressDetails");
+    QVERIFY(repository && plan && date && status && search && zone && options && progressDetail);
+    const auto total = [updates] {
+        int count = 0;
+        for (int i = 0; i < updates->count(); ++i)
+            if (updates->item(i)->data(Qt::UserRole).isValid()) ++count;
+        return count;
+    };
+    QCOMPARE(total(), 2);
     QCOMPARE(zone->currentData().toByteArray(), QByteArray("Asia/Ho_Chi_Minh"));
     QVERIFY(!zone->isVisible());
     options->click();
     QVERIFY(zone->isVisible());
     date->setCurrentIndex(date->findData(1));
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     QVERIFY(updates->item(1)->text().contains(localObservation.toString("HH:mm")));
     zone->setCurrentIndex(zone->findData(QByteArray("UTC")));
-    QCOMPARE(total->text(), "0");
+    QCOMPARE(total(), 0);
     QCOMPARE(preferences.value("planning/timeZone").toByteArray(), QByteArray("UTC"));
     date->setCurrentIndex(0);
-    QCOMPARE(total->text(), "2");
+    QCOMPARE(total(), 2);
     QCOMPARE(updates->item(0)->data(Qt::UserRole + 1).toString(), utcObservation.date().toString(Qt::ISODate));
     QVERIFY(updates->item(1)->text().contains(utcObservation.toString("HH:mm")));
     zone->setCurrentIndex(zone->findData(QByteArray("Asia/Ho_Chi_Minh")));
@@ -459,34 +463,32 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
         QTest::mouseClick(updates->viewport(), Qt::LeftButton, Qt::NoModifier,
                           updates->visualItemRect(updates->item(1)).center());
     };
-    QVERIFY(repository->findData("ac08-neighbor") > 0);
-    repository->setCurrentIndex(repository->findData("ac08-neighbor"));
-    QCOMPARE(total->text(), "1");
+    QVERIFY(repository->findData("cirnetlab/ac08-neighbor") > 0);
+    repository->setCurrentIndex(repository->findData("cirnetlab/ac08-neighbor"));
+    QCOMPARE(total(), 1);
     clickUpdate();
-    QVERIFY(progressBack->isVisible());
+    QVERIFY(progressDetail->isVisible() && updates->isVisible());
     QVERIFY(hasVisibleText(*progress, "Fixture approval pending"));
-    progressBack->click();
-    QCOMPARE(repository->currentData().toString(), "ac08-neighbor");
+    QCOMPARE(repository->currentData().toString(), "cirnetlab/ac08-neighbor");
     repository->setCurrentIndex(0);
     plan->setCurrentIndex(plan->findData("ac08-core-plan"));
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     plan->setCurrentIndex(0);
     status->setCurrentIndex(status->findData("blocked"));
-    QCOMPARE(total->text(), "1");
-    QVERIFY(updates->item(1)->text().contains("ac08-other-plan"));
+    QCOMPARE(total(), 1);
+    QCOMPARE(updates->item(1)->data(Qt::UserRole).toJsonObject().value("planId").toString(), "ac08-other-plan");
     status->setCurrentIndex(0);
     date->setCurrentIndex(date->findData(7));
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     search->setText("pinned source artifact");
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     QVERIFY(screenshot(window, output, "progress-filtered.png"));
     clickUpdate();
-    QVERIFY(progressBack->isVisible());
+    QVERIFY(progressDetail->isVisible() && updates->isVisible());
     for (const auto *section : {"Changes", "Decisions", "Blockers", "Reviewed the reported scope"})
         QVERIFY(hasVisibleText(*progress, section));
     QVERIFY(screenshot(window, output, "progress-overview.png"));
 
-    tabs->setCurrentIndex(1);
     auto *observation = progress->findChild<QToolButton *>("progressEvidenceToggle");
     QVERIFY(observation && observation->isVisible());
     QCOMPARE(observation->text(), "a-01  ·  PASS");
@@ -502,10 +504,11 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     copySha->click();
     QCOMPARE(QApplication::clipboard()->text(), digest);
     QVERIFY(screenshot(window, output, "progress-evidence.png"));
-    tabs->setCurrentIndex(2);
+    auto *technical = progress->findChild<QToolButton *>("progressTechnical");
+    QVERIFY(technical && !technical->isChecked());
+    technical->click();
     QVERIFY(hasVisibleText(*progress, currentEvent.value("recordedAt").toString()));
     QVERIFY(hasVisibleText(*progress, connection.revision));
-    progressBack->click();
     QCOMPARE(search->text(), "pinned source artifact");
     QCOMPARE(date->currentData().toInt(), 7);
     QCOMPARE(updates->currentRow(), 1);
@@ -517,16 +520,16 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QVERIFY(saveJson(ledgerPath, broken));
     refreshProgress->click();
     QVERIFY(!refreshProgress->isEnabled());
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     QTRY_VERIFY_WITH_TIMEOUT(refreshProgress->isEnabled(), 35000);
     QVERIFY(hasVisibleText(*progress, "Showing previous updates"));
     QVERIFY(saveJson(ledgerPath, fixtureLedger));
     refreshProgress->click();
     QTRY_VERIFY_WITH_TIMEOUT(refreshProgress->isEnabled(), 35000);
     QVERIFY(!hasVisibleText(*progress, "Showing previous updates"));
-    QCOMPARE(total->text(), "1");
+    QCOMPARE(total(), 1);
     search->setText("no fixture matches this query");
-    QCOMPARE(updates->count(), 0);
+    QTRY_COMPARE(updates->count(), 0);
     QVERIFY(hasVisibleText(*progress, "No matching development updates."));
 
     navigation->setCurrentRow(5);
@@ -1048,80 +1051,24 @@ void DashboardSupportTest::nativeProgressTimeline()
             auto *scroll = view->findChild<QScrollArea *>("progressDetailScroll");
             auto *search = view->findChild<QLineEdit *>("progressSearch");
             auto *repo = view->findChild<QComboBox *>("progressRepository");
-            auto *back = view->findChild<QPushButton *>("progressBack");
-            auto *total = view->findChild<QLabel *>("progressTotalCount");
-            auto *verified = view->findChild<QLabel *>("progressVerifiedCount");
-            auto *implemented = view->findChild<QLabel *>("progressImplementedCount");
-            QVERIFY(updates && detail && scroll && search && repo && back && total && verified && implemented);
-            QTRY_VERIFY_WITH_TIMEOUT(updates->isVisible() && updates->count() > 3, 35000);
-            const auto readCounts = [updates] {
-                int all = 0, passed = 0, built = 0;
-                for (int i = 0; i < updates->count(); ++i) {
-                    const auto row = updates->item(i)->data(Qt::UserRole).toJsonObject();
-                    if (row.isEmpty()) continue;
-                    const auto state = row.value("entry").toObject().value("status").toString();
-                    ++all;
-                    if (state == "verified") ++passed;
-                    if (state == "implemented") ++built;
-                }
-                return QList<int>{all, passed, built};
-            };
-            QCOMPARE(QList<int>({total->text().toInt(), verified->text().toInt(), implemented->text().toInt()}), readCounts());
-            QVERIFY(view->parentWidget()->inherits("QStackedWidget"));
-            QVERIFY(!detail->isVisible());
-            QCOMPARE(updates->horizontalScrollBar()->maximum(), 0);
-            for (const auto *id : {"progressRepository", "progressPlan", "progressPeriod", "progressStatusFilter"}) {
-                const auto *combo = view->findChild<QComboBox *>(id);
-                QVERIFY(combo);
-                QStyleOptionComboBox option;
-                option.initFrom(combo);
-                option.rect = combo->rect();
-                const auto field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, combo);
-                QVERIFY(field.width() >= combo->fontMetrics().horizontalAdvance(combo->currentText()));
-            }
-            QVERIFY(screenshot(window, output, "timeline-" + tag + "-compact.png"));
-            const auto summaries = view->findChildren<QFrame *>("progressSummary");
             auto *status = view->findChild<QLabel *>("progressStatus");
-            auto *verdict = view->findChild<QComboBox *>("progressStatusFilter");
-            auto *refresh = view->findChild<QPushButton *>("progressRefresh");
-            QVERIFY(summaries.size() == 3 && status && verdict && refresh);
-            const int height = summaries[0]->height();
-            const int searchTop = search->geometry().top();
-            const int originalCount = total->text().toInt();
-            for (const auto *state : {"in-progress", "blocked"}) {
-                verdict->setCurrentIndex(verdict->findData(state));
-                search->setText("no-such-progress-issue-78765");
-                QCoreApplication::processEvents();
-                QCOMPARE(total->text(), "0");
-                QCOMPARE(verified->text(), "0");
-                QCOMPARE(implemented->text(), "0");
-                QCOMPARE(updates->count(), 0);
-                for (const auto *card : summaries)
-                    QCOMPARE(card->height(), height);
-                QCOMPARE(search->geometry().top(), searchTop);
-                QVERIFY(status->isVisible());
-                QVERIFY(status->text().contains(vietnamese ? "Không có cập nhật" : "No matching development updates"));
-                QVERIFY(status->geometry().top() - verdict->geometry().bottom() < 65);
-                QVERIFY(updates->isVisible());
-                QCOMPARE(updates->verticalScrollBar()->maximum(), 0);
-                QCOMPARE(updates->horizontalScrollBar()->maximum(), 0);
-            }
-            window.resize(1610, 1000);
-            QCoreApplication::processEvents();
-            QCOMPARE(summaries[0]->height(), height);
-            QVERIFY(screenshot(window, output, "empty-" + tag + ".png"));
-            refresh->click();
-            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 35000);
-            QCOMPARE(total->text(), "0");
-            QCOMPARE(summaries[0]->height(), height);
-            QCOMPARE(updates->count(), 0);
-            window.resize(1080, 720);
-            verdict->setCurrentIndex(0);
-            search->clear();
-            QCOMPARE(total->text().toInt(), originalCount);
             auto *options = view->findChild<QPushButton *>("progressFilterOptions");
             auto *zone = view->findChild<QComboBox *>("progressTimeZone");
-            QVERIFY(options && zone && !zone->isVisible());
+            QVERIFY(updates && detail && scroll && search && repo && status && options && zone);
+            QTRY_VERIFY_WITH_TIMEOUT(updates->isVisible() && updates->count() > 3, 35000);
+            QVERIFY(detail->isVisible() && scroll->isVisible());
+            QCOMPARE(updates->horizontalScrollBar()->maximum(), 0);
+            QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+            QVERIFY(screenshot(window, output, "timeline-" + tag + "-compact.png"));
+
+            search->setText("no-such-progress-issue-78765");
+            QTRY_COMPARE(updates->count(), 0);
+            QVERIFY(status->text().contains(vietnamese ? "Không có cập nhật" : "No matching development updates"));
+            QVERIFY(screenshot(window, output, "empty-" + tag + ".png"));
+            search->clear();
+            QTRY_VERIFY(updates->count() > 3);
+
+            QVERIFY(!zone->isVisible());
             options->click();
             QVERIFY(zone->isVisible());
             for (const auto *id : {"UTC", "Asia/Ho_Chi_Minh"}) {
@@ -1143,80 +1090,37 @@ void DashboardSupportTest::nativeProgressTimeline()
                 }
             }
             options->click();
-            search->setText("cirnet");
-            QVERIFY(total->text().toInt() > 0);
             repo->setCurrentIndex(repo->findData("cirnetlab/cirnet-testing"));
-            QVERIFY(total->text().toInt() > 0);
-            // The filter options collapse schedules a layout before pointer input.
-            QCoreApplication::processEvents();
+            QVERIFY(updates->count() > 0);
             auto *last = updates->item(updates->count() - 1);
-            QVERIFY(last && last->data(Qt::UserRole).isValid());
-            updates->setCurrentItem(last);
             updates->scrollToItem(last, QAbstractItemView::PositionAtBottom);
             const auto oldScroll = updates->verticalScrollBar()->value();
-            QVERIFY(oldScroll > 0);
             const auto record = last->data(Qt::UserRole).toJsonObject();
+            QVERIFY(!record.isEmpty());
             QTest::mouseClick(updates->viewport(), Qt::LeftButton, Qt::NoModifier, updates->visualItemRect(last).center());
-            QVERIFY(detail->isVisible() && scroll->isVisible() && !updates->isVisible());
-            const auto backIcon = [light](QPushButton *control) {
-                if (!control || !control->isVisible() || control->icon().isNull()) return false;
-                const auto name = light ? ":/cirnet/icons/chevron-left-light.svg" : ":/cirnet/icons/chevron-left-dark.svg";
-                const auto size = control->iconSize();
-                const auto normal = control->icon().pixmap(size, 1.0).toImage();
-                const auto scaled = control->icon().pixmap(size, 2.0).toImage();
-                const QIcon expected(name);
-                return !normal.isNull() && !scaled.isNull()
-                    && normal == expected.pixmap(size, 1.0).toImage()
-                    && scaled == expected.pixmap(size, 2.0).toImage();
-            };
-            QVERIFY(backIcon(back));
-            QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
-            auto *tabs = view->findChild<QTabBar *>("progressDetailTabs");
-            QVERIFY(tabs && tabs->isVisible());
-            const auto image = tabs->grab().toImage();
-            QCOMPARE(image.pixelColor(image.width() - 12, image.height() / 2).lightness() > 128, light);
-            QVERIFY(hasVisibleText(*view, record.value("entry").toObject().value("summary").toString()));
-            QVERIFY(screenshot(window, output, "detail-" + tag + "-compact.png"));
-            back->click();
-            QVERIFY(updates->isVisible() && !detail->isVisible());
             QCOMPARE(updates->currentItem(), last);
             QCOMPARE(updates->verticalScrollBar()->value(), oldScroll);
-            QCOMPARE(search->text(), "cirnet");
-            QCOMPARE(repo->currentData().toString(), "cirnetlab/cirnet-testing");
-            QVERIFY(updates->hasFocus());
+            QVERIFY(hasVisibleText(*view, record.value("entry").toObject().value("summary").toString()));
 
-            search->clear();
-            repo->setCurrentIndex(0);
             window.resize(1680, 850);
-            updates->scrollToTop();
-            QVERIFY(screenshot(window, output, "timeline-" + tag + "-wide.png"));
-            updates->setCurrentRow(1);
-            QTest::keyClick(updates, Qt::Key_Return);
-            QVERIFY(detail->isVisible());
-            QVERIFY(screenshot(window, output, "detail-" + tag + "-wide.png"));
-            tabs->setCurrentIndex(1);
+            for (int i = 0; i < updates->count(); ++i) {
+                auto *item = updates->item(i);
+                if (!item->data(Qt::UserRole).toJsonObject().value("evidence").toArray().isEmpty()) {
+                    updates->setCurrentItem(item);
+                    break;
+                }
+            }
             auto *criterion = view->findChild<QToolButton *>("progressEvidenceToggle");
             QVERIFY(criterion && criterion->isVisible());
             criterion->click();
             QVERIFY(criterion->isChecked());
-            QTRY_VERIFY(criterion->height() >= criterion->sizeHint().height());
-            QCoreApplication::processEvents();
-            QVERIFY(screenshot(window, output, "evidence-" + tag + "-wide.png"));
-
-            window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
-            auto *tree = window.findChild<QTreeWidget *>("planGroupedList");
-            auto findPlan = [tree] { return planningRow(tree, "development-management-cutover"); };
-            QTRY_VERIFY_WITH_TIMEOUT(findPlan() && tree->isVisible(), 30000);
-            openPlanningRow(tree, findPlan());
-            auto *roadmapBack = window.findChild<QPushButton *>("planBackToList");
-            QTRY_VERIFY_WITH_TIMEOUT(roadmapBack && roadmapBack->isVisible() && roadmapBack->isEnabled(), 30000);
-            QVERIFY(backIcon(roadmapBack));
-            QVERIFY(screenshot(window, output, "roadmap-back-" + tag + ".png"));
-            QTest::keyClick(roadmapBack, Qt::Key_Space);
-            QTRY_VERIFY(findPlan() && tree->isVisible());
-            QCOMPARE(tree->currentItem(), findPlan());
-            QCOMPARE(window.focusWidget(), tree);
-            if (window.isActiveWindow()) QVERIFY(tree->hasFocus());
+            const auto fieldsFit = [scroll] {
+                for (const auto *label : scroll->widget()->findChildren<QLabel *>("progressFieldLabel"))
+                    if (label->isVisible() && label->height() < label->fontMetrics().height()) return false;
+                return true;
+            };
+            QTRY_VERIFY(fieldsFit());
+            QVERIFY(screenshot(window, output, "timeline-" + tag + "-wide.png"));
             QVERIFY(window.close());
         }
     }

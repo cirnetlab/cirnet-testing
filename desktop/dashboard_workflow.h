@@ -50,7 +50,8 @@ void reloadPlanningWorkspace(QWidget *workspace, const QString &expectedBasis = 
 void setPlanningRepositories(QWidget *workspace, const QList<WorkspaceRepository> &bindings);
 void retranslatePlanningWorkspace(QWidget *workspace, bool vietnamese);
 QWidget *makeProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
-                          QWidget *parent = nullptr, std::function<void()> snapshotChanged = {});
+                          QWidget *parent = nullptr, std::function<void()> snapshotChanged = {},
+                          std::function<void(const QString &)> openPlan = {});
 void focusProgressPlan(QWidget *view, const QString &plan);
 void synchronizeProgressView(QWidget *view, const QString &basis);
 void retranslateProgressView(QWidget *view, bool vietnamese);

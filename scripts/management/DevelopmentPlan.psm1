@@ -1022,6 +1022,8 @@ function Get-PlanProgressView($State, $Index, $PlanIds, $Projection = @{ observa
         })
         [ordered]@{
             planId = $planId
+            planTitle = $recordedPlan.title
+            planLifecycle = Get-PlanLifecycle $latest
             revisionNumber = $event.revisionNumber
             repository = $recordedPlan.repository
             recordedAt = $event.recordedAt

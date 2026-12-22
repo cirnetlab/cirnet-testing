@@ -68,6 +68,16 @@ kê các nguồn còn thiếu. Cần kiểm chứng lại khi dấu vân tay đ�
 lịch sử áp dụng trở lại. Trang Tiến độ và nhật ký ghi rõ trạng thái được báo
 cáo lúc đó và trạng thái hiện tại của kế hoạch.
 
+**Tiến độ và nhật ký** có hai chế độ chỉ đọc dùng chung dòng thời gian và
+khung chi tiết. **Cập nhật phát triển** hiển thị các mục trong sổ quản lý
+theo tên kế hoạch ở phiên bản đã ghi nhận, đồng thời đánh dấu kế hoạch đã
+lưu trữ hoặc nằm trong Thùng rác. **Cập nhật mã nguồn** đọc nhật ký hiện có
+trong Storage, bao gồm cả thay đổi thường ngày không có Kế hoạch phát triển.
+Phạm vi mọi kho mã đọc nhật ký chung. Chọn một kho mã để đọc nhật ký riêng.
+Tìm kiếm và bộ lọc ngày áp dụng cho phần dữ liệu đã tải. Chọn **Tải cập nhật
+cũ hơn** để mở rộng phạm vi. Các dòng định dạng cũ vẫn đọc được, còn thông
+tin không có trong nhật ký được để trống.
+
 Để diễn tập, truyền `-Isolated` với worktree Git dùng riêng, có commit cục bộ
 và không có origin. Tùy chọn khởi chạy Dashboard `--isolated-authoring` bật
 phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. Xem
@@ -835,4 +845,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: b8b6212e770cf39efccafeee3767189796b4f326199abdf58c9aa67ea29a1d67 -->
+<!-- source-sha256: be7b3ff48bfc4dbc9a9b31977233b96b995d07b1016e5c6e9eb6b56fc22f3181 -->
