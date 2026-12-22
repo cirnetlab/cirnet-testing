@@ -1808,7 +1808,16 @@ void DashboardSupportTest::nativeUnifiedTabBar()
             QTRY_VERIFY(bar->hasFocus());
             const auto focusTab = bar->tabRect(initial);
             const auto focusedImage = bar->grab().toImage();
-            QVERIFY(colorAt(focusedImage, QPoint(focusTab.center().x(), 2)) != palette.color(QPalette::AlternateBase));
+            QCOMPARE(colorAt(focusedImage, QPoint(focusTab.center().x(), 2)), palette.color(QPalette::AlternateBase));
+            QCOMPARE(colorAt(focusedImage, QPoint(focusTab.center().x(), bar->height() - 3)), palette.color(QPalette::Highlight));
+            QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, focusTab.center());
+            const auto pointerImage = bar->grab().toImage();
+            const auto accent = palette.color(QPalette::Highlight);
+            for (const auto &point : {QPoint(focusTab.center().x(), 2), QPoint(focusTab.left() + 2, focusTab.center().y()),
+                                      QPoint(focusTab.right() - 2, focusTab.center().y()),
+                                      QPoint(focusTab.center().x(), bar->height() - 4)})
+                QVERIFY(colorAt(pointerImage, point) != accent);
+            QCOMPARE(colorAt(pointerImage, QPoint(focusTab.center().x(), bar->height() - 1)), accent);
             QTest::keyClick(bar, Qt::Key_Right);
             QTRY_COMPARE(bar->currentIndex(), initial + 1);
             QCOMPARE(bar->tabRect(1).size(), second);

@@ -239,12 +239,8 @@ void DashboardTabBar::paintEvent(QPaintEvent *)
         if (enabled && option.state.testFlag(QStyle::State_MouseOver))
             painter.fillRect(tab.adjusted(0, 0, 0, -1), hover);
         if (selected) {
-            painter.fillRect(QRect(tab.left(), height() - 2, tab.width(), 2), accent);
-            if (hasFocus() && keyboardFocus_) {
-                painter.setPen(QPen(accent, 1));
-                painter.setBrush(Qt::NoBrush);
-                painter.drawRect(QRectF(tab).adjusted(2.5, 2.5, -2.5, -4.5));
-            }
+            const int underline = hasFocus() && keyboardFocus_ ? 4 : 2;
+            painter.fillRect(QRect(tab.left(), height() - underline, tab.width(), underline), accent);
         }
         auto labelArea = tab.adjusted(14, 0, -14, -2);
         if (!option.icon.isNull()) {
