@@ -3,14 +3,10 @@
 [English](en/README.md) · [Tiếng Việt](vi/README.md) · [Changelog](CHANGELOG.md)
 
 Plan CIRNET development, review actual progress, and run independent engineering
-tests and benchmarks. The owner approves plans and launches the Agent separately.
-Start with the [owner and Agent workflow](en/docs/development-management.md)
-and the [shared Rules and Skills](en/README.md).
+tests and benchmarks. Start with the [owner and Agent workflow](en/docs/development-management.md) and the [shared Rules and Skills](en/README.md).
 
 Lập kế hoạch phát triển CIRNET, xem tiến độ thực tế và chạy kiểm thử, benchmark
-kỹ thuật độc lập. Chủ dự án phê duyệt kế hoạch và tự mở Agent. Bắt đầu
-với [quy trình cho chủ dự án và Agent](vi/docs/development-management.md)
-cùng [Rules và Skills dùng chung](vi/README.md).
+kỹ thuật độc lập. Bắt đầu với [quy trình cho chủ dự án và Agent](vi/docs/development-management.md) cùng [Rules và Skills dùng chung](vi/README.md).
 
 | Task / Nhiệm vụ | English | Tiếng Việt |
 | --- | --- | --- |
