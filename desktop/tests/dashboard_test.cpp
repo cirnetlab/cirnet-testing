@@ -2074,11 +2074,12 @@ void DashboardTest::independentWorkflow()
         window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
         auto *dialog = window.findChild<QWidget *>("planningWorkspace");
         QVERIFY(dialog);
-        auto *save = dialog->findChild<QPushButton *>("planSave");
         auto *statusLabel = dialog->findChild<QLabel *>("planStatus");
         auto *create = dialog->findChild<QPushButton *>("planNew");
         QTRY_VERIFY_WITH_TIMEOUT(create->isEnabled(), 30000);
         create->click();
+        auto *save = dialog->findChild<QPushButton *>("planSave");
+        QVERIFY(save);
         dialog->findChild<QPushButton *>("planType-roadmap")->click();
         QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
         dialog->findChild<QLineEdit *>("planId")->setText("verification-roadmap");

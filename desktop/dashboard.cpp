@@ -2036,7 +2036,12 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 auto *layout = new QVBoxLayout(container);
                 layout->setContentsMargins(0, 0, 0, 0);
             }
-            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed, recovery, synchronizeSnapshot);
+            const auto openProgress = [this](const QString &plan, const QString &id) {
+                navigate("Progress");
+                focusProgressUpdate(workspaceFor("Progress"), plan, id);
+            };
+            auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed,
+                                                    recovery, synchronizeSnapshot, openProgress);
             if (repositories_) setPlanningRepositories(planning, repositories_->registeredRepositories());
             container->layout()->addWidget(planning);
             if (recovery)
