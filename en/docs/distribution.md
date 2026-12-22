@@ -101,14 +101,18 @@ source obligations for the kit in use. [Qt LGPL guidance](https://www.qt.io/deve
 
 ## Browse pinned technical references
 
-Open **Rules & Skills** in Dashboard to browse the approved Agent instructions,
-policies, rules, skills and documentation at the configured Git revision.
-Select an entry to load its Markdown. Search matches titles and catalog
-metadata, and global Dashboard search can open a matching passage directly.
-The reader prefers the interface language when available and identifies any
-missing translation. Expand **Source metadata** to copy the local checkout
-path, Git document path, full revision and SHA-256. **Refresh** reloads the
-catalog and selected document at the same pinned revision.
+Open **Rules & Skills** to browse `AGENTS.md`, `vi/AGENTS.md`, and Markdown
+under `en/` and `vi/` in the policies, rules, skills, and docs directories at
+the pinned Git revision. The library groups nested documents and pairs
+translations at matching relative paths.
+
+Use **Filter documents** or the category selector to narrow the tree while
+keeping the current document open. Use **Ctrl+F** to find text in that document.
+Global Search can open a matching passage in its exact language and indicates
+when content search reaches its limits. The reader uses your last EN/VI
+choice, defaults to the interface language, and labels missing translations.
+Expand **Source metadata** to copy the checkout, Git document path, full
+revision, and SHA-256. **Refresh** reloads from the same pinned revision.
 
 ## Task Continuity
 

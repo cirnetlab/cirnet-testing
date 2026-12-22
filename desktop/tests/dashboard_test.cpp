@@ -2949,11 +2949,27 @@ void DashboardTest::referenceLibrary()
     QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains("Agent instructions"), 10000);
     QCOMPARE(tree->topLevelItemCount(), 5);
     for (int i = 0; i < 5; ++i) {
-        QCOMPARE(tree->topLevelItem(i)->childCount(), 1);
+        QCOMPARE(tree->topLevelItem(i)->childCount(), i == 3 ? 2 : 1);
+        QCOMPARE(tree->topLevelItem(i)->text(1), i == 3 ? QString("2") : QString("1"));
         QVERIFY(!tree->topLevelItem(i)->icon(0).isNull());
     }
     auto *architecture = tree->topLevelItem(1)->child(0);
-    auto *verification = tree->topLevelItem(3)->child(0);
+    const auto verificationItem = [tree] {
+        for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole) == "verification-skill") return *it;
+        return static_cast<QTreeWidgetItem *>(nullptr);
+    };
+    auto *verification = verificationItem();
+    QVERIFY(verification);
+    bool foundReadme = false;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+        if ((*it)->text(0) != "README") continue;
+        foundReadme = (*it)->parent()->text(0) == "Examples" && (*it)->parent()->parent()->text(0) == "Verification";
+    }
+    QVERIFY(foundReadme);
+    auto *category = view->findChild<QComboBox *>("referenceCategoryFilter");
+    auto *title = view->findChild<QLabel *>("referenceDocumentTitle");
+    QVERIFY(category && title);
     const auto requests = [&] {
         QFile file(trace);
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
@@ -2981,10 +2997,16 @@ void DashboardTest::referenceLibrary()
     browser->verticalScrollBar()->setValue(60);
     const int readingPosition = browser->verticalScrollBar()->value();
     QVERIFY(readingPosition > 0);
+    QVERIFY(title->isVisible() && title->text().contains(vietnamese ? "kiến trúc" : "Architecture"));
+    category->setCurrentIndex(category->findData("skills"));
+    QVERIFY(architecture->isHidden() && title->isVisible());
+    QCOMPARE(browser->verticalScrollBar()->value(), readingPosition);
+    category->setCurrentIndex(0);
     auto *rules = tree->topLevelItem(2);
     rules->setExpanded(false);
     search->setText("VERIFY");
     QVERIFY(architecture->isHidden());
+    QVERIFY(browser->toPlainText().contains(vietnamese ? "Chính sách kiến trúc" : "Architecture policy"));
     search->setText("verification");
     QVERIFY(!verification->isHidden());
     tree->setCurrentItem(verification);
@@ -3008,7 +3030,7 @@ void DashboardTest::referenceLibrary()
     QCOMPARE(browser->verticalScrollBar()->value(), readingPosition);
 
     // Force an uncached slow read after refreshing the other selection.
-    tree->setCurrentItem(tree->topLevelItem(3)->child(0));
+    tree->setCurrentItem(verificationItem());
     QTRY_VERIFY(browser->toPlainText().contains("Verification"));
     const auto beforeRefresh = requests();
     refresh->click();
@@ -3017,7 +3039,7 @@ void DashboardTest::referenceLibrary()
     tree->setCurrentItem(tree->topLevelItem(1)->child(0));
     english->click();
     QTRY_VERIFY(requests().endsWith("architecture\n"));
-    tree->setCurrentItem(tree->topLevelItem(3)->child(0));
+    tree->setCurrentItem(verificationItem());
     QTest::qWait(650);
     QVERIFY(browser->toPlainText().contains("Verification"));
     QVERIFY(!browser->toPlainText().contains("Architecture policy"));
@@ -3029,12 +3051,36 @@ void DashboardTest::referenceLibrary()
     QVERIFY(globalSearch && results);
     globalSearch->setText("Global navigation marker");
     QTRY_VERIFY_WITH_TIMEOUT(results->count() > 0, 10000);
+    auto *searchFeedback = window.findChild<QLabel *>("workspaceSearchFeedback");
+    QTRY_VERIFY(searchFeedback && searchFeedback->text().contains(vietnamese ? "có giới hạn" : "is limited"));
     results->setCurrentRow(0);
     QTest::keyClick(globalSearch, Qt::Key_Return);
     QTRY_VERIFY(browser->toPlainText().contains("Chính sách kiến trúc"));
     QVERIFY(search->text().isEmpty());
     QVERIFY(translation->isChecked());
     QCOMPARE(browser->textCursor().selectedText(), QString("Global navigation marker"));
+    QVERIFY(title->isVisible());
+    QTest::keyClick(browser, Qt::Key_F, Qt::ControlModifier);
+    auto *find = view->findChild<QLineEdit *>("referenceFind");
+    QTRY_VERIFY(find && find->isVisible());
+    find->setText("Reference example");
+    QTest::keyClick(find, Qt::Key_Return);
+    QCOMPARE(browser->textCursor().selectedText(), QString("Reference example"));
+    QTest::keyClick(find, Qt::Key_Escape);
+    QVERIFY(!find->isVisible());
+
+    tree->setCurrentItem(verificationItem());
+    QTRY_VERIFY(browser->toPlainText().contains("Verification"));
+    tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+    QTRY_VERIFY(browser->toPlainText().contains("Architecture policy"));
+    translation->click();
+    QTRY_VERIFY(browser->toPlainText().contains("Chính sách kiến trúc"));
+    tree->setCurrentItem(verificationItem());
+    QTRY_VERIFY(browser->toPlainText().contains("Verification"));
+    QVERIFY(view->findChild<QLabel *>("referenceReaderStatus")->text().contains(vietnamese ? "bản dịch" : "translation unavailable"));
+    tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+    QTRY_VERIFY(browser->toPlainText().contains("Chính sách kiến trúc"));
+    QCOMPARE(preferences.value("references/readerLanguage").toString(), QString("vi"));
 
     const auto screenshots = qEnvironmentVariable("CIRNET_REFERENCE_SCREENSHOTS");
     if (!screenshots.isEmpty()) {
@@ -3048,9 +3094,9 @@ void DashboardTest::referenceLibrary()
     window.resize(760, 690);
     QTRY_COMPARE(splitter->orientation(), Qt::Vertical);
     QVERIFY(tree->width() <= view->width() && browser->width() <= view->width());
-    const auto searchCenter = search->mapTo(view, search->rect().center());
-    const auto refreshCenter = refresh->mapTo(view, refresh->rect().center());
-    QVERIFY(qAbs(searchCenter.y() - refreshCenter.y()) <= 2);
+    const auto searchBounds = QRect(search->mapTo(view, QPoint{}), search->size());
+    const auto categoryBounds = QRect(category->mapTo(view, QPoint{}), category->size());
+    QVERIFY(!searchBounds.intersects(categoryBounds));
     QVERIFY(view->rect().contains(refresh->mapTo(view, refresh->rect().bottomRight())));
     if (!screenshots.isEmpty())
         QVERIFY(view->grab().save(QDir(screenshots).filePath(QString("references-%1-%2-compact.png")

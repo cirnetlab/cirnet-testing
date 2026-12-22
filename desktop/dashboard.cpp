@@ -57,6 +57,7 @@
 #include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QRegularExpression>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -412,8 +413,7 @@ public:
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(8);
 
-        auto *toolbar = new QHBoxLayout;
-        toolbar->setContentsMargins(0, 0, 0, 0);
+        auto *toolbar = new DashboardControlRow;
         toolbar->setSpacing(8);
         search_ = new QLineEdit;
         search_->setObjectName("referenceSearch");
@@ -421,15 +421,18 @@ public:
         search_->setMinimumWidth(145);
         search_->setMaximumWidth(320);
         search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
-        toolbar->addWidget(search_, 1, Qt::AlignVCenter);
+        toolbar->addWidget(search_, 1);
+        categoryFilter_ = new DashboardComboBox;
+        categoryFilter_->setObjectName("referenceCategoryFilter");
+        toolbar->addWidget(categoryFilter_);
         toolbar->addStretch();
         pin_ = new QLabel;
         pin_->setObjectName("meta");
-        toolbar->addWidget(pin_, 0, Qt::AlignVCenter);
+        toolbar->addWidget(pin_);
         refresh_ = new QPushButton;
         refresh_->setObjectName("referenceRefresh");
         refresh_->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh_));
-        toolbar->addWidget(refresh_, 0, Qt::AlignVCenter);
+        toolbar->addWidget(refresh_);
         layout->addLayout(toolbar);
         feedback_ = textLabel({}, "referenceCatalogStatus");
         layout->addWidget(feedback_);
@@ -451,10 +454,14 @@ public:
         split_->setChildrenCollapsible(false);
         tree_ = new QTreeWidget;
         tree_->setObjectName("referenceTree");
-        tree_->header()->setStretchLastSection(true);
+        tree_->setColumnCount(2);
+        tree_->header()->setStretchLastSection(false);
+        tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         tree_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         tree_->setExpandsOnDoubleClick(false);
+        tree_->setUniformRowHeights(true);
         split_->addWidget(tree_);
 
         auto *panel = new QFrame;
@@ -476,13 +483,38 @@ public:
             heading->addWidget(button);
         }
         body->addLayout(heading);
-        title_ = textLabel({}, "panelTitle");
+        title_ = textLabel({}, "referenceDocumentTitle");
+        title_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         body->addWidget(title_);
         readerStatus_ = textLabel({}, "referenceReaderStatus");
         body->addWidget(readerStatus_);
         browser_ = new DocumentBrowser;
         browser_->setObjectName("referenceMarkdown");
         browser_->setMinimumWidth(0);
+        auto *findBar = new QWidget;
+        findBar->setObjectName("referenceFindBar");
+        auto *findControls = new DashboardControlRow(findBar);
+        find_ = new QLineEdit;
+        find_->setObjectName("referenceFind");
+        find_->setClearButtonEnabled(true);
+        findControls->addWidget(find_, 1);
+        findResult_ = textLabel({}, "meta");
+        findControls->addWidget(findResult_);
+        findPrevious_ = new QPushButton;
+        findNext_ = new QPushButton;
+        closeFind_ = new QPushButton;
+        for (auto *button : {findPrevious_, findNext_, closeFind_}) findControls->addWidget(button);
+        body->addWidget(findBar);
+        findBar->hide();
+        connect(findPrevious_, &QPushButton::clicked, this, [this] { findText(true); });
+        connect(findNext_, &QPushButton::clicked, this, [this] { findText(); });
+        connect(find_, &QLineEdit::returnPressed, this, [this] { findText(); });
+        connect(find_, &QLineEdit::textEdited, this, [this] { findResult_->clear(); });
+        const auto closeFind = [this, findBar] { findBar->hide(); browser_->setFocus(); };
+        connect(closeFind_, &QPushButton::clicked, this, closeFind);
+        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), findBar);
+        escape->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(escape, &QShortcut::activated, this, closeFind);
         body->addWidget(browser_, 1);
 
         technical_ = new QToolButton;
@@ -519,18 +551,23 @@ public:
         });
 
         connect(search_, &QLineEdit::textChanged, this, [this] { filter(); });
+        connect(categoryFilter_, &QComboBox::currentIndexChanged, this, [this] { filter(); });
+        const auto savedLanguage = preferences_.value("references/readerLanguage").toString();
+        if (savedLanguage == "en" || savedLanguage == "vi") preferredLanguage_ = savedLanguage;
         connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-            if (!item || !item->parent()) return;
+            if (!item) return;
             const auto key = item->data(0, Qt::UserRole).toString();
-            if (selected_ == key) return;
+            if (!byKey_.contains(key) || selected_ == key) return;
             selected_ = key;
-            languageOverride_.clear();
+            navigationLanguage_.clear();
             highlight_.clear();
             readSelection();
         });
         for (auto *button : {english_, vietnameseButton_}) {
             connect(button, &QPushButton::clicked, this, [this, button] {
-                languageOverride_ = button == english_ ? "en" : "vi";
+                preferredLanguage_ = button == english_ ? "en" : "vi";
+                preferences_.setValue("references/readerLanguage", preferredLanguage_);
+                navigationLanguage_.clear();
                 highlight_.clear();
                 readSelection();
             });
@@ -596,6 +633,14 @@ public:
         selectPending();
     }
 
+    void openFind()
+    {
+        auto *bar = find_->parentWidget();
+        bar->show();
+        find_->setFocus(Qt::ShortcutFocusReason);
+        find_->selectAll();
+    }
+
 protected:
     void resizeEvent(QResizeEvent *event) override
     {
@@ -612,7 +657,7 @@ protected:
 
 private:
     struct Variant { QString id, path, title; bool available = false; };
-    struct Reference { QString category; Variant en, vi; };
+    struct Reference { QString category; QStringList folders; Variant en, vi; };
 
     QString copy(const char *english, const char *vietnamese) const
     {
@@ -652,11 +697,28 @@ private:
     void retranslate(bool vietnamese)
     {
         vietnamese_ = vietnamese;
-        search_->setPlaceholderText(copy("Search documents", "Tìm tài liệu"));
+        search_->setPlaceholderText(copy("Filter documents", "Lọc tài liệu"));
+        search_->setToolTip(copy("Filter by title, category or path. Use Ctrl+F to find text in the current document.",
+                                 "Lọc theo tiêu đề, danh mục hoặc đường dẫn. Dùng Ctrl+F để tìm trong tài liệu đang đọc."));
         search_->setAccessibleName(search_->placeholderText());
         const auto libraryName = copy("Reference library", "Thư viện tham chiếu");
-        tree_->setHeaderLabel(libraryName);
+        tree_->setHeaderLabels({libraryName, QString{}});
         tree_->setAccessibleName(libraryName);
+        {
+            const QSignalBlocker paused(categoryFilter_);
+            const auto category = categoryFilter_->currentData();
+            categoryFilter_->clear();
+            categoryFilter_->setAccessibleName(copy("Document category", "Danh mục tài liệu"));
+            categoryFilter_->addItem(copy("All categories", "Mọi danh mục"), QString{});
+            for (const auto *key : {"instructions", "policies", "rules", "skills", "docs"})
+                categoryFilter_->addItem(categoryName(key), key);
+            categoryFilter_->setCurrentIndex(qMax(0, categoryFilter_->findData(category)));
+        }
+        find_->setPlaceholderText(copy("Find in document", "Tìm trong tài liệu"));
+        find_->setAccessibleName(find_->placeholderText());
+        findPrevious_->setText(copy("Previous", "Trước"));
+        findNext_->setText(copy("Next", "Sau"));
+        closeFind_->setText(copy("Close", "Đóng"));
         const auto revision = source_.revision.left(8);
         pin_->setText(copy("Pinned · %1", "Đã ghim · %1").arg(revision));
         pin_->setToolTip(copy("Pinned reference · Read-only", "Tham chiếu đã ghim · Chỉ đọc"));
@@ -680,7 +742,7 @@ private:
     {
         const QSignalBlocker paused(tree_);
         const int scroll = tree_->verticalScrollBar()->value();
-        if (search_->text().trimmed().isEmpty()) rememberGroups();
+        if (!filtering_) rememberGroups();
         byKey_.clear();
         byId_.clear();
         for (const auto &value : catalog_) {
@@ -693,6 +755,8 @@ private:
             auto &reference = byKey_[key];
             reference.category = row.value("category").toString(path == "AGENTS.md" || path == "vi/AGENTS.md"
                                                                  ? QStringLiteral("instructions") : path.section('/', 1, 1));
+            if (reference.folders.isEmpty())
+                for (const auto &folder : row.value("groups").toArray()) reference.folders.append(folder.toString());
             auto &entry = vi ? reference.vi : reference.en;
             auto title = row.value("title").toString();
             if (title.isEmpty() || title == path) {
@@ -714,7 +778,6 @@ private:
         };
         for (const auto &[key, glyph] : categories) {
             auto *group = new QTreeWidgetItem(tree_, {categoryName(key)});
-            group->setData(0, Qt::UserRole, key);
             group->setFlags(Qt::ItemIsEnabled);
             auto font = tree_->font();
             font.setBold(true);
@@ -726,11 +789,33 @@ private:
             std::sort(members.begin(), members.end(), [this](const auto &left, const auto &right) {
                 return QString::localeAwareCompare(referenceTitle(byKey_[left]), referenceTitle(byKey_[right])) < 0;
             });
+            group->setData(0, Qt::UserRole + 1, key);
+            group->setText(1, QLocale().toString(members.size()));
+            group->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+            QHash<QString, QTreeWidgetItem *> folders;
             for (const auto &member : members) {
                 const auto &reference = byKey_[member];
-                auto *item = new QTreeWidgetItem(group, {referenceTitle(reference)});
+                auto *parent = group;
+                QString folderKey = key;
+                const auto path = (!reference.en.path.isEmpty() ? reference.en.path : reference.vi.path).split('/');
+                for (qsizetype i = 0; i < reference.folders.size(); ++i) {
+                    folderKey += '/' + path.value(i + 2);
+                    auto *&folder = folders[folderKey];
+                    if (!folder) {
+                        folder = new QTreeWidgetItem(parent, {reference.folders.at(i)});
+                        folder->setFlags(Qt::ItemIsEnabled);
+                        folder->setData(0, Qt::UserRole + 1, folderKey);
+                        folder->setIcon(0, dashboardMenuIcon(DashboardGlyph::Book, *tree_));
+                    }
+                    parent = folder;
+                }
+                const bool skillRoot = key == "skills" && path.constLast() == "SKILL.md" && parent != group;
+                auto *item = skillRoot ? parent : new QTreeWidgetItem(parent);
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+                item->setText(0, referenceTitle(reference));
                 item->setData(0, Qt::UserRole, member);
                 item->setToolTip(0, referenceTitle(reference));
+                item->setIcon(0, dashboardMenuIcon(skillRoot ? DashboardGlyph::Tools : DashboardGlyph::Evidence, *tree_));
                 leaves_.insert(member, item);
             }
             group->setExpanded(expansion_.value(key, true));
@@ -739,10 +824,8 @@ private:
         if (!selectPending()) {
             if (!leaves_.contains(selected_)) {
                 selected_.clear();
-                for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-                    const auto *group = tree_->topLevelItem(i);
-                    if (!group->childCount()) continue;
-                    selected_ = group->child(0)->data(0, Qt::UserRole).toString();
+                for (QTreeWidgetItemIterator it(tree_, QTreeWidgetItemIterator::Selectable); *it; ++it) {
+                    selected_ = (*it)->data(0, Qt::UserRole).toString();
                     break;
                 }
             }
@@ -754,36 +837,50 @@ private:
 
     void rememberGroups()
     {
-        for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-            const auto *group = tree_->topLevelItem(i);
-            expansion_.insert(group->data(0, Qt::UserRole).toString(), group->isExpanded());
+        for (QTreeWidgetItemIterator it(tree_, QTreeWidgetItemIterator::HasChildren); *it; ++it) {
+            const auto *group = *it;
+            expansion_.insert(group->data(0, Qt::UserRole + 1).toString(), group->isExpanded());
         }
     }
 
     void filter()
     {
         const auto query = search_->text().trimmed();
-        if (!filtering_ && !query.isEmpty()) rememberGroups();
-        filtering_ = !query.isEmpty();
+        const auto category = categoryFilter_->currentData().toString();
+        const bool applyFilter = !query.isEmpty() || !category.isEmpty();
+        if (!filtering_ && applyFilter) rememberGroups();
+        filtering_ = applyFilter;
+        const QSignalBlocker paused(tree_);
         int visible = 0;
         for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
             auto *group = tree_->topLevelItem(i);
-            int matches = 0;
-            for (int j = 0; j < group->childCount(); ++j) {
-                auto *item = group->child(j);
-                const auto &row = byKey_[item->data(0, Qt::UserRole).toString()];
-                const auto terms = QStringList{row.en.title, row.vi.title, row.en.path, row.vi.path,
-                                               row.en.id, row.vi.id, group->text(0)}.join(' ');
-                const bool match = terms.contains(query, Qt::CaseInsensitive);
-                item->setHidden(!match);
-                matches += match;
-            }
-            group->setHidden(!matches);
-            group->setExpanded(filtering_ || expansion_.value(group->data(0, Qt::UserRole).toString(), true));
+            const auto key = group->data(0, Qt::UserRole + 1).toString();
+            const int matches = filterBranch(group, query, category.isEmpty() || category == key);
             visible += matches;
         }
+        if (auto *reading = leaves_.value(selected_); reading && !reading->isHidden()) tree_->setCurrentItem(reading);
         noMatches_->setText(copy("No matching documents", "Không có tài liệu phù hợp"));
         noMatches_->setVisible(filtering_ && !visible && !catalog_.isEmpty());
+    }
+
+    int filterBranch(QTreeWidgetItem *item, const QString &query, bool categoryMatches)
+    {
+        int matches = 0;
+        const auto member = byKey_.constFind(item->data(0, Qt::UserRole).toString());
+        if (categoryMatches && member != byKey_.cend()) {
+            const auto &row = member.value();
+            const auto terms = QStringList{row.en.title, row.vi.title, row.en.path, row.vi.path,
+                row.en.id, row.vi.id, categoryName(row.category), row.folders.join(' ')}.join(' ');
+            matches = terms.contains(query, Qt::CaseInsensitive);
+        }
+        for (int i = 0; i < item->childCount(); ++i) matches += filterBranch(item->child(i), query, categoryMatches);
+        item->setHidden(!matches);
+        if (item->childCount()) {
+            const auto branch = item->data(0, Qt::UserRole + 1).toString();
+            item->setExpanded(!query.isEmpty() || expansion_.value(branch, !item->parent()));
+        }
+        if (!item->parent()) item->setText(1, QLocale().toString(matches));
+        return matches;
     }
 
     bool selectPending()
@@ -793,11 +890,13 @@ private:
         const auto id = std::exchange(pendingId_, {});
         const auto &reference = byKey_[selected];
         selected_ = selected;
-        languageOverride_ = reference.vi.id == id ? "vi" : "en";
+        navigationLanguage_ = reference.vi.id == id ? "vi" : "en";
         highlight_ = std::exchange(pendingHighlight_, {});
         auto *item = leaves_.value(selected);
-        if (item->isHidden() || item->parent()->isHidden()) search_->clear();
-        item->parent()->setExpanded(true);
+        if (categoryFilter_->currentIndex() && categoryFilter_->currentData() != reference.category)
+            categoryFilter_->setCurrentIndex(0);
+        if (item->isHidden()) search_->clear();
+        for (auto *parent = item->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
         const QSignalBlocker paused(tree_);
         tree_->setCurrentItem(item);
         tree_->scrollToItem(item);
@@ -815,7 +914,8 @@ private:
     void readSelection()
     {
         const auto reference = byKey_.value(selected_);
-        const auto desired = languageOverride_.isEmpty() ? (vietnamese_ ? "vi" : "en") : languageOverride_;
+        const auto preference = preferredLanguage_.isEmpty() ? (vietnamese_ ? "vi" : "en") : preferredLanguage_;
+        const auto desired = navigationLanguage_.isEmpty() ? preference : navigationLanguage_;
         const bool missing = desired == "vi" ? !reference.vi.available : !reference.en.available;
         const auto &entry = desired == "vi" ? (missing ? reference.en : reference.vi) : (missing ? reference.vi : reference.en);
         category_->setText(selected_.isEmpty() ? QString{} : categoryName(reference.category));
@@ -863,6 +963,26 @@ private:
         readerStatus_->setVisible(!readerStatus_->text().isEmpty());
     }
 
+    void findText(bool previous = false)
+    {
+        const auto query = find_->text();
+        if (query.isEmpty()) {
+            findResult_->clear();
+            return;
+        }
+        const auto flags = previous ? QTextDocument::FindFlags(QTextDocument::FindBackward) : QTextDocument::FindFlags{};
+        const auto cursor = browser_->textCursor();
+        if (!browser_->find(query, flags)) {
+            browser_->moveCursor(previous ? QTextCursor::End : QTextCursor::Start);
+            if (!browser_->find(query, flags)) {
+                browser_->setTextCursor(cursor);
+                findResult_->setText(copy("No matches", "Không tìm thấy"));
+                return;
+            }
+        }
+        findResult_->clear();
+    }
+
     void highlightCurrent()
     {
         if (highlight_.isEmpty()) return;
@@ -883,7 +1003,7 @@ private:
     {
         rendered_ = document.isEmpty() ? QString{} : active_.id;
         const auto markdown = document.value("text").toString();
-        title_->setVisible(!markdown.startsWith("# "));
+        findResult_->clear();
         browser_->markdown(markdown);
         technical_->setVisible(!document.isEmpty());
         metadata_->setVisible(!document.isEmpty() && technical_->isChecked());
@@ -907,9 +1027,11 @@ private:
     QHash<QString, bool> expansion_;
     QHash<QString, int> positions_;
     Variant active_;
-    QString selected_, languageOverride_, requested_, rendered_, pendingId_, pendingHighlight_, highlight_, translationMissing_;
-    QLineEdit *search_;
-    QLabel *pin_, *feedback_, *noMatches_, *category_, *title_, *readerStatus_, *provenance_;
+    QString selected_, preferredLanguage_, navigationLanguage_, requested_, rendered_, pendingId_, pendingHighlight_, highlight_, translationMissing_;
+    QLineEdit *search_, *find_;
+    QComboBox *categoryFilter_;
+    QLabel *pin_, *feedback_, *noMatches_, *category_, *title_, *readerStatus_, *provenance_, *findResult_;
+    QPushButton *findPrevious_, *findNext_, *closeFind_;
     QPushButton *refresh_, *english_, *vietnameseButton_, *copySource_;
     QToolButton *technical_;
     QWidget *metadata_;
@@ -1445,6 +1567,12 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
             refresh();
     });
     connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+        if (pageKey() == "Rules") {
+            if (auto *workspace = workspaces_.value("Rules")) {
+                static_cast<ReferenceLibrary *>(workspace)->openFind();
+                return;
+            }
+        }
         if (filter_->isVisible()) {
             filter_->setFocus();
             filter_->selectAll();
@@ -3838,6 +3966,7 @@ void Dashboard::applyAppearance()
         QTreeWidget#referenceTree::item:selected { background: @selection@; color: @selectionInk@; }
         QTextBrowser#referenceMarkdown { background: @panel@; color: @ink@; border: 0; }
         QLabel#referenceCatalogStatus, QLabel#referenceReaderStatus { color: @muted@; }
+        QLabel#referenceDocumentTitle { color: @ink@; font-size: @panelTitleSize@; font-weight: 650; }
         QPushButton#referenceEnglish:checked, QPushButton#referenceVietnamese:checked {
             background: @selection@; color: @selectionInk@; border-color: @accent@;
         }

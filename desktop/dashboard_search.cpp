@@ -169,6 +169,7 @@ void DashboardSearch::setContext(const DashboardConnection &source, const Dashbo
         }
         catalog_.clear();
         documents_.clear();
+        documentSearchLimited_ = false;
         plans_.clear();
         prepared_.clear();
         pending_.clear();
@@ -359,7 +360,8 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
             documentProjection_.clear();
             const bool passed = result.failure == DashboardCommandResult::Failure::None;
             if (passed) documents_ = std::move(*projected);
-            if (!passed || partial) unavailable_.insert(query);
+            documentSearchLimited_ = passed && partial;
+            if (!passed) unavailable_.insert(query);
             if (isVisible()) search();
         });
         return;
@@ -486,6 +488,8 @@ void DashboardSearch::rebuild()
     } else {
         feedback_->setText(text("%1 results  ·  ↑ ↓ Select  ·  Enter Open", "%1 kết quả  ·  ↑ ↓ Chọn  ·  Enter Mở").arg(count));
     }
+    if (!term.isEmpty() && documentSearchLimited_ && pending_.isEmpty() && !debounce_->isActive())
+        feedback_->setText(feedback_->text() + ' ' + text("Document content search is limited.", "Tìm nội dung tài liệu có giới hạn."));
     if (isVisible()) fitPanel();
 }
 

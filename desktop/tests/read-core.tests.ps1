@@ -78,9 +78,14 @@ $references = Read-Dashboard Rules
 if ($references.status -cne 'PASS' -or @($references.data | Where-Object { !$_.available }).Count -ne 0) {
     throw 'Pinned reference catalog is incomplete.'
 }
-foreach ($pair in ($references.data | Group-Object { $_.key })) {
-    if ($pair.Count -ne 2 -or (($pair.Group.language | Sort-Object) -join ',') -cne 'en,vi') {
-        throw "Unpaired pinned reference: $($pair.Name)."
+$expected = @(git -C $Repository ls-tree -r --name-only $revision -- AGENTS.md vi/AGENTS.md `
+    en/policies vi/policies en/rules vi/rules en/skills vi/skills en/docs vi/docs | Where-Object { $_ -match '\.md$' })
+if (Compare-Object ($references.data.path | Sort-Object) ($expected | Sort-Object) -CaseSensitive) {
+    throw 'Reference catalog does not match the pinned Markdown inventory.'
+}
+foreach ($pair in ($references.data | Group-Object { $_.key } -CaseSensitive)) {
+    if ($pair.Count -gt 2 -or @($pair.Group.language | Sort-Object -Unique).Count -ne $pair.Count) {
+        throw "Duplicated pinned reference variant: $($pair.Name)."
     }
 }
 foreach ($id in 'AGENTS.md','vi-architecture','verification-skill','vi-verification-skill') {
@@ -109,5 +114,78 @@ foreach ($query in 'Step','Execute','Apply','save','publish') {
     & $pwsh @arguments -Revision $revision -Query $query 2>$null
     if ($LASTEXITCODE -eq 0) { throw "Dashboard exposed a write operation ($query)." }
 }
-'PASS committed records, pinned operation previews and bilingual references, stale-ref/digest rejection, global search, archive and read-only boundary'
+# This repository lives in the isolated test output and never touches the owner's ledger.
+$fixture = [IO.Directory]::CreateTempSubdirectory('cirnet-reference-')
+try {
+    $fixtureRoot = $fixture.FullName
+    function Invoke-FixtureGit([string[]]$GitArgs) {
+        $result = git -C $fixtureRoot -c user.name='Reference Fixture' -c user.email='fixture@example.invalid' @GitArgs
+        if ($LASTEXITCODE) { throw "Reference fixture Git operation failed: $($GitArgs[0])." }
+        $result
+    }
+    function Write-FixtureDocument([string]$Path, [string]$Contents) {
+        $absolute = Join-Path $fixtureRoot $Path
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($absolute))
+        [IO.File]::WriteAllText($absolute, $Contents)
+    }
+    function Read-FixtureReference([string]$Commit, [string]$Query, [string]$Id = '') {
+        $parameters = @('-NoProfile','-NonInteractive','-File',$bridge,'-Repository',$fixtureRoot,
+            '-Revision',$Commit,'-Engine',$Engine,'-Query',$Query)
+        if ($Id) { $parameters += @('-Record',$Id) }
+        $value = & $pwsh @parameters | ConvertFrom-Json -AsHashtable -Depth 48
+        $value.sections[0]
+    }
+
+    Invoke-FixtureGit @('init','--quiet','--template=') | Out-Null
+    Write-FixtureDocument 'en/skills/cirnet-example/SKILL.md' "# Example"
+    Write-FixtureDocument 'en/skills/cirnet-example/references/README.md' "# Readme milestone phrase"
+    Write-FixtureDocument 'en/docs/outside.txt' 'outside'
+    Write-FixtureDocument 'en/references/outside.md' '# Outside'
+    Write-FixtureDocument 'vi/AGENTS.md' '# Vietnamese Agent instructions'
+    Invoke-FixtureGit @('add','--','en','vi') | Out-Null
+    $object = Invoke-FixtureGit @('rev-parse',':en/docs/outside.txt')
+    Invoke-FixtureGit @('update-index','--add','--cacheinfo',"120000,$object,en/docs/link.md") | Out-Null
+    Invoke-FixtureGit @('commit','-qm','Reference fixture before change') | Out-Null
+    $old = Invoke-FixtureGit @('rev-parse','HEAD')
+    Write-FixtureDocument 'en/skills/cirnet-example/references/README.md' '# Uncommitted text must not be read'
+    $before = Read-FixtureReference $old Rules
+    $readmeId = 'reference:en/skills/cirnet-example/references/README.md'
+    $readme = $before.data | Where-Object id -CEQ $readmeId
+    if ($before.data.Count -ne 3 -or !$readme -or $readme.groups.Count -ne 2 -or $readme.title -cne 'README') {
+        throw 'The nested README, untranslated skill or Vietnamese Agent instructions were not classified correctly.'
+    }
+    $pinned = Read-FixtureReference $old Document $readmeId
+    if ($pinned.status -cne 'PASS' -or $pinned.data.text -cne '# Readme milestone phrase') { throw 'Reader did not use the pinned blob.' }
+    $content = Read-FixtureReference $old SearchDocuments
+    if (!($content.data.documents | Where-Object { $_.id -ceq $readmeId -and $_.text -eq $pinned.data.text })) {
+        throw 'Global Search did not index the same nested document.'
+    }
+    foreach ($id in 'reference:en/docs/link.md','reference:en/references/outside.md','reference:en/docs/../references/outside.md') {
+        if ((Read-FixtureReference $old Document $id).status -cne 'BLOCKED') { throw "Reader accepted $id." }
+    }
+
+    Write-FixtureDocument 'vi/skills/cirnet-example/SKILL.md' '# Ví dụ'
+    Write-FixtureDocument 'en/docs/New Guide.md' '# New guide'
+    Invoke-FixtureGit @('rm','--cached','-f','--','en/skills/cirnet-example/references/README.md') | Out-Null
+    Invoke-FixtureGit @('add','--','vi/skills','en/docs/New Guide.md') | Out-Null
+    Invoke-FixtureGit @('commit','-qm','Reference fixture after change') | Out-Null
+    $new = Invoke-FixtureGit @('rev-parse','HEAD')
+    $after = Read-FixtureReference $new Rules
+    $pair = @($after.data | Where-Object key -CEQ 'skills/cirnet-example/SKILL.md')
+    if ($pair.Count -ne 2 -or !(($after.data | Where-Object id -CEQ 'reference:en/docs/New Guide.md').title -ceq 'New Guide') -or
+        ($after.data | Where-Object id -CEQ $readmeId)) {
+        throw 'Addition, removal or bilingual pairing did not follow the pinned revision.'
+    }
+    if ((Read-FixtureReference $new Document $readmeId).status -cne 'BLOCKED' -or
+        (Read-FixtureReference $old Document $readmeId).status -cne 'PASS') {
+        throw 'Reference lookups leaked between pinned revisions.'
+    }
+} finally {
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+    if ([IO.Path]::GetFullPath($fixture.FullName).StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
+        $fixture.Name.StartsWith('cirnet-reference-', [StringComparison]::Ordinal)) {
+        Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
+    }
+}
+'PASS committed records, bilingual reference discovery by revision, read-only boundary, Global Search and Archive'
 exit 0

@@ -440,7 +440,10 @@ int main(int argc, char **argv)
             row("coding", "coding", "rules", "en", "Coding rules", "en/rules/coding.md"),
             row("verification-skill", "verification-skill", "skills", "en", "Verification", "en/skills/verification/SKILL.md"),
             row("vi-verification-skill", "verification-skill", "skills", "vi", "Kiểm chứng", "vi/skills/verification/SKILL.md", false),
-            row("continuity", "continuity", "docs", "en", "Continuity", "en/docs/task-continuity.md")
+            row("continuity", "continuity", "docs", "en", "Continuity", "en/docs/task-continuity.md"),
+            QJsonObject{{"id", "reference:en/skills/verification/examples/README.md"}, {"key", "skills/verification/examples/README.md"},
+                {"category", "skills"}, {"language", "en"}, {"title", "README"}, {"available", true},
+                {"path", "en/skills/verification/examples/README.md"}, {"groups", QJsonArray{"Verification", "Examples"}}}
         };
         if (query == "Rules")
             entries.append(QJsonObject{{"id", "Technical references"}, {"status", "PASS"}, {"data", references}});
@@ -465,7 +468,7 @@ int main(int argc, char **argv)
         }
         if (query == "SearchDocuments")
             entries.append(QJsonObject{{"id", "Searchable documents"}, {"status", "PASS"},
-                {"data", QJsonObject{{"documents", QJsonArray{QJsonObject{{"route", "Rules"}, {"id", "vi-architecture"},
+                {"data", QJsonObject{{"incomplete", true}, {"documents", QJsonArray{QJsonObject{{"route", "Rules"}, {"id", "vi-architecture"},
                     {"title", "Chính sách kiến trúc"}, {"text", "Global navigation marker"}}}}}}});
     }
     if (query == "Overview" && !profile.isEmpty()) {

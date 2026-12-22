@@ -348,40 +348,81 @@ function Read-Continuity {
     }
 }
 
-$technicalReferences = [ordered]@{
-    'AGENTS.md'=@('AGENTS.md', 'CIRNET Common Agent Rules', 'Quy tắc chung cho Agent CIRNET')
-    'architecture'=@('en/policies/architecture.md', 'Architecture policy', 'Chính sách kiến trúc')
-    'coding'=@('en/rules/coding.md', 'Coding rules', 'Quy tắc viết mã')
-    'continuity'=@('en/docs/task-continuity.md', 'Task Continuity', 'Tiếp nối nhiệm vụ')
-    'management'=@('en/docs/development-management.md', 'Development Management', 'Quản lý phát triển')
-    'distribution'=@('en/docs/distribution.md', 'Distribution', 'Phân phối')
-    'continuity-skill'=@('en/skills/cirnet-task-continuity/SKILL.md', 'Task Continuity', 'Tiếp nối nhiệm vụ')
-    'verification-skill'=@('en/skills/cirnet-verification/SKILL.md', 'Verification', 'Kiểm chứng')
-    'structure-skill'=@('en/skills/cirnet-repository-structure/SKILL.md', 'Repository Structure', 'Cấu trúc kho mã')
-    'documentation-skill'=@('en/skills/cirnet-documentation-sync/SKILL.md', 'Documentation Synchronization', 'Đồng bộ tài liệu')
+# These aliases preserve existing navigation IDs. Discovery supplies membership and metadata.
+$referenceAliases = @{
+    'policies/architecture.md' = 'architecture'
+    'rules/coding.md' = 'coding'
+    'docs/task-continuity.md' = 'continuity'
+    'docs/development-management.md' = 'management'
+    'docs/distribution.md' = 'distribution'
+    'skills/cirnet-task-continuity/SKILL.md' = 'continuity-skill'
+    'skills/cirnet-verification/SKILL.md' = 'verification-skill'
+    'skills/cirnet-repository-structure/SKILL.md' = 'structure-skill'
+    'skills/cirnet-documentation-sync/SKILL.md' = 'documentation-skill'
+}
+$referenceRoots = @('AGENTS.md', 'vi/AGENTS.md', 'en/policies', 'vi/policies',
+    'en/rules', 'vi/rules', 'en/skills', 'vi/skills', 'en/docs', 'vi/docs')
+
+function Get-ReferenceTitle([string]$Name) {
+    $words = (($Name -creplace '^cirnet-', '') -replace '[-_]+', ' ').Trim()
+    $title = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($words)
+    [regex]::Replace($title, '\b(?:Api|Cad|Ci|Cli|Ui|Ux|Git|Readme)\b', {
+        param($match)
+        if ($match.Value -ceq 'Git') { 'Git' } else { $match.Value.ToUpperInvariant() }
+    })
 }
 
-$references = [ordered]@{}
-foreach ($id in $technicalReferences.Keys) {
-    $path, $english, $vietnamese = $technicalReferences[$id]
-    $category = if ($id -ceq 'AGENTS.md') { 'instructions' } else { $path.Split('/')[1] }
-    $translation = if ($category -ceq 'instructions') { 'vi/AGENTS.md' } else { 'vi/' + $path.Substring(3) }
-    $references[$id] = @{ id=$id; key=$id; path=$path; title=$english; category=$category; language='en' }
-    $references["vi-$id"] = @{ id="vi-$id"; key=$id; path=$translation; title=$vietnamese; category=$category; language='vi' }
+function Test-ReferencePath([string]$Path) {
+    return $Path -cin @('AGENTS.md','vi/AGENTS.md') -or
+        ($Path -cmatch '^(?:en|vi)/(?:policies|rules|skills|docs)/(?:[^/\\:\p{C}]+/)*[^/\\:\p{C}]+\.[mM][dD]\z' -and
+         $Path -cnotmatch '(?:^|/)\.\.?(?:/|$)')
 }
 
-function Read-TechnicalReferences {
-    $paths = @($references.Values | ForEach-Object path)
-    $tree = Invoke-ContinuityGit $Repository (@('ls-tree','-r',$Revision,'--') + $paths)
-    $blobs = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($line in $tree.Text.Split("`n")) {
-        if ($line -cmatch '^100(?:644|755) blob [a-f0-9]{40,64}\t(.+)$') { [void]$blobs.Add($Matches[1]) }
+function Read-TechnicalReferences([string[]]$Paths = $referenceRoots) {
+    $tree = Invoke-ContinuityGit $Repository (@('ls-tree','-r','-l','-z',$Revision,'--') + $Paths)
+    foreach ($record in (Get-GitRecords $tree)) {
+        if ($record -cnotmatch '(?s)^100(?:644|755) blob ([a-f0-9]{40,64}) +(\d+)\t(.+)\z') { continue }
+        $oid, $size, $path = $Matches[1], [long]$Matches[2], $Matches[3]
+        if (!(Test-ReferencePath $path)) { continue }
+        $language = if ($path.StartsWith('vi/', [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
+        $key = if ($path -ceq 'AGENTS.md') { $path } else { $path.Substring(3) }
+        $category = if ($key -ceq 'AGENTS.md') { 'instructions' } else { $key.Split('/')[0] }
+        $legacy = if ($key -ceq 'AGENTS.md') { 'AGENTS.md' } elseif ($key -cin $referenceAliases.Keys) { $referenceAliases[$key] }
+        $id = if ($legacy) { if ($language -ceq 'vi') { "vi-$legacy" } else { $legacy } } else { "reference:$path" }
+        $parts = $key.Split('/')
+        $groups = @()
+        if ($parts.Length -gt 2) {
+            for ($i = 1; $i -lt $parts.Length - 1; $i++) { $groups += Get-ReferenceTitle $parts[$i] }
+        }
+        $title = if ($key -ceq 'AGENTS.md') {
+            if ($language -ceq 'vi') { 'Quy tắc chung cho Agent CIRNET' } else { 'CIRNET Common Agent Rules' }
+        } elseif ($category -ceq 'skills' -and $parts[-1] -ceq 'SKILL.md' -and $groups.Count) {
+            $groups[-1]
+        } else { Get-ReferenceTitle ([IO.Path]::GetFileNameWithoutExtension($path)) }
+        @{ id=$id; key=$key; title=$title; path=$path; category=$category; language=$language;
+           available=$true; groups=$groups; oid=$oid; size=$size }
     }
-    foreach ($reference in $references.Values) {
-        $reference + @{ available=$blobs.Contains($reference.path) }
-    }
 }
 
+function Resolve-ReferenceDocument([string]$Id) {
+    if ($Id.StartsWith('reference:', [StringComparison]::Ordinal)) {
+        $path = $Id.Substring(10)
+    } elseif ($Id -cin @('AGENTS.md', 'vi-AGENTS.md')) {
+        $path = if ($Id -ceq 'AGENTS.md') { 'AGENTS.md' } else { 'vi/AGENTS.md' }
+    } else {
+        $lang = if ($Id.StartsWith('vi-', [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
+        $alias = if ($lang -ceq 'vi') { $Id.Substring(3) } else { $Id }
+        $path = $null
+        foreach ($key in $referenceAliases.Keys) {
+            if ($alias -ceq $referenceAliases[$key]) { $path = "$lang/$key"; break }
+        }
+        if (!$path) { return }
+    }
+    if (!(Test-ReferencePath $path)) { throw 'Reference is outside the approved documentation scope.' }
+    $row = Read-TechnicalReferences @($path) | Where-Object { $_.path -ceq $path -and $_.id -ceq $Id } | Select-Object -First 1
+    if (!$row) { throw 'Reference is unavailable at the selected revision.' }
+    $row.path
+}
 
 function Get-ArchiveDocuments($Import) {
     foreach ($item in $Import.files.Values) {
@@ -392,16 +433,22 @@ function Get-ArchiveDocuments($Import) {
 }
 
 function Read-SearchBlobBatch($Entries) {
-    $names = @($Entries | ForEach-Object { "${Revision}:$($_.path)" })
-    $header = (Invoke-ContinuityGit $Repository @('cat-file','--batch-check') -StandardInput (($names -join "`n") + "`n")).Text
-    $records = $header.TrimEnd("`n").Split("`n")
-    if ($records.Count -ne $names.Count) { throw 'Invalid Git blob inventory.' }
+    $unresolved = @($Entries | Where-Object { !$_.ContainsKey('oid') })
+    $records = @()
+    if ($unresolved.Count) {
+        $names = @($unresolved | ForEach-Object { "${Revision}:$($_.path)" })
+        $header = (Invoke-ContinuityGit $Repository @('cat-file','--batch-check') -StandardInput (($names -join "`n") + "`n")).Text
+        $records = $header.TrimEnd("`n").Split("`n")
+        if ($records.Count -ne $names.Count) { throw 'Invalid Git blob inventory.' }
+    }
     $objects = [Collections.Generic.List[string]]::new()
     $selected = [Collections.Generic.List[object]]::new()
-    for ($index = 0; $index -lt $records.Count; $index++) {
-        if ($records[$index] -cmatch '^([a-f0-9]{40,64}) blob (\d{1,6})\z' -and [int]$Matches[2] -le 256KB) {
+    $nextUnresolved = 0
+    foreach ($entry in $Entries) {
+        $record = if ($entry.ContainsKey('oid')) { "$($entry.oid) blob $($entry.size)" } else { $records[$nextUnresolved++] }
+        if ($record -cmatch '^([a-f0-9]{40,64}) blob (\d{1,6})\z' -and [int]$Matches[2] -le 256KB) {
             $objects.Add($Matches[1])
-            $selected.Add(@{ entry=$Entries[$index]; header=$records[$index]; length=[int]$Matches[2] })
+            $selected.Add(@{ entry=$entry; header=$record; length=[int]$Matches[2] })
         }
     }
     if (!$objects.Count) { return @{ partial=$true; documents=@() } }
@@ -429,9 +476,7 @@ function Read-SearchBlobBatch($Entries) {
 }
 
 function Read-SearchDocuments {
-    $catalog = @(foreach ($key in @($references.Keys | Sort-Object)) {
-        @{ route='Rules'; id=$key; path=$references[$key].path; title=$references[$key].title }
-    })
+    $catalog = @()
     $incomplete = $false
     try {
         $import = Read-Import
@@ -447,12 +492,17 @@ function Read-SearchDocuments {
                            title=$item.destination; digest=$item.sha256 }
         }
     } catch { $incomplete = $true }
+    # Preserve the imported records budget when newly discovered reference content grows.
+    try { $catalog += @(Read-TechnicalReferences | ForEach-Object { $_ + @{ route = 'Rules' } }) }
+    catch { $incomplete = $true }
     $remaining = 1MB
     $documents = [Collections.Generic.List[object]]::new()
-    for ($start = 0; $start -lt $catalog.Count; $start += 16) {
-        if ($documents.Count -eq 160) { $incomplete = $true; break }
+    # Each blob is limited to 256 KiB, so a batch stays within the Git capture budget.
+    $batchSize = 48
+    for ($start = 0; $start -lt $catalog.Count; $start += $batchSize) {
+        if ($documents.Count -eq 160 -or $remaining -le 0) { $incomplete = $true; break }
         try {
-            $batch = Read-SearchBlobBatch $catalog[$start..([Math]::Min($start + 15, $catalog.Count - 1))]
+            $batch = Read-SearchBlobBatch $catalog[$start..([Math]::Min($start + $batchSize - 1, $catalog.Count - 1))]
             $incomplete = $incomplete -or $batch.partial
             foreach ($projected in $batch.documents) {
                 $size = $encoding.GetByteCount((ConvertTo-Json -InputObject $projected -Depth 4 -Compress))
@@ -466,7 +516,8 @@ function Read-SearchDocuments {
 }
 
 function Read-Document {
-    if ($references.Contains($Record)) { return Read-Blob $references[$Record].path }
+    $reference = Resolve-ReferenceDocument $Record
+    if ($reference) { return Read-Blob $reference }
     if ($Record -cmatch '^(?:NV|DEC|ISSUE)-[0-9]{3}\z' -or $Record -cin @('project-state.md','roadmap.md')) {
         return Get-RecordSource $Record
     }
@@ -576,7 +627,11 @@ try {
         }
         'Rules' {
             Get-Section 'Technical references' {
-                Read-TechnicalReferences
+                $catalog = @(Read-TechnicalReferences)
+                if ($encoding.GetByteCount((ConvertTo-Json -InputObject $catalog -Depth 5 -Compress)) -gt 1MB) {
+                    throw 'The reference catalog exceeds the display limit at this revision.'
+                }
+                $catalog
             }
         }
         'Archive' {
