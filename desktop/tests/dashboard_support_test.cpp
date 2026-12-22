@@ -1420,6 +1420,14 @@ void DashboardSupportTest::nativeProgressTimeline()
             auto *restored = view->findChild<QToolButton *>("progressEvidenceToggle");
             QVERIFY(restored && restored->isChecked());
             QTRY_COMPARE(scroll->verticalScrollBar()->value(), detailPosition);
+            QJsonObject target;
+            for (int i = updates->count() - 1; i >= 0 && target.isEmpty(); --i)
+                target = updates->item(i)->data(Qt::UserRole).toJsonObject();
+            const auto progressId = target.value("entry").toObject().value("id").toString();
+            QVERIFY(!progressId.isEmpty());
+            focusProgressPlan(view, target.value("planId").toString(), progressId);
+            QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("entry").toObject().value("id").toString(),
+                progressId);
             QVERIFY(window.close());
         }
     }
@@ -1541,7 +1549,9 @@ void DashboardSupportTest::nativeReports()
     auto *search = reports->findChild<QLineEdit *>("activitySearch");
     auto *inspect = reports->findChild<QPushButton *>("activityInspect");
     auto *pagination = reports->findChild<QLabel *>("activityPageCount");
-    QVERIFY(table && search && inspect && pagination);
+    auto *selection = reports->findChild<QLabel *>("activitySelectionCount");
+    QVERIFY(table && search && inspect && pagination && selection);
+    QVERIFY(!selection->isVisible());
     auto *model = table->model();
     const auto runIdAt = [model](int row) { return model->index(row, 0).data(Qt::UserRole).toJsonObject().value("runId").toString(); };
     QElapsedTimer elapsed;
@@ -1619,7 +1629,10 @@ void DashboardSupportTest::nativeReports()
     };
     QVERIFY(setExactWorkload("fixture-benchmark"));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 45000);
+    QVERIFY(filters->accessibleName().contains("1"));
+    QVERIFY(!pagination->isVisible() && !selection->isVisible());
     QVERIFY(setExactWorkload({}));
+    QVERIFY(!filters->accessibleName().contains("1"));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 40, 45000);
 
     table->horizontalHeader()->setSortIndicator(0, Qt::DescendingOrder);
@@ -1672,12 +1685,87 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(quality);
     QTRY_VERIFY_WITH_TIMEOUT(quality->widget() && hasVisibleText(*quality,
         vi ? QString::fromUtf8("Phạm vi bằng chứng") : QStringLiteral("Evidence coverage")), 45000);
+    qInfo() << "Criterion evidence loaded";
+    auto *evidenceSource = quality->findChild<QComboBox *>("qualityEvidenceSourceSelector");
+    QVERIFY(evidenceSource);
+    evidenceSource->setCurrentIndex(evidenceSource->findData("comparison"));
+    QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(*quality,
+        vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")), 45000);
+    qInfo() << "Missing comparison baseline displayed independently";
+    evidenceSource = quality->findChild<QComboBox *>("qualityEvidenceSourceSelector");
+    QVERIFY(evidenceSource);
+    evidenceSource->setCurrentIndex(evidenceSource->findData("criteria"));
+
+    const auto brokenRun = storage + '/' + QString(32, 'f');
+    QVERIFY(QDir().mkpath(brokenRun));
+    QFile unreadable(brokenRun + "/report.json");
+    QVERIFY(unreadable.open(QIODevice::WriteOnly));
+    QCOMPARE(unreadable.write("invalid JSON"), 12);
+    unreadable.close();
     tabs->setCurrentIndex(2);
-    auto *monitor = tabs->widget(2)->findChild<QTableView *>("activityRuns");
+    auto *monitorPage = tabs->widget(2);
+    auto *monitor = monitorPage->findChild<QTableView *>("activityRuns");
+    auto *lifecycle = monitorPage->findChild<QComboBox *>("activityLifecycle");
+    auto *monitorFilters = monitorPage->findChild<QPushButton *>("activitySavedFilters");
+    auto *monitorSearch = monitorPage->findChild<QLineEdit *>("activitySearch");
+    auto *monitorColumns = monitorPage->findChild<QPushButton *>("activityColumns");
+    QVERIFY(monitor && lifecycle && monitorFilters && monitorSearch && monitorColumns);
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
-    QCOMPARE(monitor->model()->index(0, 2).data().toString(), "Interrupted");
+    QCOMPARE(monitor->model()->index(0, 2).data().toString(),
+        vi ? QString::fromUtf8("Bị gián đoạn") : QStringLiteral("Interrupted"));
     QVERIFY(!monitor->isColumnHidden(2));
-    QVERIFY(!tabs->widget(2)->findChild<QLabel *>("benchmarkTrend"));
+    QVERIFY(!monitorPage->findChild<QLabel *>("activityPageCount")->isVisible());
+    QVERIFY(!monitorPage->findChild<QLabel *>("activitySelectionCount")->isVisible());
+    QVERIFY(!monitorPage->findChild<QComboBox *>("activityPeriod")->isVisible());
+    QVERIFY(monitorSearch->width() >= 180 && monitorSearch->width() <= 280);
+    QVERIFY(hasVisibleText(*monitorPage, vi ? QString::fromUtf8("Chỉ quét một phần") : QStringLiteral("Partial scan")));
+    const auto lifecycleSummary = monitorPage->findChild<QLabel *>("activitySummary");
+    QVERIFY(lifecycleSummary->isVisible() && !lifecycleSummary->text().contains("0"));
+    qInfo() << "Partial lifecycle counts checked";
+    QVERIFY(unreadable.remove());
+    lifecycle->setCurrentIndex(lifecycle->findData("Running"));
+    QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 0, 45000);
+    QVERIFY(!monitorColumns->isVisible());
+    lifecycle->setCurrentIndex(lifecycle->findData("Interrupted"));
+    QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
+
+    bool dateEdited = false;
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            if (auto *date = menu->findChild<QComboBox *>("activityAdvancedDate")) {
+                date->setCurrentIndex(date->findData("custom"));
+                auto *first = menu->findChild<QDateEdit *>("activityAdvancedFrom");
+                auto *last = menu->findChild<QDateEdit *>("activityAdvancedTo");
+                first->setDate(QDate(2025, 4, 3));
+                last->setDate(QDate(2025, 4, 3));
+                dateEdited = first->isVisible() && last->isVisible();
+            }
+            menu->close();
+        }
+    });
+    monitorFilters->click();
+    QVERIFY(dateEdited && monitorFilters->accessibleName().contains("1"));
+    QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 0, 45000);
+
+    preferences.setValue("runWorkspace/activity/savedFilters", QVariantMap{{"verdict", "BLOCKED"}, {"period", "any"}});
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            const auto apply = vi ? QString::fromUtf8("Áp dụng bộ lọc đã lưu") : QStringLiteral("Apply saved filters");
+            for (auto *action : menu->actions()) {
+                if (action->text() == apply) {
+                    menu->setActiveAction(action);
+                    QTest::keyClick(menu, Qt::Key_Return);
+                    if (menu->isVisible()) menu->close();
+                    return;
+                }
+            }
+            menu->close();
+        }
+    });
+    monitorFilters->click();
+    QCOMPARE(lifecycle->currentData().toString(), QString{});
+    QVERIFY(monitorFilters->accessibleName().contains("1"));
+    QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
     tabs->setCurrentIndex(0);
     auto *from = reports->findChild<QDateEdit *>("activityDateFrom");
     auto *to = reports->findChild<QDateEdit *>("activityDateTo");
@@ -1686,6 +1774,7 @@ void DashboardSupportTest::nativeReports()
     period->setCurrentIndex(period->findData("custom"));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 45000);
     QCOMPARE(runIdAt(0), candidate);
+    QVERIFY(!pagination->isVisible());
     from->setDate(QDate(2025, 4, 2));
     QTRY_VERIFY(hasVisibleText(window, vi ? QString::fromUtf8("Ngày bắt đầu phải") : QStringLiteral("From must be")));
     from->setDate(QDate(2025, 4, 1));
@@ -1782,17 +1871,22 @@ void DashboardSupportTest::nativeQualityEvidence()
     const QJsonObject recorded{{"criterionId", "ac-render"}, {"result", "PASS"}, {"basisStatus", "stale"},
         {"applicable", false}, {"artifact", "fixture-quality.log"}, {"sha256", QString(64, 'c')},
         {"basisReason", "Fixture reference changed"}};
-    const QJsonObject other{{"criterionId", "ac-layout"}, {"result", "FAIL"}, {"applicable", true}};
-    const QJsonObject event{{"planId", "fixture-plan"}, {"planRevision", 3},
-        {"recordedAt", "2026-12-15T09:57:00Z"}, {"evidence", QJsonArray{recorded, other}}};
-    const QJsonObject working{{"id", "Working plans"}, {"status", "PASS"},
-        {"data", QJsonObject{{"progress", QJsonArray{event}}}}};
-    const QJsonObject blocker{{"id", "Evidence report"}, {"status", "BLOCKED"},
-        {"reason", "Fixture quality baseline required."}};
-    QString route;
+    const QJsonObject other{{"criterionId", "ac-render"}, {"result", "FAIL"}, {"applicable", true}};
+    const QJsonObject event{{"planId", "fixture-plan"}, {"progressId", "recent"}, {"planRevision", 3},
+        {"recordedAt", "2026-12-15T09:57:00Z"}, {"evidence", QJsonArray{recorded}}};
+    const QJsonObject earlier{{"planId", "fixture-plan"}, {"progressId", "earlier"}, {"planRevision", 2},
+        {"recordedAt", "2026-11-11T11:00:00Z"}, {"evidence", QJsonArray{other}}};
+    const auto working = [](const QJsonArray &events) {
+        return QJsonObject{{"id", "Working plans"}, {"status", "PASS"},
+            {"data", QJsonObject{{"progress", events}, {"progressTruncated", true}}}};
+    };
+    const QJsonObject missingBaseline{{"id", "Evidence report"}, {"status", "NOT_RUN"}, {"availability", "not-configured"}};
+    QString route, record, progress;
     auto makeEvidence = [&](const QJsonArray &sections) {
         auto *page = makeDashboardPage("Evidence", {{"Evidence", QJsonObject{{"sections", sections}}}}, vi,
-            [&](const QString &target) { route = target; }, {});
+            [&](const QString &target) { route = target; },
+            [&](const QString &target, const QString &plan) { route = target; record = plan; },
+            [&](const QString &plan, const QString &id) { route = "Progress"; record = plan; progress = id; });
         page->setObjectName("dashboardContent");
         page->setAttribute(Qt::WA_StyledBackground);
         return page;
@@ -1803,7 +1897,7 @@ void DashboardSupportTest::nativeQualityEvidence()
     window.setPalette(theme.palette());
     window.setFont(theme.font());
     window.setStyleSheet(theme.styleSheet());
-    auto *evidence = makeEvidence({working, blocker});
+    auto *evidence = makeEvidence({working({event, earlier}), missingBaseline});
     window.setWidget(evidence);
     const auto area = QGuiApplication::primaryScreen()->availableGeometry();
     window.move(area.topLeft() + QPoint(10, 18));
@@ -1815,8 +1909,10 @@ void DashboardSupportTest::nativeQualityEvidence()
     QVERIFY(entries && split);
     QCOMPARE(entries->count(), 2);
     QCOMPARE(entries->currentRow(), 0);
-    QVERIFY(entries->item(0)->text().contains("ac-render"));
-    QVERIFY(hasVisibleText(*evidence, "Fixture quality baseline required."));
+    QVERIFY(entries->item(0)->text().contains("ac-render") && entries->item(1)->text().contains("ac-render"));
+    QVERIFY(entries->item(0)->text().contains("2026-12-15") && entries->item(1)->text().contains("2026-11-11"));
+    QVERIFY(entries->item(0)->data(Qt::UserRole) != entries->item(1)->data(Qt::UserRole));
+    QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("Phạm vi một phần") : QStringLiteral("Partial coverage")));
     QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("cơ sở đã đổi") : QStringLiteral("basis changed")));
     QVERIFY(!hasVisibleText(*evidence, "fixture-quality.log"));
     auto *technical = evidence->findChild<QToolButton *>("qualityEvidenceTechnical");
@@ -1832,7 +1928,7 @@ void DashboardSupportTest::nativeQualityEvidence()
     entries->setFocus();
     QTest::keyClick(entries, Qt::Key_Down);
     QCOMPARE(entries->currentRow(), 1);
-    QVERIFY(hasVisibleText(*evidence, "ac-layout"));
+    QVERIFY(hasVisibleText(*evidence, "2026-11-11T11:00:00Z"));
     QVERIFY(!evidence->findChild<QToolButton *>("qualityEvidenceTechnical"));
     window.resize(525, qMin(610, area.height() - 60));
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
@@ -1843,22 +1939,45 @@ void DashboardSupportTest::nativeQualityEvidence()
     for (auto *button : evidence->findChildren<QPushButton *>("textAction"))
         if (button->text().contains(vi ? QString::fromUtf8("Tiến độ") : QStringLiteral("Changelog"))) button->click();
     QCOMPARE(route, "Progress");
+    QCOMPARE(record, "fixture-plan");
+    QCOMPARE(progress, "earlier");
+    for (auto *button : evidence->findChildren<QPushButton *>("textAction"))
+        if (button->text().contains(vi ? QString::fromUtf8("Lộ trình") : QStringLiteral("Roadmap"))) button->click();
+    QCOMPARE(route, "Roadmap");
+    QCOMPARE(record, "fixture-plan");
+
+    auto *replacement = makeEvidence({working({earlier, event}), missingBaseline});
+    restoreQualityEvidenceSelection(evidence, replacement);
+    window.setWidget(replacement);
+    QCOMPARE(replacement->findChild<QListWidget *>("qualityEvidenceList")->currentRow(), 0);
+    QVERIFY(hasVisibleText(*replacement, "2026-11-11T11:00:00Z"));
+    auto *selector = replacement->findChild<QComboBox *>("qualityEvidenceSourceSelector");
+    QVERIFY(selector);
+    selector->setCurrentIndex(1);
+    QVERIFY(hasVisibleText(*replacement, vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")));
+    for (auto *button : replacement->findChildren<QPushButton *>("textAction"))
+        if (button->isVisible()) button->click();
+    QCOMPARE(route, "Settings");
 
     const QJsonObject bound{{"id", "bound-native-check"}, {"originalVerdict", "PASS"}, {"applicability", "applicable"},
         {"criterionIds", QJsonArray{"ac-render"}}, {"sourceRevision", QString(40, 'a')}};
     const QJsonObject report{{"id", "Evidence report"}, {"status", "PASS"},
-        {"data", QJsonObject{{"checks", QJsonArray{bound}}}}};
-    window.setWidget(makeEvidence({report}));
-    auto *boundList = window.findChild<QListWidget *>("qualityEvidenceList");
+        {"data", QJsonObject{{"checks", QJsonArray{bound}}, {"baseline", QString(40, 'a')}, {"candidate", QString(40, 'b')}}}};
+    auto *comparison = makeEvidence({working({event}), report});
+    restoreQualityEvidenceSelection(replacement, comparison);
+    window.setWidget(comparison);
+    QCOMPARE(comparison->findChild<QComboBox *>("qualityEvidenceSourceSelector")->currentIndex(), 1);
+    QVERIFY(!comparison->findChild<QListWidget *>("qualityEvidenceList")->isVisible());
+    auto *boundList = window.findChild<QListWidget *>("qualityComparisonList");
     QVERIFY(boundList && boundList->count() == 1);
     QCOMPARE(boundList->currentRow(), 0);
     QVERIFY(hasVisibleText(*window.widget(), "bound-native-check"));
-    auto *boundMetadata = window.findChild<QToolButton *>("qualityEvidenceTechnical");
-    QVERIFY(boundMetadata);
+    auto *boundMetadata = boundList->parentWidget()->parentWidget()->findChild<QToolButton *>("qualityEvidenceTechnical");
+    QVERIFY(boundMetadata && boundMetadata->isVisible());
     boundMetadata->click();
     QVERIFY(hasVisibleText(*window.widget(), QString(40, 'a')));
 
-    window.setWidget(makeEvidence({blocker}));
+    window.setWidget(makeEvidence({missingBaseline}));
     QVERIFY(!window.findChild<QListWidget *>("qualityEvidenceList"));
     QVERIFY(hasVisibleText(*window.widget(), vi ? QString::fromUtf8("Chưa có mục bằng chứng") : QStringLiteral("No evidence entries")));
     qInfo() << "Quality evidence checked at DPR" << window.devicePixelRatio();

@@ -137,9 +137,13 @@ function Read-WorkingPlans($Checkout) {
     $metrics['basis'] = $snapshot.basis
     $metrics['recordCount'] = @($snapshot.records).Count
     $metrics['approvedPlans'] = @($plans | Where-Object status -CEQ 'approved').Count
-    $metrics['progress'] = @($snapshot.progress | Select-Object -First 6 | ForEach-Object {
+    $recentProgress = @($snapshot.progress | Select-Object -First 6)
+    $metrics['progressTruncated'] = @($snapshot.progress).Count -gt 6 -or
+        @($recentProgress | Where-Object { @($_.evidence).Count -gt 8 }).Count -gt 0
+    $metrics['progress'] = @($recentProgress | ForEach-Object {
         @{
             planId = $_.planId
+            progressId = $_.entry.id
             planRevision = $_.revisionNumber
             recordedAt = $_.recordedAt
             summary = $_.entry.summary
@@ -638,7 +642,11 @@ try {
         }
         'Evidence' {
             if (!$SkipWorkingPlans) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
-            Get-Section 'Evidence report' { Read-Quality Report }
+            if (!$options['qualityBaseline']) {
+                @{ id='Evidence report'; status='NOT_RUN'; availability='not-configured' }
+            } else {
+                Get-Section 'Evidence report' { Read-Quality Report }
+            }
         }
         'Rules' {
             Get-Section 'Technical references' {

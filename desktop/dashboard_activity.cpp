@@ -13,6 +13,7 @@
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -332,11 +333,11 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     search_->setClearButtonEnabled(true);
     search_->setObjectName("activitySearch");
     search_->setMaxLength(256);
-    if (!monitor_) search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
+    search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
     kind_ = new ReportFilterCombo;
     kind_->setObjectName("activityKind");
     verdict_ = new ReportFilterCombo;
-    verdict_->setObjectName("activityVerdict");
+    verdict_->setObjectName(monitor_ ? "activityLifecycle" : "activityVerdict");
     period_ = new ReportFilterCombo;
     period_->setObjectName("activityPeriod");
     repositoryFilter_ = new ReportFilterCombo(true);
@@ -377,31 +378,30 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
             if (returnToDashboard) returnToDashboard();
         });
     }
-    filters->addWidget(search_, monitor_ ? 1 : 0);
-    auto *facets = filters;
-    if (monitor_) facets = new DashboardControlRow;
+    filters->addWidget(search_);
+    reportFilters_ = filters;
+    reportFacets_ = new DashboardControlRow;
+    filters->addWidget(repositoryFilter_);
+    filters->addWidget(kind_);
+    filters->addWidget(verdict_);
+    if (!monitor_) filters->addWidget(period_);
     else {
-        reportFilters_ = filters;
-        reportFacets_ = new DashboardControlRow;
+        period_->setParent(body);
+        period_->hide();
     }
-    facets->addWidget(repositoryFilter_);
-    facets->addWidget(kind_);
-    facets->addWidget(verdict_);
-    facets->addWidget(period_);
     views_ = new QPushButton;
     views_->setObjectName("activitySavedFilters");
     filters->addStretch();
     filters->addWidget(views_);
     filters->addWidget(refresh_);
     layout->addLayout(filters);
-    layout->addLayout(monitor_ ? facets : reportFacets_);
+    layout->addLayout(reportFacets_);
     layout->addWidget(customDates_, 0, Qt::AlignLeft);
     layout->addWidget(rangeError_);
     state_ = new DashboardStatus("activityState");
     layout->addWidget(state_);
     summary_ = new QLabel;
     summary_->setObjectName("activitySummary");
-    summary_->setProperty("role", "panelTitle");
     summary_->setWordWrap(true);
     layout->addWidget(summary_);
     summary_->setVisible(monitor_);
@@ -521,8 +521,9 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     connect(search_, &QLineEdit::textChanged, this, scheduleFilter);
     connect(debounce_, &QTimer::timeout, this, [this] { refresh(); });
     for (auto *option : {kind_, verdict_, period_, repositoryFilter_})
-        connect(option, &QComboBox::currentIndexChanged, this, [this] {
-            customDates_->setVisible(period_->currentData() == "custom");
+        connect(option, &QComboBox::currentIndexChanged, this, [this, option] {
+            if (monitor_ && option == verdict_) legacyMonitorVerdict_.clear();
+            customDates_->setVisible(!monitor_ && period_->currentData() == "custom");
             filtersChanged();
             refresh();
         });
@@ -800,24 +801,35 @@ void DashboardActivity::renderReport()
 
 void DashboardActivity::fitToolbar()
 {
-    if (overview_ || monitor_) return;
+    if (overview_) return;
     const bool compact = width() < 690;
     const auto caption = compact ? QString{} : refresh_->accessibleName();
-    views_->setText(compact ? QString{} : views_->accessibleName());
+    const int active = monitor_ ? int(!period_->currentData().toString().isEmpty()) + int(!legacyMonitorVerdict_.isEmpty())
+                                : int(!workload_.isEmpty());
+    const auto name = text("Filters", "Bộ lọc");
+    views_->setAccessibleName(active ? text("Filters (%1 active)", "Bộ lọc (%1 đang dùng)").arg(active) : name);
+    views_->setToolTip(views_->accessibleName());
+    views_->setText(active ? (compact ? QString::number(active) : name + QStringLiteral(" (%1)").arg(active))
+                           : (compact ? QString{} : name));
     if (refresh_->text() != caption) refresh_->setText(caption);
     for (auto *button : {views_, refresh_}) button->setFixedHeight(search_->sizeHint().height());
-    const int repositoryLimit = compact ? 180 : 210;
+    const int available = width() - 48 - refresh_->sizeHint().width() - views_->sizeHint().width() - 24
+        - (!back_ || back_->isHidden() ? 0 : back_->sizeHint().width() + 6);
+    const int repositoryLimit = compact ? 180 : qMax(210, available - 240);
     const int repositoryWidth = qMin(repositoryLimit, repositoryFilter_->sizeHint().width());
     repositoryFilter_->setMaximumWidth(repositoryLimit);
-    const int room = width() - 48 - refresh_->sizeHint().width() - views_->sizeHint().width() - repositoryWidth - 24
-        - (back_->isHidden() ? 0 : back_->sizeHint().width() + 6);
-    const int optional = kind_->sizeHint().width() + verdict_->sizeHint().width() + period_->sizeHint().width() + 18;
+    const int room = available - repositoryWidth;
+    QList<QComboBox *> facets{kind_, verdict_};
+    if (!monitor_) facets.append(period_);
+    const int facetCount = int(facets.size());
+    int optional = 6 * facetCount;
+    for (const auto *filter : facets) optional += filter->sizeHint().width();
     const bool wrap = room - optional < 180;
-    const int facetLimit = wrap ? qMax(145, (width() - 62) / 3) : QWIDGETSIZE_MAX;
-    for (auto *filter : {kind_, verdict_, period_}) filter->setMaximumWidth(facetLimit);
+    const int facetLimit = wrap ? qMax(145, (width() - 62) / facetCount) : QWIDGETSIZE_MAX;
+    for (auto *filter : facets) filter->setMaximumWidth(facetLimit);
     if (wrap != filtersWrapped_) {
         filtersWrapped_ = wrap;
-        for (auto *filter : {kind_, verdict_, period_}) {
+        for (auto *filter : facets) {
             if (wrap) {
                 reportFilters_->removeWidget(filter);
                 reportFacets_->addWidget(filter);
@@ -887,8 +899,12 @@ void DashboardActivity::retranslate(bool vietnamese)
     replace(kind_, {{text("All workload types", "Mọi loại phép kiểm"), {}}, {text("Tests", "Kiểm thử"), "test"},
         {text("Analysis", "Phân tích"), "analysis"}, {text("Benchmarks", "Đo kiểm"), "software-benchmark"}});
     kind_->setItemData(0, text("All types", "Mọi loại"), Qt::UserRole + 1);
-    replace(verdict_, {{text("All results", "Mọi kết quả"), {}}, {"PASS", "PASS"}, {"FAIL", "FAIL"}, {"BLOCKED", "BLOCKED"},
-        {"NOT_RUN", "NOT_RUN"}, {"CANCELLED", "CANCELLED"}});
+    if (monitor_)
+        replace(verdict_, {{text("All run states", "Mọi trạng thái"), {}}, {text("Running", "Đang chạy"), "Running"},
+            {text("Cancelling", "Đang hủy"), "Cancelling"}, {text("Interrupted", "Bị gián đoạn"), "Interrupted"}});
+    else
+        replace(verdict_, {{text("All results", "Mọi kết quả"), {}}, {"PASS", "PASS"}, {"FAIL", "FAIL"}, {"BLOCKED", "BLOCKED"},
+            {"NOT_RUN", "NOT_RUN"}, {"CANCELLED", "CANCELLED"}});
     replace(period_, {{text("Any date", "Mọi ngày"), {}}, {text("Today", "Hôm nay"), "1"},
         {text("Last 7 days", "7 ngày qua"), "7"}, {text("Last 30 days", "30 ngày qua"), "30"},
         {text("Custom dates", "Khoảng ngày"), "custom"}});
@@ -912,12 +928,10 @@ void DashboardActivity::retranslate(bool vietnamese)
     customDates_->findChild<QLabel *>("activityDateToLabel")->setText(text("Through (UTC)", "Đến hết ngày (UTC)"));
     columns_->setText(text("Columns", "Cột"));
     columns_->setToolTip(text("Show or hide columns (Alt+C)", "Hiện hoặc ẩn cột (Alt+C)"));
-    views_->setAccessibleName(text("Filters", "Bộ lọc"));
-    views_->setText(views_->accessibleName());
     views_->setIcon(dashboardMenuIcon(DashboardGlyph::Filter, *views_));
-    views_->setToolTip(text("Save or apply a set of filters", "Lưu hoặc áp dụng một bộ lọc"));
+    fitToolbar();
     kind_->setAccessibleName(text("Workload type", "Loại phép kiểm"));
-    verdict_->setAccessibleName(text("Run result", "Kết quả lượt chạy"));
+    verdict_->setAccessibleName(monitor_ ? text("Run lifecycle", "Vòng đời lượt chạy") : text("Run result", "Kết quả lượt chạy"));
     period_->setAccessibleName(text("Date range", "Khoảng ngày"));
     model_->setHorizontalHeaderLabels({text("Workload", "Phép kiểm"), text("Result", "Kết quả"),
         text("State", "Trạng thái"), text("Started (UTC)", "Bắt đầu (UTC)"), text("Duration", "Thời lượng"),
@@ -985,6 +999,46 @@ void DashboardActivity::applySavedFilters()
         entry->setDefaultWidget(field);
         menu.addAction(entry);
         menu.addSeparator();
+    } else {
+        auto *entry = new QWidgetAction(&menu);
+        auto *fields = new QWidget;
+        auto *form = new QFormLayout(fields);
+        form->setContentsMargins(12, 8, 12, 8);
+        auto *date = new ReportFilterCombo;
+        date->setObjectName("activityAdvancedDate");
+        for (int i = 0; i < period_->count(); ++i) date->addItem(period_->itemText(i), period_->itemData(i));
+        date->setCurrentIndex(period_->currentIndex());
+        form->addRow(text("Date range (UTC)", "Khoảng ngày (UTC)"), date);
+        auto *from = new QDateEdit(from_->date());
+        auto *to = new QDateEdit(to_->date());
+        from->setObjectName("activityAdvancedFrom");
+        to->setObjectName("activityAdvancedTo");
+        for (auto *field : {from, to}) {
+            field->setCalendarPopup(true);
+            field->setDisplayFormat("yyyy-MM-dd");
+        }
+        form->addRow(text("From", "Từ ngày"), from);
+        form->addRow(text("Through", "Đến hết ngày"), to);
+        const auto showDates = [form, date, from, to] {
+            const bool custom = date->currentData() == "custom";
+            form->setRowVisible(from, custom);
+            form->setRowVisible(to, custom);
+        };
+        showDates();
+        connect(date, &QComboBox::currentIndexChanged, fields, [this, showDates](int index) {
+            showDates();
+            period_->setCurrentIndex(index);
+        });
+        connect(from, &QDateEdit::dateChanged, from_, &QDateEdit::setDate);
+        connect(to, &QDateEdit::dateChanged, to_, &QDateEdit::setDate);
+        if (!legacyMonitorVerdict_.isEmpty()) {
+            auto *legacy = new QLabel(text("Saved result filter · %1", "Bộ lọc kết quả đã lưu · %1").arg(legacyMonitorVerdict_));
+            legacy->setTextFormat(Qt::PlainText);
+            form->addRow(legacy);
+        }
+        entry->setDefaultWidget(fields);
+        menu.addAction(entry);
+        menu.addSeparator();
     }
     auto *save = menu.addAction(dashboardMenuIcon(DashboardGlyph::Save, menu), text("Save current filters", "Lưu bộ lọc hiện tại"));
     auto *apply = menu.addAction(dashboardMenuIcon(DashboardGlyph::Filter, menu), text("Apply saved filters", "Áp dụng bộ lọc đã lưu"));
@@ -1000,7 +1054,9 @@ void DashboardActivity::applySavedFilters()
 QVariantMap DashboardActivity::currentFilters() const
 {
     if (overview_) return {};
-    return {{"workload", workload_}, {"search", search_->text()}, {"kind", kind_->currentData()}, {"verdict", verdict_->currentData()},
+    return {{"workload", workload_}, {"search", search_->text()}, {"kind", kind_->currentData()},
+            {"verdict", monitor_ ? QVariant(legacyMonitorVerdict_) : verdict_->currentData()},
+            {"lifecycle", monitor_ ? verdict_->currentData() : QVariant{}},
             {"period", period_->currentData()}, {"repository", repositoryFilter_->currentData()},
             {"from", from_->date()}, {"to", to_->date()}};
 }
@@ -1009,7 +1065,7 @@ QVariantMap DashboardActivity::requestFilters() const
 {
     const auto current = currentFilters();
     QVariantMap filters;
-    for (const auto *key : {"search", "workload", "kind", "verdict", "period", "repository"}) {
+    for (const auto *key : {"search", "workload", "kind", "verdict", "lifecycle", "period", "repository"}) {
         const auto value = current.value(key).toString().trimmed();
         if (!value.isEmpty()) filters.insert(key, value);
     }
@@ -1027,12 +1083,18 @@ void DashboardActivity::applyFilters(const QVariantMap &filters)
     search_->setText(filters.value("search").toString());
     workload_ = monitor_ ? QString{} : filters.value("workload").toString();
     kind_->setCurrentIndex(qMax(0, kind_->findData(filters.value("kind"))));
-    verdict_->setCurrentIndex(qMax(0, verdict_->findData(filters.value("verdict"))));
+    verdict_->setCurrentIndex(qMax(0, verdict_->findData(filters.value(monitor_ ? "lifecycle" : "verdict"))));
+    legacyMonitorVerdict_.clear();
+    if (monitor_ && verdict_->currentData().toString().isEmpty()) {
+        const auto legacy = filters.value("verdict").toString();
+        if (QStringList{"PASS", "FAIL", "BLOCKED", "NOT_RUN", "CANCELLED"}.contains(legacy))
+            legacyMonitorVerdict_ = legacy;
+    }
     period_->setCurrentIndex(qMax(0, period_->findData(filters.value("period"))));
     repositoryFilter_->setCurrentIndex(qMax(0, repositoryFilter_->findData(filters.value("repository"))));
     if (filters.value("from").toDate().isValid()) from_->setDate(filters.value("from").toDate());
     if (filters.value("to").toDate().isValid()) to_->setDate(filters.value("to").toDate());
-    customDates_->setVisible(period_->currentData() == "custom");
+    customDates_->setVisible(!monitor_ && period_->currentData() == "custom");
     filtersChanged();
     refresh();
 }
@@ -1061,7 +1123,10 @@ void DashboardActivity::filtersChanged()
     ++observationGeneration_;
     observedAt_ = 0;
     stale_ = true;
-    if (!overview_) table_->selectionModel()->clear();
+    if (!overview_) {
+        table_->selectionModel()->clear();
+        fitToolbar();
+    }
     updateActions();
 }
 
@@ -1114,12 +1179,13 @@ void DashboardActivity::setRepositoryChoices(const QStringList &paths)
     repositoryFilter_->setItemData(0, target_.repository, Qt::ToolTipRole);
     repositoryFilter_->setItemData(0, currentName, Qt::UserRole + 1);
     repositoryFilter_->addItem(text("All registered repositories", "Mọi kho mã đã đăng ký"), "*");
+    repositoryFilter_->setItemData(1, text("All repositories", "Mọi kho mã"), Qt::UserRole + 1);
     for (const auto &path : std::as_const(repositories_)) {
         repositoryFilter_->addItem(QFileInfo(path).fileName(), path);
         repositoryFilter_->setItemData(repositoryFilter_->count() - 1, path, Qt::ToolTipRole);
     }
     repositoryFilter_->setCurrentIndex(qMax(0, repositoryFilter_->findData(selected)));
-    if (reportTabs_) fitToolbar();
+    if (views_) fitToolbar();
 }
 
 void DashboardActivity::setRepository(const QString &path, const QString &revision)
@@ -1253,23 +1319,52 @@ void DashboardActivity::updateActions()
     previous_->setEnabled(!waiting && offset_ > 0);
     next_->setEnabled(actionable && nextOffset_ >= 0);
     const int total = exactRun_.isEmpty() ? observation_.value("total").toInt() : int(runs_.size());
-    pageCount_->setText(QStringLiteral("%1 / %2").arg(offset_ / PageSize + 1).arg(qMax(1, (total + PageSize - 1) / PageSize)));
-    const auto count = table_->selectionModel()->selectedRows(0).size();
-    selectionCount_->setText(text("%1 selected", "Đã chọn %1").arg(count));
     const bool hasRuns = model_->rowCount() > 0;
+    const bool paginated = offset_ > 0 || nextOffset_ >= 0;
+    const bool partial = observation_.value("truncated").toBool() || observation_.value("unreadable").toInt() > 0;
+    previous_->setVisible(paginated);
+    next_->setVisible(paginated);
+    pageCount_->setVisible(paginated);
+    pageCount_->setText(partial ? text("Page %1", "Trang %1").arg(offset_ / PageSize + 1)
+        : QStringLiteral("%1 / %2").arg(offset_ / PageSize + 1).arg(qMax(1, (total + PageSize - 1) / PageSize)));
+    const auto count = table_->selectionModel()->selectedRows(0).size();
+    selectionCount_->setVisible(!monitor_ && count > 0);
+    selectionCount_->setText(text("%1 selected", "Đã chọn %1").arg(count));
+    columns_->setVisible(!monitor_ || hasRuns);
     const bool initialLoad = readingActivity_ && !observedAt_ && !hasRuns;
     table_->parentWidget()->setVisible(hasRuns || initialLoad);
-    emptyTitle_->parentWidget()->setVisible(!hasRuns && !initialLoad);
-    const bool filtered = !exactRun_.isEmpty() || !search_->text().trimmed().isEmpty() || !workload_.isEmpty()
-        || !kind_->currentData().toString().isEmpty() || !verdict_->currentData().toString().isEmpty()
-        || !period_->currentData().toString().isEmpty() || !repositoryFilter_->currentData().toString().isEmpty();
-    emptyTitle_->setText(waiting ? text("Reading local runs…", "Đang đọc lượt chạy cục bộ…")
-        : filtered ? text("No matches in this view", "Không có kết quả phù hợp")
-                   : text("Local verification results", "Kết quả kiểm chứng cục bộ"));
-    emptyHelp_->setText(monitor_ ? text("Running, cancelling, and interrupted runs appear here.", "Các lượt đang chạy, đang hủy và bị gián đoạn xuất hiện tại đây.")
-        : text("Complete a check in Testing or a workload in Benchmark to collect local results. Adjust the filters to find existing runs.",
-                            "Hoàn tất một lượt trong Kiểm thử hoặc Đo kiểm để lưu kết quả cục bộ. Điều chỉnh bộ lọc để tìm lượt chạy đã lưu."));
-    emptyHelp_->setVisible(!waiting);
+    const bool filtered = !exactRun_.isEmpty() || !requestFilters().isEmpty();
+
+    if (monitor_) {
+        const bool available = !stale_ && observedAt_ && !observation_.isEmpty();
+        emptyTitle_->parentWidget()->setVisible(available && !hasRuns && !readingActivity_);
+        emptyTitle_->setText(partial ? text("No matching runs in the scanned data", "Không có lượt phù hợp trong phần đã quét")
+            : filtered ? text("No runs match these filters", "Không có lượt chạy khớp bộ lọc")
+                       : text("No runs to monitor", "Không có lượt chạy cần theo dõi"));
+        emptyHelp_->setText(filtered ? text("Adjust the filters to widen the view.", "Điều chỉnh bộ lọc để mở rộng phạm vi.")
+            : text("Running, cancelling, and interrupted runs appear here.", "Các lượt đang chạy, đang hủy và bị gián đoạn xuất hiện tại đây."));
+        const auto lifecycle = observation_.value("lifecycleCounts").toObject();
+        const int running = lifecycle.value("Running").toInt(-1);
+        const int cancelling = lifecycle.value("Cancelling").toInt(-1);
+        const int interrupted = lifecycle.value("Interrupted").toInt(-1);
+        QStringList counts;
+        if (available && running >= 0 && cancelling >= 0 && interrupted >= 0 && running + cancelling + interrupted > 0) {
+            if (running || !partial) counts.append(text("%1 running", "%1 đang chạy").arg(running));
+            if (cancelling || !partial) counts.append(text("%1 cancelling", "%1 đang hủy").arg(cancelling));
+            if (interrupted || !partial) counts.append(text("%1 interrupted", "%1 bị gián đoạn").arg(interrupted));
+        }
+        summary_->setText(counts.join("  ·  "));
+        summary_->setVisible(!counts.isEmpty());
+        state_->setVisible(!state_->text().isEmpty());
+    } else {
+        emptyTitle_->parentWidget()->setVisible(!hasRuns && !initialLoad);
+        emptyTitle_->setText(waiting ? text("Reading local runs…", "Đang đọc lượt chạy cục bộ…")
+            : filtered ? text("No matches in this view", "Không có kết quả phù hợp")
+                       : text("Local verification results", "Kết quả kiểm chứng cục bộ"));
+        emptyHelp_->setText(text("Complete a check in Testing or a workload in Benchmark to collect local results. Adjust the filters to find existing runs.",
+            "Hoàn tất một lượt trong Kiểm thử hoặc Đo kiểm để lưu kết quả cục bộ. Điều chỉnh bộ lọc để tìm lượt chạy đã lưu."));
+        emptyHelp_->setVisible(!waiting);
+    }
     if (!inspect_) return;
     const auto benchmark = displayedReport_.value("benchmark").toObject();
     const bool measurable = displayedReport_.value("status") == "PASS"
@@ -1382,6 +1477,7 @@ void DashboardActivity::refresh(DashboardLoad loading)
     const bool showSkeleton = runs_.isEmpty() && !observedAt_;
     state_->setStatus(showSkeleton ? DashboardStatus::State::Loading : DashboardStatus::State::Refreshing,
         text("Reading local run evidence…", "Đang đọc bằng chứng lượt chạy…"), showSkeleton);
+    state_->show();
     QJsonObject request{{"limit", PageSize}, {"offset", offset_}};
     if (!overview_) {
         static const QStringList fields{"checkId", "status", "state", "startedAt", "durationMs", "repository", "runId"};
@@ -1394,6 +1490,8 @@ void DashboardActivity::refresh(DashboardLoad loading)
     const auto status = filters.value("verdict").toString();
     if (!kind.isEmpty()) request.insert("kind", kind);
     if (!status.isEmpty()) request.insert("status", status);
+    if (const auto lifecycle = filters.value("lifecycle").toString(); !lifecycle.isEmpty())
+        request.insert("lifecycle", lifecycle);
     const auto search = filters.value("search").toString();
     if (!search.isEmpty()) request.insert("search", search);
     const auto workload = filters.value("workload").toString();
@@ -1454,8 +1552,12 @@ void DashboardActivity::refresh(DashboardLoad loading)
                     : overview_ ? text("%1 local matches", "%1 lượt chạy cục bộ").arg(result.value("total").toInt())
                     : text("%1 local matches · UTC", "%1 lượt chạy cục bộ · UTC")
                         .arg(exactRun_.isEmpty() ? result.value("total").toInt() : runs_.size());
-                if (result.value("truncated").toBool() || result.value("unreadable").toInt() > 0)
-                    message += text(" · Partial scan; totals are provisional", " · Chỉ quét một phần; tổng số là tạm thời");
+                const bool partial = result.value("truncated").toBool() || result.value("unreadable").toInt() > 0;
+                if (monitor_) message.clear();
+                if (partial) {
+                    if (!message.isEmpty()) message += " · ";
+                    message += text("Partial scan; totals are provisional", "Chỉ quét một phần; tổng số là tạm thời");
+                }
                 const auto unreadable = result.value("unreadable").toInt();
                 if (unreadable > 0)
                     message += text(" · %1 unreadable", " · %1 mục không đọc được").arg(unreadable);
@@ -1516,8 +1618,11 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
         const auto verdict = run.value("status").toString();
         const bool current = state == "Running" || state == "Cancelling";
         const auto progress = run.value("totalSteps").toInt();
+        const auto stateLabel = monitor_ ? (state == "Running" ? text("Running", "Đang chạy")
+            : state == "Cancelling" ? text("Cancelling", "Đang hủy")
+            : state == "Interrupted" ? text("Interrupted", "Bị gián đoạn") : state) : state;
         const auto label = current && progress > 0
-            ? state + QStringLiteral(" · %1/%2").arg(run.value("completedSteps").toInt()).arg(progress) : state;
+            ? stateLabel + QStringLiteral(" · %1/%2").arg(run.value("completedSteps").toInt()).arg(progress) : stateLabel;
         const auto started = activityTime(run.value("startedAt").toString());
         const auto duration = run.value("durationMs");
         const auto elapsedMs = duration.isDouble() ? duration.toDouble()
@@ -1533,7 +1638,7 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
             const auto index = model_->index(row, column);
             const auto &value = values.at(column);
             const QVariant typed = column == 3 ? QVariant(started.isValid() ? started.toMSecsSinceEpoch() : qint64(0))
-                : column == 4 ? QVariant(elapsedMs) : QVariant(value);
+                : column == 4 ? QVariant(elapsedMs) : column == 2 ? QVariant(state) : QVariant(value);
             const bool changedSortValue = index.data(SortRole) != typed;
             const bool changedRecord = column == 0 && index.data(Qt::UserRole).toJsonObject() != run;
             if (updateInPlace && !changedSortValue && !changedRecord && index.data().toString() == value) continue;
@@ -1567,12 +1672,6 @@ void DashboardActivity::drawRuns(const QJsonArray &runs)
     table_->setUpdatesEnabled(true);
     drawing_ = false;
     updateActions();
-    if (!monitor_) return;
-    const auto active = aggregate_.value("active");
-    if (active.isDouble())
-        summary_->setText(text("%1 active runs", "%1 lượt đang chạy").arg(active.toInt()));
-    else
-        summary_->clear();
 }
 
 void DashboardActivity::command(const QString &action)

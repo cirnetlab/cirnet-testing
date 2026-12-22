@@ -381,7 +381,9 @@ int main(int argc, char **argv)
                 if (overview) overviewIssues.append(QJsonObject{{"runId", QString(32, 'b')}, {"checkId", "software-workload"},
                     {"repository", repo}, {"kind", "software-benchmark"}, {"status", "BASELINE"}});
                 QJsonArray visible, recentCompletions;
+                int running = 0;
                 const auto state = request.value("state").toString();
+                const auto lifecycle = request.value("lifecycle").toString();
                 for (const auto &value : filtered) {
                     const auto row = value.toObject();
                     const bool completed = row.value("completed").toBool();
@@ -389,10 +391,15 @@ int main(int argc, char **argv)
                         if (row.value("runId") == QString(32, 'd')) recentCompletions.append(row);
                         continue;
                     }
+                    if (state == "monitoring") {
+                        ++running;
+                        if (!lifecycle.isEmpty() && row.value("state") != lifecycle) continue;
+                    }
                     if (state != "completed" || completed) visible.append(row);
                 }
                 result = {{"runs", visible}, {"total", visible.size()}, {"nextOffset", QJsonValue{}},
                           {"recentCompletions", recentCompletions},
+                          {"lifecycleCounts", QJsonObject{{"Running", running}, {"Cancelling", 0}, {"Interrupted", 0}}},
                           {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed},
                               {"benchmarkPair", pair}, {"currentBenchmarkNeedsBaseline", overview},
                               {"currentBenchmarksMeasured", overview ? 1 : 0}, {"currentTestFailures", issues.size()},

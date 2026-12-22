@@ -20,7 +20,10 @@ QWidget *makeDashboardPage(
     const QHash<QString, QJsonObject> &responses,
     bool vietnamese,
     const std::function<void(const QString &query)> &navigate,
-    const std::function<void(const QString &query, const QString &record)> &details);
+    const std::function<void(const QString &query, const QString &record)> &details,
+    const std::function<void(const QString &plan, const QString &progress)> &openEvidenceProgress = {});
+
+void restoreQualityEvidenceSelection(const QWidget *previous, QWidget *content);
 
 QWidget *makeDevelopmentOverview(
     const DevelopmentOverview &model, bool vietnamese, const QColor &ink, const QColor &accent, bool light, bool attentionExpanded,

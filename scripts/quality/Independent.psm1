@@ -30,7 +30,7 @@ $script:requestKeys = @{
     Discover = @(); ConfigurationChoices = @('profilePaths'); ProfileChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
     Status = @('runId'); Cancel = @('runId'); History = @(); Export = @('runId')
     Compare = @('runId', 'baselineRunId')
-    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories', 'workingRevisions', 'sort', 'descending', 'baselineFor', 'workload')
+    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'lifecycle', 'from', 'to', 'search', 'repositories', 'workingRevisions', 'sort', 'descending', 'baselineFor', 'workload')
 }
 $script:logLimit = 256KB
 $script:reportLimit = 256KB
@@ -469,15 +469,19 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         kind = @('test', 'analysis', 'software-benchmark')
         status = @('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'CANCELLED')
         state = @('active', 'completed', 'interrupted', 'monitoring')
+        lifecycle = @('Running', 'Cancelling', 'Interrupted')
         sort = @('checkId', 'status', 'state', 'startedAt', 'durationMs', 'repository', 'runId')
     }
     foreach ($key in $allowed.Keys) {
         if ($Request.Contains($key) -and $Request[$key] -cnotin $allowed[$key]) { throw "Invalid Activity $key filter." }
     }
+    if ($Request.Contains('lifecycle') -and $Request['state'] -cne 'monitoring') {
+        throw 'Activity lifecycle requires the monitoring scope.'
+    }
     if ($Request.Contains('descending') -and $Request['descending'] -isnot [bool]) { throw 'Activity descending requires a boolean.' }
     $baselineFor = $Request['baselineFor']
     if ($Request.Contains('baselineFor') -and ($baselineFor -isnot [string] -or $baselineFor -cnotmatch '^[a-f0-9]{32}\z' -or
-        $Request.Contains('repositories'))) { throw 'Activity baseline discovery requires one candidate in the selected repository.' }
+        $Request.Contains('repositories') -or $Request.Contains('lifecycle'))) { throw 'Activity baseline discovery requires one candidate in the selected repository.' }
     $workloadFilter = $Request['workload']
     if ($Request.Contains('workload') -and ($workloadFilter -isnot [string] -or $workloadFilter -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\z')) {
         throw 'Invalid Activity workload filter.'
@@ -537,7 +541,14 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         foreach ($root in $repositories) { Get-VerificationReadStores (Get-ContinuityRepository $root) }
     } else { $Storage })
     foreach ($store in ($stores | Select-Object -Unique)) {
-        if ($truncated -or ![IO.Directory]::Exists($store)) { continue }
+        if ($truncated) { break }
+        if ($Request['state'] -ceq 'monitoring') {
+            try { $attributes = [IO.File]::GetAttributes($store) }
+            catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+            if (!($attributes -band [IO.FileAttributes]::Directory)) {
+                throw 'Verification monitor storage is unavailable.'
+            }
+        } elseif (![IO.Directory]::Exists($store)) { continue }
         foreach ($directory in [IO.DirectoryInfo]::new($store).EnumerateDirectories()) {
             if ($scanned -eq $scanLimit -or $bytesLeft -lt (3 * $script:reportLimit)) { $truncated = $true; break }
             $scanned++
@@ -575,9 +586,18 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             truncated = $truncated; unreadable = $unreadable
         }
     }
-    $visibleRows = if ($Request['state'] -ceq 'monitoring') {
-        @($ordered | Where-Object { !$_.completed -or $_.state -ceq 'Interrupted' })
-    } else { $ordered }
+    $visibleRows = $ordered
+    $lifecycleCounts = $null
+    if ($Request['state'] -ceq 'monitoring') {
+        $lifecycleCounts = [ordered]@{ Running = 0; Cancelling = 0; Interrupted = 0 }
+        $lifecycle = $Request['lifecycle']
+        $visibleRows = @(foreach ($row in $ordered) {
+            if ($row.state -ceq 'Interrupted' -or (!$row.completed -and $row.state -cin @('Running', 'Cancelling'))) {
+                $lifecycleCounts[$row.state]++
+                if (!$lifecycle -or $row.state -ceq $lifecycle) { $row }
+            }
+        })
+    }
     $visibleRows = @($visibleRows)
     $pageOrder = $visibleRows
     $sortField = $Request['sort'] ?? 'startedAt'
@@ -777,6 +797,7 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
         offset = $offset; limit = $limit; total = $visibleRows.Count
         nextOffset = if ($offset + $limit -lt $visibleRows.Count) { $offset + $limit }
         observedAt = [datetimeoffset]::UtcNow.ToString('o')
+        lifecycleCounts = $lifecycleCounts
         recentCompletions = if ($Request['state'] -ceq 'monitoring') {
             @(foreach ($row in ($byResult | Where-Object { $_.completed -and $_.state -cne 'Interrupted' } | Select-Object -First $limit)) {
                 @{ runId = $row.runId; checkId = $row.checkId; status = $row.status; state = $row.state }

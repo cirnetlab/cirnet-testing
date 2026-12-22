@@ -273,6 +273,37 @@ try {
         !$monitoring.recentCompletions.Count -or $monitoring.recentCompletions[0].state -cne 'Finished') {
         throw 'Monitoring included finished runs or omitted an interrupted run.'
     }
+    foreach ($day in '06','07') {
+        $cancelling = New-ActivityRecord "cancelling-$day" "2025-04-${day}T12:00:00Z" -Active
+        Set-Content -LiteralPath (Join-Path $storage "$($cancelling.runId)/cancel.requested") -Value 'fixture'
+    }
+    $lifecycle = (Activity @{ state='monitoring'; lifecycle='Cancelling'; limit=1 }).result
+    $lifecycleNext = (Activity @{ state='monitoring'; lifecycle='Cancelling'; limit=1; offset=1 }).result
+    if ($lifecycle.total -ne 2 -or $lifecycle.nextOffset -ne 1 -or $lifecycle.runs[0].checkId -cne 'cancelling-07' -or
+        $lifecycleNext.runs[0].checkId -cne 'cancelling-06' -or $lifecycleNext.nextOffset -ne $null -or
+        $lifecycle.lifecycleCounts.Running -ne 1 -or $lifecycle.lifecycleCounts.Cancelling -ne 2 -or
+        $lifecycle.lifecycleCounts.Interrupted -ne 1 -or !$lifecycle.recentCompletions.Count) {
+        throw 'Monitoring lifecycle filtering did not precede pagination or changed scoped counts and completion notifications.'
+    }
+    $dailyLifecycle = (Activity @{ state='monitoring'; lifecycle='Running'; from='2025-04-06'; to='2025-04-06' }).result
+    if ($dailyLifecycle.total -ne 0 -or $dailyLifecycle.lifecycleCounts.Running -ne 0 -or
+        $dailyLifecycle.lifecycleCounts.Cancelling -ne 1) { throw 'Lifecycle counts did not observe the same date scope.' }
+    $null = Activity @{ state='completed'; lifecycle='Running' } 2
+    $null = Activity @{ state='monitoring'; lifecycle='Finished' } 2
+    $fixtureStore = $storage
+    try {
+        $storage = Join-Path $fixture.FullName 'no-records-yet'
+        $emptyStore = Activity @{ state='monitoring' }
+        if ($emptyStore.result.total -ne 0 -or $emptyStore.result.lifecycleCounts.Running -ne 0) {
+            throw 'An unused storage path did not return an empty observation.'
+        }
+        $storage = Join-Path $fixture.FullName 'not-a-directory'
+        Set-Content -LiteralPath $storage -Value 'fixture'
+        $unavailable = Activity @{ state='monitoring' } 2
+        if ($unavailable.status -ne 'BLOCKED' -or $unavailable.result) {
+            throw 'An unavailable monitor store produced run counts.'
+        }
+    } finally { $storage = $fixtureStore }
     $sample = (Activity @{ state='completed'; workload='separated'; sort='startedAt'; descending=$true; limit=1 }).result
     $candidate = $sample.runs[0]
     Set-Content -LiteralPath (Join-Path $storage "$($corrupt.runId)/report.json") -Value 'not-json'

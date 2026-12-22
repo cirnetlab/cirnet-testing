@@ -3718,7 +3718,8 @@ void DashboardTest::localizedTextLayout()
         option.initFrom(combo);
         option.rect = combo->rect();
         option.frame = combo->hasFrame();
-        option.currentText = combo->currentText();
+        option.currentText = combo->currentData(Qt::UserRole + 1).toString();
+        if (option.currentText.isEmpty()) option.currentText = combo->currentText();
         const auto field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option,
                                                           QStyle::SC_ComboBoxEditField, combo);
         return field.width() >= combo->fontMetrics().horizontalAdvance(option.currentText);
@@ -3731,13 +3732,14 @@ void DashboardTest::localizedTextLayout()
         window.resize(width, width == 1600 ? 900 : 660);
         QCoreApplication::processEvents();
         QCOMPARE(window.width(), width);
-        for (const auto *name : {"activityKind", "activityVerdict", "activityPeriod", "activityRepositoryFilter"}) {
+        QVERIFY(!activity->findChild<QComboBox *>("activityPeriod")->isVisible());
+        for (const auto *name : {"activityKind", "activityLifecycle", "activityRepositoryFilter"}) {
             const auto *choice = activity->findChild<QComboBox *>(name);
             QVERIFY(choice && choice->isVisible());
             QVERIFY2(fits(choice), qPrintable(QStringLiteral("%1: %2").arg(choice->objectName(), choice->currentText())));
             const QRect bounds(choice->mapTo(scroll->widget(), QPoint{}), choice->size());
             QVERIFY(scroll->widget()->rect().contains(bounds));
-            QVERIFY(bounds.bottom() < state->mapTo(scroll->widget(), QPoint{}).y());
+            if (state->isVisible()) QVERIFY(bounds.bottom() < state->mapTo(scroll->widget(), QPoint{}).y());
         }
         if (!evidence.isEmpty())
             QVERIFY(window.grab().save(QDir(evidence).filePath(QStringLiteral("text-layout-%1-%2.png")

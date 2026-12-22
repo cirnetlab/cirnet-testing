@@ -323,13 +323,26 @@ giải theo mili giây. Trong **Báo cáo và bằng chứng**, mở **Báo cáo
 để xem báo cáo đã hoàn tất, **Bằng chứng chất lượng** để xem kết quả đã ghi và
 hiệu lực, hoặc **Theo dõi lượt chạy** để xem lượt đang chạy, đang hủy và bị
 gián đoạn. Theo dõi lượt chạy hiển thị trạng thái thực thi, tiến độ, thời
-gian đã chạy khi có dữ liệu và cho phép mở chi tiết lượt chạy. Trong Bằng chứng
-chất lượng, xem tóm tắt phạm vi rồi chọn một mục để kiểm tra kết quả đã ghi và
-hiệu lực. Mở **Thông tin kỹ thuật** để xem hiện vật và nguồn gốc khả dụng. Các
-quan sát theo tiêu chí lấy từ cập nhật kế hoạch gần đây, có ghi rõ giới hạn.
+gian đã chạy khi có dữ liệu và cho phép mở chi tiết lượt chạy. Chọn Đang chạy,
+Đang hủy hoặc Bị gián đoạn để lọc trước khi phân trang. Số đếm theo vòng đời
+phản ánh phạm vi kho mã, phép kiểm, tìm kiếm và ngày. Khi chỉ quét một phần,
+giao diện hiển thị số đếm của các trạng thái đã quan sát được. Dùng **Bộ lọc**
+để chọn ngày theo UTC. Bộ lọc kết quả đã lưu tiếp tục áp dụng khi được tải.
+Khi chọn trạng thái vòng đời, trạng thái đó thay bộ lọc kết quả trong lượt xem
+hiện tại.
+
+Trong **Bằng chứng chất lượng**, chọn bằng chứng tiêu chí đã ghi trong sổ quản
+lý phát triển hoặc báo cáo so sánh từ hồ sơ bằng chứng cục bộ. Mỗi quan sát
+hiển thị thời điểm, phiên bản kế hoạch đã ghi và hiệu lực. Có thể mở đúng cập
+nhật trong Tiến độ và nhật ký hoặc kế hoạch trong Lộ trình và kế hoạch. Mở
+**Thông tin kỹ thuật** để xem hiện vật và nguồn gốc khả dụng. Danh sách chứa
+tối đa sáu bản ghi tiến độ gần đây, tám quan sát mỗi bản ghi và có thông báo
+khi phạm vi chỉ bao phủ một phần. Nếu báo cáo so sánh hiển thị **Chưa cấu hình**,
+mở cài đặt hồ sơ bằng chứng và cung cấp commit cơ sở chính xác.
 
 Trong Báo cáo lượt chạy, menu **Bộ lọc** chứa ô ID phép kiểm chính xác và các
-thao tác lưu, áp dụng hoặc xóa bộ lọc. Có thể chép toàn bộ ID lượt chạy từ
+thao tác lưu, áp dụng hoặc xóa bộ lọc. Thanh công cụ cho biết khi bộ lọc nâng
+cao đang được áp dụng. Có thể chép toàn bộ ID lượt chạy từ
 menu của hàng. Cột **Trạng thái** mặc định được ẩn và có thể bật lại trong
 **Cột**. Ngày hiển thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo
 UTC. Hồ sơ đã quét được lọc và sắp xếp trước khi phân trang. Khi chỉ quét
@@ -880,4 +893,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 59634271bbfb9b8c082378cad168d98463bcc31b06ba8a113f9785f019674d2c -->
+<!-- source-sha256: 8d6c18c281f7a7c57cc6bdc247fa99690c0884b981528b7b2c49459dee0c200b -->

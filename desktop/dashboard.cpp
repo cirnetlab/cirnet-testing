@@ -3141,8 +3141,24 @@ void Dashboard::renderPage()
             }
             renderedSnapshots_.insert(scroller, observations);
             content = makeDashboardPage(key, observations, vietnamese_,
-                [this](const QString &target) { navigate(target); },
-                [this](const QString &query, const QString &record) { requestDetail(query, record, true); });
+                [this, key](const QString &target) {
+                    navigate(target);
+                    if (key == "Evidence" && target == "Settings") {
+                        if (auto *profile = settings_->findChild<QLineEdit *>("workspaceProfile")) {
+                            profile->setFocus();
+                            if (auto *area = settings_->findChild<QScrollArea *>("settingsScroll"))
+                                area->ensureWidgetVisible(profile);
+                        }
+                    }
+                },
+                [this, key](const QString &query, const QString &record) {
+                    if (key == "Evidence" && query == "Roadmap") openSearchResult(query, record);
+                    else requestDetail(query, record, true);
+                },
+                [this](const QString &plan, const QString &progress) {
+                    navigate("Progress");
+                    focusProgressPlan(workspaceFor("Progress"), plan, progress);
+                });
         }
         renderedSnapshotLanguage_.insert(scroller, vietnamese_);
     } else {
@@ -3173,26 +3189,7 @@ void Dashboard::renderPage()
     }
     const bool evidencePage = key == "Evidence" && scroller == snapshotPages_.value(key);
     if (auto *previous = scroller->takeWidget()) {
-        if (evidencePage) {
-            auto *oldList = previous->findChild<QListWidget *>("qualityEvidenceList");
-            auto *newList = content->findChild<QListWidget *>("qualityEvidenceList");
-            if (oldList && oldList->currentItem() && newList) {
-                const auto identity = oldList->currentItem()->data(Qt::UserRole);
-                for (int row = 0; row < newList->count(); ++row) {
-                    if (newList->item(row)->data(Qt::UserRole) != identity) continue;
-                    newList->setCurrentRow(row);
-                    const int position = oldList->verticalScrollBar()->value();
-                    QTimer::singleShot(0, newList, [newList, position] {
-                        auto *scroll = newList->verticalScrollBar();
-                        scroll->setValue(position);
-                        const auto *item = newList->currentItem();
-                        if (item && !newList->viewport()->rect().intersects(newList->visualItemRect(item)))
-                            newList->scrollToItem(item);
-                    });
-                    break;
-                }
-            }
-        }
+        if (evidencePage) restoreQualityEvidenceSelection(previous, content);
         previous->hide();
         previous->deleteLater();
     }
@@ -3889,8 +3886,12 @@ void Dashboard::updateChrome()
             message += label("  ·  No records available", "  ·  Chưa có hồ sơ");
         } else {
             bool available = true;
-            for (const auto &entry : sections)
-                available &= entry.toObject().value("status") == "PASS";
+            for (const auto &entry : sections) {
+                const auto item = entry.toObject();
+                if (key == "Evidence" && item.value("id") == "Evidence report" && item.value("availability") == "not-configured")
+                    continue;
+                available &= item.value("status") == "PASS";
+            }
             if (!available)
                 message += label("  ·  Some data is unavailable", "  ·  Một số dữ liệu chưa khả dụng");
         }
@@ -4250,15 +4251,18 @@ void Dashboard::applyAppearance()
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
         QLabel#badge[severity="critical"] { color: @bad@; }
-        QListWidget#qualityEvidenceList, QScrollArea#qualityEvidenceDetail, QWidget#qualityEvidenceSurface {
+        QListWidget#qualityEvidenceList, QListWidget#qualityComparisonList,
+        QScrollArea#qualityEvidenceDetail, QWidget#qualityEvidenceSurface {
             background: @panel@; border: 0;
         }
         QFrame#qualityEvidenceApplicability { background: @soft@; border: 1px solid @line@; border-radius: 7px; }
-        QListWidget#qualityEvidenceList::item {
+        QListWidget#qualityEvidenceList::item, QListWidget#qualityComparisonList::item {
             border: 0; border-left: 3px solid transparent; border-bottom: 1px solid @line@;
         }
-        QListWidget#qualityEvidenceList::item:hover { background: @soft@; }
-        QListWidget#qualityEvidenceList::item:selected { background: @selection@; border-left-color: @accent@; }
+        QListWidget#qualityEvidenceList::item:hover, QListWidget#qualityComparisonList::item:hover { background: @soft@; }
+        QListWidget#qualityEvidenceList::item:selected, QListWidget#qualityComparisonList::item:selected {
+            background: @selection@; border-left-color: @accent@;
+        }
         QSplitter::handle { background: transparent; }
         QSplitter::handle:hover { background: @line@; border-radius: 4px; }
         QLineEdit, QComboBox, QPushButton, QToolButton#settingsAdvanced, QToolButton#planningGitDetails,

@@ -98,7 +98,7 @@ private:
     QList<QTextBrowser *> reportSections_;
     QLabel *reportTitle_ = nullptr, *reportMeta_ = nullptr, *pageCount_ = nullptr, *selectionCount_ = nullptr, *baselineStatus_ = nullptr;
     QPushButton *reportBack_ = nullptr, *reportCopy_ = nullptr, *reportExport_ = nullptr, *baselineRefresh_ = nullptr;
-    QString workload_;
+    QString workload_, legacyMonitorVerdict_;
     QPointer<DashboardProcess> baselineRead_;
     QString baselineCandidate_;
     int sortColumn_ = 3;

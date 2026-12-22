@@ -6929,9 +6929,10 @@ public:
         if (!detail_.isEmpty()) rebuildDetail();
     }
 
-    void focusPlan(const QString &plan)
+    void focusPlan(const QString &plan, const QString &progress)
     {
         setSourceMode(false);
+        pendingProgress_ = progress.isEmpty() ? QString{} : plan + '/' + progress;
         {
             const QSignalBlocker pauseRepository(repository_), pauseDate(period_), pauseStatus(verdict_),
                 pauseSearch(search_), pausePlan(plan_);
@@ -6944,7 +6945,8 @@ public:
             plan_->setCurrentIndex(plan_->findData(plan));
         }
         renderTimeline();
-        if (!loaded_) refresh(DashboardLoad::Foreground, false);
+        if (!loaded_ || !pendingProgress_.isEmpty())
+            refresh(DashboardLoad::Foreground, !pendingProgress_.isEmpty());
     }
 
     void synchronize(const QString &basis)
@@ -7005,6 +7007,7 @@ public:
             const auto metrics = snapshot.value("planningState").toObject().value("planMetrics").toArray();
             error_.clear();
             if (loaded_ && payload_ == updates && metrics_ == metrics) {
+                pendingProgress_.clear();
                 updateStatus();
                 return;
             }
@@ -7039,6 +7042,7 @@ public:
                 loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), developmentRepositories_);
                 renderTimeline();
             }
+            pendingProgress_.clear();
             updateStatus();
         }, {}, {}, loading);
     }
@@ -7619,7 +7623,7 @@ private:
     {
         const bool restoring = std::exchange(restoreMode_, false);
         const auto &mode = modesState_[sourceMode()];
-        const auto selected = restoring ? mode.selection : rowKey(detail_);
+        const auto selected = !pendingProgress_.isEmpty() ? pendingProgress_ : restoring ? mode.selection : rowKey(detail_);
         const int scroll = restoring ? mode.timelineScroll : updates_->verticalScrollBar()->value();
         const auto query = search_->text().trimmed();
         const auto repository = repository_->currentData().toString();
@@ -7720,6 +7724,10 @@ private:
         updates_->setCurrentItem(restore ? restore : first);
         updates_->setUpdatesEnabled(true);
         updates_->verticalScrollBar()->setValue(scroll);
+        if (restore && !pendingProgress_.isEmpty()) {
+            pendingProgress_.clear();
+            updates_->scrollToItem(restore);
+        }
         if (const auto *item = updates_->currentItem()) {
             const auto next = item->data(Qt::UserRole).toJsonObject();
             if (detail_ != next) {
@@ -8035,7 +8043,7 @@ private:
     QElapsedTimer observed_;
     QJsonArray payload_, metrics_;
     QHash<QString, QString> currentStates_;
-    QString snapshotBasis_, pendingBasis_;
+    QString snapshotBasis_, pendingBasis_, pendingProgress_;
     QPointer<DashboardProcess> readProcess_;
     int matching_ = 0;
     QSplitter *split_ = nullptr;
@@ -8070,9 +8078,9 @@ void refreshProgressView(QWidget *view, DashboardLoad loading, bool force)
     if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refreshWorkspace(loading, force);
 }
 
-void focusProgressPlan(QWidget *view, const QString &plan)
+void focusProgressPlan(QWidget *view, const QString &plan, const QString &progress)
 {
-    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->focusPlan(plan);
+    if (auto *workspace = dynamic_cast<ProgressView *>(view)) workspace->focusPlan(plan, progress);
 }
 
 void synchronizeProgressView(QWidget *view, const QString &basis)
