@@ -609,6 +609,21 @@ void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, 
     }
 }
 
+class PlanningDetailActionsButton final : public QPushButton {
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        QStylePainter painter(this);
+        painter.drawControl(QStyle::CE_PushButton, option);
+
+        const int size = qMin(20, qMin(width(), height()));
+        const QRect icon((width() - size) / 2, (height() - size) / 2, size, size);
+        paintPlanningIcon(&painter, icon, ActionsIcon, option.palette.color(QPalette::ButtonText));
+    }
+};
+
+
 QColor planningInk(const QWidget *widget, const char *name, const QColor &surface, const QColor &fallback)
 {
     const auto ink = widget->window()->property(name).value<QColor>();
@@ -1280,7 +1295,9 @@ private:
         bar->addStretch();
         edit_ = button(bar, copy_("Edit", "Chỉnh sửa"), "planEdit");
         approve_ = button(bar, copy_("Approve revision", "Duyệt phiên bản"), "planApprove");
-        auto *more = button(bar, QStringLiteral("⋯"), "planDetailMenu");
+        auto *more = new PlanningDetailActionsButton;
+        more->setObjectName("planDetailMenu");
+        bar->addWidget(more);
         more->setAccessibleName(copy_("Record actions", "Thao tác hồ sơ"));
         layout->addLayout(bar);
         detailTitle_ = caption({}, "panelTitle");
