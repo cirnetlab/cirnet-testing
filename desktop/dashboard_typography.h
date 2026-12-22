@@ -15,7 +15,7 @@ inline bool dashboardFontEvent(QEvent::Type type)
 int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text);
 QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, int width);
 
-class DashboardComboBox final : public QComboBox {
+class DashboardComboBox : public QComboBox {
 public:
     explicit DashboardComboBox(QWidget *parent = nullptr);
 
@@ -25,9 +25,9 @@ public:
 protected:
     bool event(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    virtual QString caption() const;
 
 private:
-    QString caption() const;
     QRect captionRect(const QStyleOptionComboBox &option) const;
     QRect textRect(const QStyleOptionComboBox &option, QRect field) const;
 };

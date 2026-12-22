@@ -6727,6 +6727,20 @@ private:
 };
 
 
+class ProgressTimeZoneBox final : public DashboardComboBox {
+protected:
+    QString caption() const override
+    {
+        const auto id = currentData().toByteArray();
+        const auto zone = id == "system" ? QTimeZone::systemTimeZone() : QTimeZone(id);
+        if (!zone.isValid()) return DashboardComboBox::caption();
+        const int seconds = zone.offsetFromUtc(QDateTime::currentDateTimeUtc());
+        const int minutes = qAbs(seconds) / 60;
+        return QStringLiteral("UTC%1%2:%3")
+            .arg(seconds < 0 ? '-' : '+').arg(minutes / 60, 2, 10, QChar('0')).arg(minutes % 60, 2, 10, QChar('0'));
+    }
+};
+
 class ProgressView final : public QWidget {
 public:
     ProgressView(const DashboardConnection &connection, bool vietnamese, QSettings &preferences, QWidget *parent)
@@ -6757,6 +6771,7 @@ public:
         }
         updateModeCaptions();
         updateActivityIcons();
+        fitToolbar();
         renderTimeline();
         if (!detail_.isEmpty()) rebuildDetail();
     }
@@ -6907,13 +6922,9 @@ private:
         updateModeCaptions();
         layout->addWidget(modes_);
 
-        auto *toolbar = new DashboardControlRow;
-        const auto addControl = [toolbar](QWidget *control, int minimum, int maximum, int stretch = 1) {
-            control->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            control->setMinimumWidth(minimum);
-            control->setMaximumWidth(maximum);
-            toolbar->addWidget(control, stretch);
-        };
+        auto *toolbar = new QHBoxLayout;
+        auto *controls = new DashboardControlRow;
+        toolbar->addLayout(controls, 1);
         search_ = new QLineEdit;
         search_->setObjectName("progressSearch");
         search_->setPlaceholderText(copy_("Search updates", "Tìm cập nhật"));
@@ -6934,7 +6945,10 @@ private:
         verdict_->addItem(copy_("All statuses", "Mọi trạng thái"));
         for (const auto *state : {"in-progress", "blocked", "implemented", "verified"})
             verdict_->addItem(recordedStatus(QString::fromLatin1(state)), QString::fromLatin1(state));
-        zone_ = makeFilter("progressTimeZone", copy_("Display time zone", "Múi giờ hiển thị"));
+        zone_ = new ProgressTimeZoneBox;
+        zone_->setObjectName("progressTimeZone");
+        zone_->setAccessibleName(copy_("Display time zone", "Múi giờ hiển thị"));
+        connect(zone_, &QComboBox::currentTextChanged, zone_, &QWidget::setToolTip);
         zone_->addItem(QStringLiteral("Asia/Ho_Chi_Minh"), QByteArray(projectZoneId));
         zone_->addItem(QStringLiteral("UTC"), QByteArray("UTC"));
         zone_->addItem(copy_("System time zone", "Múi giờ hệ thống"), QByteArray("system"));
@@ -6943,15 +6957,14 @@ private:
             zone_->addItem(QString::fromUtf8(saved), saved);
         zone_->setCurrentIndex(qMax(0, zone_->findData(saved)));
 
-        addControl(search_, 155, 380, 2);
-        addControl(repository_, 158, 240);
-        addControl(period_, 115, 165);
-        addControl(plan_, 130, 260);
-        addControl(verdict_, 150, 210);
-        addControl(zone_, 180, 275, 2);
-        toolbar->addStretch();
+        for (auto *control : QList<QWidget *>{search_, repository_, period_, zone_, plan_, verdict_})
+            controls->addWidget(control);
+        controls->addStretch();
         refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
+        toolbar->setAlignment(refresh_, Qt::AlignTop);
         layout->addLayout(toolbar);
+        toolbarReady_ = true;
+        fitToolbar();
 
         auto *scope = new DashboardControlRow;
         status_ = caption({}, "progressStatus");
@@ -7145,15 +7158,46 @@ private:
     }
 
 
+    void fitToolbar()
+    {
+        const QFontMetrics metrics(font());
+        const int height = qMax(search_->sizeHint().height(), refresh_->sizeHint().height());
+        const auto widthFor = [&](const QComboBox *box, int minimum, int captionIndex) {
+            QStyleOptionComboBox option;
+            option.initFrom(box);
+            option.rect = QRect(0, 0, 320, height);
+            const auto field = box->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                           QStyle::SC_ComboBoxEditField, box);
+            const int chrome = option.rect.width() - field.width() + 8;
+            return qMax(minimum, QFontMetrics(box->font()).horizontalAdvance(box->itemText(captionIndex)) + chrome);
+        };
+        const int repository = widthFor(repository_, 158, 0);
+        const int date = widthFor(period_, 120, period_->findData(customPeriod));
+        const int plan = widthFor(plan_, 140, 0);
+        const int verdict = widthFor(verdict_, 145, verdict_->findData("verified"));
+        const int zone = qMax(145, metrics.horizontalAdvance("UTC+00:00") + 84);
+        const int room = width() - repository - date - plan - verdict - zone - refresh_->sizeHint().width() - 48;
+        const int search = room >= 320 ? 280 : qBound(180, room, 240);
+        for (const auto &[control, fieldWidth] : QList<QPair<QWidget *, int>>{
+                 {search_, search}, {repository_, repository}, {period_, date}, {zone_, zone},
+                 {plan_, plan}, {verdict_, verdict}}) {
+            control->setFixedSize(fieldWidth, height);
+        }
+        refresh_->setFixedHeight(height);
+    }
+
     void changeEvent(QEvent *event) override
     {
         QWidget::changeEvent(event);
-        if (event->type() == QEvent::PaletteChange && modes_ && searchIcon_) updateActivityIcons();
+        if (!toolbarReady_) return;
+        if (event->type() == QEvent::PaletteChange) updateActivityIcons();
+        if (dashboardFontEvent(event->type())) fitToolbar();
     }
 
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
+        if (toolbarReady_) fitToolbar();
         const auto orientation = event->size().width() < 710 ? Qt::Vertical : Qt::Horizontal;
         if (split_ && split_->orientation() != orientation) {
             split_->setOrientation(orientation);
@@ -7862,7 +7906,7 @@ private:
     QTimer searchDelay_;
     QMap<QString, QString> developmentRepositories_, sourceRepositories_;
     std::array<ModeState, 2> modesState_;
-    bool sourceLoaded_ = false, restoreMode_ = false;
+    bool sourceLoaded_ = false, restoreMode_ = false, toolbarReady_ = false;
     QList<QJsonObject> sourceRows_;
     QString sourcePath_, sourceError_;
     bool shownSource_ = false, sourceEndAligned_ = true, sourceSkipped_ = false;

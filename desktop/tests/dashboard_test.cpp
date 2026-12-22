@@ -2967,16 +2967,22 @@ void DashboardTest::progressActivity()
     QCOMPARE(modes->count(), 2);
     QVERIFY(modes->tabRect(1).right() < modes->width());
     QTRY_COMPARE(updates->count(), 3);
-    const auto rowCenter = [&window](QWidget *control) { return control->mapTo(&window, control->rect().center()).y(); };
-    int previousRight = search->mapTo(&window, search->rect().topRight()).x();
-    for (const auto *id : {"progressRepository", "progressPeriod", "progressPlan",
-                           "progressStatusFilter", "progressTimeZone", "progressRefresh"}) {
+    const auto rowCenter = [&window](const QWidget *control) { return control->mapTo(&window, control->rect().center()).y(); };
+    QVERIFY(search->width() >= 180 && search->width() <= 280);
+    QRect previous = search->geometry();
+    for (const auto *id : {"progressRepository", "progressPeriod", "progressTimeZone", "progressPlan",
+                           "progressStatusFilter"}) {
         auto *control = window.findChild<QWidget *>(id);
         QVERIFY(control && control->isVisible());
-        QVERIFY(qAbs(rowCenter(control) - rowCenter(search)) <= 1);
-        QVERIFY(control->mapTo(&window, QPoint{}).x() > previousRight);
-        previousRight = control->mapTo(&window, control->rect().topRight()).x();
+        const auto next = control->geometry();
+        QCOMPARE(next.height(), previous.height());
+        QVERIFY(next.top() > previous.bottom()
+                || (next.top() == previous.top() && next.left() > previous.right()));
+        QVERIFY(window.rect().contains(QRect(control->mapTo(&window, QPoint{}), control->size())));
+        previous = next;
     }
+    const auto *refreshControl = window.findChild<QPushButton *>("progressRefresh");
+    QVERIFY(refreshControl && qAbs(rowCenter(refreshControl) - rowCenter(search)) <= 1);
     QCOMPARE(repository->count(), 2);
     QCOMPARE(repository->itemData(1).toString(), "cirnetlab/cirnet-testing");
     QVERIFY(updates->item(1)->text().contains("Archived plan title"));
@@ -2987,7 +2993,17 @@ void DashboardTest::progressActivity()
     if (!screenshotRoot.isEmpty())
         QVERIFY(window.grab().save(QDir(screenshotRoot).filePath("development-updates-timeline.png")));
 
+    const auto sharedGeometry = [&window] {
+        QList<QRect> result;
+        for (const auto *id : {"progressSearch", "progressRepository", "progressPeriod", "progressTimeZone", "progressRefresh"}) {
+            const auto *control = window.findChild<QWidget *>(id);
+            result.append(control->geometry());
+        }
+        return result;
+    };
+    const auto wideToolbar = sharedGeometry();
     modes->setCurrentIndex(1);
+    QTRY_COMPARE(sharedGeometry(), wideToolbar);
     QVERIFY(olderButton->isVisible());
     QVERIFY(scope->text().contains("Older entries available"));
     QVERIFY(updates->isVisible() && split->widget(1)->isVisible());
@@ -3010,10 +3026,10 @@ void DashboardTest::progressActivity()
     }
 
     QTRY_VERIFY(updates->verticalScrollBar()->maximum() > 210);
-    updates->verticalScrollBar()->setValue(210);
-    auto *scrolledItem = updates->itemAt(QPoint(12, 50));
+    auto *scrolledItem = updates->item(10);
     QVERIFY(scrolledItem && scrolledItem->data(Qt::UserRole).isValid());
     updates->setCurrentItem(scrolledItem);
+    updates->scrollToItem(scrolledItem, QAbstractItemView::PositionAtTop);
     const auto scrolledOffset = scrolledItem->data(Qt::UserRole).toJsonObject().value("sourceOffset");
     const int sourceScroll = updates->verticalScrollBar()->value();
     QVERIFY(sourceScroll > 0);
@@ -3061,6 +3077,8 @@ void DashboardTest::progressActivity()
     auto *zone = window.findChild<QComboBox *>("progressTimeZone");
     QVERIFY(refresh && date && plan && reported && zone);
     QVERIFY(zone->isVisible() && !plan->isVisible() && !reported->isVisible());
+    QCOMPARE(zone->currentText(), "Asia/Ho_Chi_Minh");
+    QCOMPARE(zone->toolTip(), zone->currentText());
     refresh->click();
     const int custom = date->findData(-1);
     QVERIFY(custom > 0);
@@ -3147,6 +3165,14 @@ void DashboardTest::progressActivity()
     resizeProgress(850, 720);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(split->widget(0)->isVisible() && split->widget(1)->isVisible());
+    QCOMPARE(search->width(), 180);
+    // Let the Dashboard settle its queued sidebar layout after the window resize.
+    QTest::qWait(100);
+    const auto narrowToolbar = sharedGeometry();
+    modes->setCurrentIndex(0);
+    QTRY_COMPARE(sharedGeometry(), narrowToolbar);
+    modes->setCurrentIndex(1);
+    QTRY_COMPARE(sharedGeometry(), narrowToolbar);
     for (auto *control : {static_cast<QWidget *>(search), static_cast<QWidget *>(repository),
                           static_cast<QWidget *>(date), static_cast<QWidget *>(zone), static_cast<QWidget *>(refresh)})
         QVERIFY(window.rect().contains(QRect(control->mapTo(&window, QPoint{}), control->size())));
