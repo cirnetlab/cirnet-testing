@@ -4368,8 +4368,6 @@ void Dashboard::applyAppearance()
         QDialog { background: @panel@; }
         QDialog#progressDateRange QLabel#progressDateLabel { color: @ink@; font-weight: 650; }
         QDialog#progressDateRange QLabel#progressDateError { color: @bad@; }
-        QFrame#activityDateRange { background: @panel@; border: 1px solid @line@; border-radius: 8px; }
-        QLabel#activityDateRangeTitle { color: @ink@; font-weight: 650; }
         QLabel#activityDateRangeError { color: @bad@; }
         QDateEdit[dashboardRangeDate="true"] {
             background: @soft@; color: @ink@; border: 1px solid @line@; border-radius: 7px;

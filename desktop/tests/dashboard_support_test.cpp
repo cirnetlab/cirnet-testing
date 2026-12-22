@@ -1714,7 +1714,7 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(!monitorPage->findChild<QLabel *>("activityPageCount")->isVisible());
     QVERIFY(!monitorPage->findChild<QLabel *>("activitySelectionCount")->isVisible());
     auto *monitorPeriod = monitorPage->findChild<QComboBox *>("activityPeriod");
-    QVERIFY(monitorPeriod && monitorPeriod->isVisible() && !monitorPeriod->itemIcon(0).isNull());
+    QVERIFY(monitorPeriod && monitorPeriod->isVisible());
     QVERIFY(monitorSearch->width() >= 180 && monitorSearch->width() <= 280);
     QVERIFY(hasVisibleText(*monitorPage, vi ? QString::fromUtf8("Chỉ quét một phần") : QStringLiteral("Partial scan")));
     const auto lifecycleSummary = monitorPage->findChild<QLabel *>("activitySummary");
@@ -1735,6 +1735,16 @@ void DashboardSupportTest::nativeReports()
     last->setDate(QDate(2025, 4, 3));
     monitorPeriod->setCurrentIndex(monitorPeriod->findData("custom"));
     QVERIFY(first->isVisible() && last->isVisible());
+    for (const auto *page : {reports, monitorPage}) {
+        const auto *dateFilter = page->findChild<QComboBox *>("activityPeriod");
+        QVERIFY(dateFilter);
+        for (int index = 0; index < dateFilter->count(); ++index)
+            QVERIFY(dateFilter->itemIcon(index).isNull());
+        QVERIFY(!page->findChild<QLabel *>("activityDateRangeTitle"));
+        const auto *toLabel = page->findChild<QLabel *>("activityDateToLabel");
+        QVERIFY(toLabel);
+        QCOMPARE(toLabel->text(), vi ? QString::fromUtf8("Đến ngày") : QStringLiteral("To"));
+    }
     QVERIFY(!monitorFilters->accessibleName().contains("1"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 0, 45000);
     QVERIFY(screenshot(window, output, "run-monitoring-date-range.png"));
@@ -1795,7 +1805,7 @@ void DashboardSupportTest::nativeReports()
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 45000);
     QCOMPARE(runIdAt(0), candidate);
     QVERIFY(!pagination->isVisible());
-    QVERIFY(from->isVisible() && to->isVisible() && !period->itemIcon(0).isNull());
+    QVERIFY(from->isVisible() && to->isVisible());
     QVERIFY(screenshot(window, output, "run-reports-date-range.png"));
     from->setDate(QDate(2025, 4, 2));
     QTRY_VERIFY(hasVisibleText(window, vi ? QString::fromUtf8("Ngày bắt đầu phải") : QStringLiteral("From must be")));

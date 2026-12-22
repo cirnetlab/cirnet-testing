@@ -80,7 +80,7 @@ public:
         QStyleOptionComboBox option;
         initStyleOption(&option);
         size.setWidth(qMax(QComboBox::sizeHint().width(), style()->sizeFromContents(
-            QStyle::CT_ComboBox, &option, QSize(widest + 4 + (option.currentIcon.isNull() ? 0 : iconSize().width() + 6), size.height()), this).width()));
+            QStyle::CT_ComboBox, &option, QSize(widest + 4, size.height()), this).width()));
         return size;
     }
 
@@ -345,17 +345,10 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     period_->setObjectName("activityPeriod");
     repositoryFilter_ = new ReportFilterCombo(true);
     repositoryFilter_->setObjectName("activityRepositoryFilter");
-    customDates_ = new QFrame;
-    customDates_->setObjectName("activityDateRange");
-    customDates_->setMaximumWidth(440);
-    auto *range = new QVBoxLayout(customDates_);
-    range->setContentsMargins(12, 9, 12, 11);
-    range->setSpacing(6);
-    auto *rangeTitle = new QLabel;
-    rangeTitle->setObjectName("activityDateRangeTitle");
-    range->addWidget(rangeTitle);
-    auto *dates = new DashboardControlRow;
-    range->addLayout(dates);
+    customDates_ = new QWidget;
+    customDates_->setMaximumWidth(416);
+    auto *dates = new DashboardControlRow(customDates_);
+    dates->setContentsMargins(0, 0, 0, 0);
     from_ = new QDateEdit(QDateTime::currentDateTimeUtc().date());
     from_->setObjectName("activityDateFrom");
     to_ = new QDateEdit(QDateTime::currentDateTimeUtc().date());
@@ -929,8 +922,6 @@ void DashboardActivity::retranslate(bool vietnamese)
     replace(period_, {{text("Any date", "Mọi ngày"), {}}, {text("Today", "Hôm nay"), "1"},
         {text("Last 7 days", "7 ngày qua"), "7"}, {text("Last 30 days", "30 ngày qua"), "30"},
         {text("Custom dates", "Khoảng ngày"), "custom"}});
-    const auto dateIcon = dashboardMenuIcon(DashboardGlyph::Calendar, *period_);
-    for (int i = 0; i < period_->count(); ++i) period_->setItemIcon(i, dateIcon);
     const QLocale dateLocale(vietnamese_ ? QLocale::Vietnamese : QLocale::English);
     for (auto *field : {from_, to_}) {
         field->setLocale(dateLocale);
@@ -939,7 +930,7 @@ void DashboardActivity::retranslate(bool vietnamese)
     }
     repositoryFilter_->setAccessibleName(text("Repository filter", "Lọc kho mã"));
     from_->setAccessibleName(text("From date (UTC)", "Từ ngày (UTC)"));
-    to_->setAccessibleName(text("Through date (UTC)", "Đến ngày (UTC)"));
+    to_->setAccessibleName(text("To date (UTC)", "Đến ngày (UTC)"));
     setRepositoryChoices(registeredRepositories_);
     refresh_->setAccessibleName(text("Refresh", "Làm mới"));
     refresh_->setToolTip(refresh_->accessibleName());
@@ -952,9 +943,8 @@ void DashboardActivity::retranslate(bool vietnamese)
     next_->setAccessibleName(text("Next page", "Trang sau"));
     next_->setToolTip(next_->accessibleName());
     rangeError_->setText(text("From must be on or before To (UTC).", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc (UTC)."));
-    customDates_->findChild<QLabel *>("activityDateRangeTitle")->setText(text("Custom date range · UTC", "Khoảng ngày tùy chỉnh · UTC"));
     customDates_->findChild<QLabel *>("activityDateFromLabel")->setText(text("From", "Từ ngày"));
-    customDates_->findChild<QLabel *>("activityDateToLabel")->setText(text("Through", "Đến hết ngày"));
+    customDates_->findChild<QLabel *>("activityDateToLabel")->setText(text("To", "Đến ngày"));
     columns_->setText(text("Columns", "Cột"));
     columns_->setToolTip(text("Show or hide columns (Alt+C)", "Hiện hoặc ẩn cột (Alt+C)"));
     views_->setIcon(dashboardMenuIcon(DashboardGlyph::Filter, *views_));
