@@ -4205,8 +4205,8 @@ void DashboardTest::planningTree()
     const auto readableRow = [tree](QTreeWidgetItem *item) {
         tree->scrollToItem(item, QAbstractItemView::PositionAtTop);
         const auto bounds = tree->visualItemRect(item);
-        const QPoint click(bounds.left() + 55, bounds.center().y());
-        QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, click);
+        tree->setFocus();
+        tree->setCurrentItem(item, 0);
         if (tree->currentItem() != item || !item->isSelected()) return false;
         const auto image = tree->viewport()->grab().toImage();
         const auto ratio = image.devicePixelRatio();

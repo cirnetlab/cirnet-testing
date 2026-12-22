@@ -44,6 +44,7 @@
 #include <QPainter>
 #include <QPixmapCache>
 #include <QPainterPath>
+#include <QPolygonF>
 #include <QStyledItemDelegate>
 #include <QTimeZone>
 #include <QPlainTextEdit>
@@ -569,7 +570,7 @@ public:
     }
 };
 
-enum PlanningIcon { LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon, PlanIcon, RightIcon, DownIcon, ActionsIcon };
+enum PlanningIcon { LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon, PlanIcon, ActionsIcon };
 
 void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, const QColor &ink)
 {
@@ -580,7 +581,6 @@ void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, 
         "M4 18V2 M4 4c5-5 8 4 13 0v9c-5 4-8-5-13 0",
         "M6 5h12 M6 10h12 M6 15h12 M2 5h.1 M2 10h.1 M2 15h.1",
         "M6 4H4v14h12V4h-2 M7 2h6v4H7z M7 10h6 M7 14h6",
-        "M8 5l5 5-5 5", "M5 8l5 5 5-5",
         "M4 10h.1 M10 10h.1 M16 10h.1"
     };
     const auto dpr = painter->device()->devicePixelRatioF();
@@ -601,7 +601,7 @@ void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, 
     } else {
         // The minimal Qt installation may omit the SVG image plugin.
         static constexpr std::array fallback{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
-            DashboardGlyph::List, DashboardGlyph::Evidence, DashboardGlyph::Chevron, DashboardGlyph::Chevron};
+            DashboardGlyph::List, DashboardGlyph::Evidence};
         if (icon != ActionsIcon) dashboardOutlineIcon(fallback[icon], ink).paint(painter, area);
         else {
             painter->save();
@@ -729,7 +729,9 @@ QRect planningActionRect(const QRect &cell, const QFontMetrics &metrics)
 
 class PlanningTree final : public QTreeWidget {
 public:
-    explicit PlanningTree(bool refine) : refine_(refine) {}
+    explicit PlanningTree(bool refine) : refine_(refine) {
+        if (refine_) setExpandsOnDoubleClick(false);
+    }
 
     std::function<void(const QString &, const QPoint &)> showActions;
     bool rowHovered(const QModelIndex &index) const { return hoveredRecord_ == index.siblingAtColumn(RecordColumn); }
@@ -765,8 +767,9 @@ protected:
         const int step = rtl ? -indentation() : indentation();
         const int edge = rtl ? rect.left() : rect.right() + 1;
         const int middle = rect.center().y();
-        const int branch = edge - step / 2;
-        const bool group = model()->hasChildren(index);
+        const auto target = disclosureRect(edge, rect);
+        const int branch = target.x() + target.width() / 2;
+        const bool group = hasVisibleChildren(index);
         const bool expanded = isExpanded(index);
         const bool selected = selectionModel()->isSelected(index);
         const bool hovered = hoveredRecord_ == index;
@@ -783,16 +786,24 @@ protected:
         if (index.parent().isValid()) {
             int x = branch - step;
             painter->drawLine(x, rect.top(), x, hasFollowingSibling(index) ? rect.bottom() : middle);
-            painter->drawLine(x, middle, group ? branch - (rtl ? -6 : 6) : edge - (rtl ? -2 : 2), middle);
+            painter->drawLine(x, middle, group ? branch - (rtl ? -1 : 1) * chevronRadius(target) - (rtl ? -2 : 2) : edge - (rtl ? -2 : 2), middle);
             for (auto parent = index.parent(); parent.parent().isValid(); parent = parent.parent()) {
                 x -= step;
                 if (hasFollowingSibling(parent)) painter->drawLine(x, rect.top(), x, rect.bottom());
             }
         }
         if (group) {
-            if (expanded) painter->drawLine(branch, middle + 7, branch, rect.bottom());
+            const qreal radius = chevronRadius(target);
+            if (expanded) painter->drawLine(branch, middle + int(std::ceil(radius)) + 3, branch, rect.bottom());
             const auto ink = planningInk(this, "dashboardChartAccent", surface, colors.color(QPalette::Text));
-            paintPlanningIcon(painter, QRect(branch - 7, middle - 7, 14, 14), expanded ? DownIcon : RightIcon, ink);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(QPen(ink, qMax(1.4, radius / 3.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPolygonF chevron = expanded
+                ? QPolygonF{{-radius, -radius / 2}, {0, radius / 2}, {radius, -radius / 2}}
+                : QPolygonF{{-radius / 2, -radius}, {radius / 2, 0}, {-radius / 2, radius}};
+            painter->translate(branch, middle);
+            if (rtl && !expanded) painter->scale(-1, 1);
+            painter->drawPolyline(chevron);
         }
         painter->restore();
     }
@@ -817,7 +828,13 @@ protected:
     }
 
     void mousePressEvent(QMouseEvent *event) override {
-        const auto action = actionAt(event->position().toPoint());
+        const auto position = event->position().toPoint();
+        if (refine_ && event->button() == Qt::LeftButton && inBranchMargin(position)) {
+            branchPressed_ = true;
+            pressedBranch_ = disclosureAt(position);
+            return;
+        }
+        const auto action = actionAt(position);
         if (refine_ && event->button() == Qt::LeftButton && action.isValid()) {
             pressedAction_ = action;
             setFocus(Qt::MouseFocusReason);
@@ -829,6 +846,13 @@ protected:
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override {
+        if (branchPressed_ && event->button() == Qt::LeftButton) {
+            branchPressed_ = false;
+            const auto branch = std::exchange(pressedBranch_, QPersistentModelIndex{});
+            if (branch.isValid() && branch == disclosureAt(event->position().toPoint()))
+                setExpanded(branch, !isExpanded(branch));
+            return;
+        }
         if (pressedAction_.isValid() && event->button() == Qt::LeftButton) {
             const auto action = pressedAction_;
             pressedAction_ = QPersistentModelIndex{};
@@ -853,11 +877,40 @@ protected:
     }
 
     void mouseDoubleClickEvent(QMouseEvent *event) override {
-        if (refine_ && indexAt(event->position().toPoint()).column() == ActionColumn) return;
+        if (refine_ && event->button() == Qt::LeftButton) return;
         QTreeWidget::mouseDoubleClickEvent(event);
     }
 
 private:
+    QRect disclosureRect(int edge, const QRect &row) const {
+        const int width = indentation();
+        const int left = layoutDirection() == Qt::RightToLeft ? edge : edge - width;
+        return {left, row.top(), width, row.height()};
+    }
+
+    qreal chevronRadius(const QRect &target) const {
+        return qBound(3.5, fontMetrics().height() * 0.26, qMax(3.5, qMin(target.width(), target.height()) / 3.0));
+    }
+
+    bool hasVisibleChildren(const QModelIndex &index) const {
+        for (int row = 0; row < model()->rowCount(index); ++row)
+            if (!isRowHidden(row, index)) return true;
+        return false;
+    }
+
+    bool inBranchMargin(const QPoint &position) const {
+        const auto index = indexAt(position);
+        return index.column() == RecordColumn && !visualRect(index).contains(position);
+    }
+
+    QModelIndex disclosureAt(const QPoint &position) const {
+        const auto index = indexAt(position);
+        if (index.column() != RecordColumn || !hasVisibleChildren(index)) return {};
+        const auto row = visualRect(index);
+        const int edge = layoutDirection() == Qt::RightToLeft ? row.right() + 1 : row.left();
+        return disclosureRect(edge, row).contains(position) ? index : QModelIndex{};
+    }
+
     QModelIndex actionAt(const QPoint &position) const {
         const auto index = indexAt(position);
         return index.column() == ActionColumn && planningActionRect(visualRect(index), fontMetrics()).contains(position)
@@ -865,7 +918,8 @@ private:
     }
 
     bool refine_;
-    QPersistentModelIndex hoveredRecord_, hoveredAction_, pressedAction_, openAction_;
+    bool branchPressed_ = false;
+    QPersistentModelIndex hoveredRecord_, hoveredAction_, pressedAction_, openAction_, pressedBranch_;
 };
 
 class PlanningRows final : public QStyledItemDelegate {
@@ -906,10 +960,6 @@ public:
             painter->setPen(tree_->window()->property("planningDivider").value<QColor>());
             painter->drawLine(cell.rect.bottomLeft(), cell.rect.bottomRight());
             area = cell.rect.adjusted(10, 0, -8, 0);
-            if (focused && index.column() != ActionColumn) {
-                painter->setPen(tree_->window()->property("dashboardChartAccent").value<QColor>());
-                painter->drawLine(cell.rect.bottomLeft(), cell.rect.bottomRight());
-            }
         } else {
             style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
         }
@@ -1248,7 +1298,11 @@ private:
             else if (!recovery_) catalog_->openActions(catalog_->currentIndex());
         };
         connect(catalog_, &QTreeWidget::itemActivated, this, activate);
-        if (recovery_) {
+        if (!recovery_) {
+            connect(catalog_, &QTreeWidget::itemClicked, this, [open](auto *item, int column) {
+                if (column != ActionColumn) open(item);
+            });
+        } else {
             auto *space = new QShortcut(QKeySequence(Qt::Key_Space), catalog_);
             connect(space, &QShortcut::activated, this, [this, open] { open(catalog_->currentItem()); });
             connect(catalog_, &QTreeWidget::itemClicked, this, [this](auto *item, int column) {

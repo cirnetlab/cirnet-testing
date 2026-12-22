@@ -854,8 +854,35 @@ void DashboardSupportTest::nativePlanningLayouts()
             QTRY_VERIFY(list->width() > 900);
             QTRY_VERIFY(row("nv-005") && list->visualItemRect(row("nv-005")).isValid());
             QVERIFY(screenshot(window, output, "list-" + tag + "-wide.png"));
-            openPlanningRow(list, row("development-management-cutover"));
-            QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible(), 30000);
+            auto *backToList = detail->findChild<QPushButton *>("planBack");
+            QVERIFY(backToList);
+            for (const auto &size : {QSize(1080, 720), QSize(1680, 850)}) {
+                window.resize(size);
+                QCoreApplication::processEvents();
+                for (const auto &id : {"cirnet-development", "open-context-records"}) {
+                    auto *group = row(id);
+                    QVERIFY(group && group->isExpanded());
+                    list->scrollToItem(group);
+                    const auto bounds = list->visualItemRect(group);
+                    const QPoint arrow(bounds.left() - list->indentation() / 2, bounds.center().y());
+                    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, arrow);
+                    QVERIFY(!group->isExpanded() && !detail->isVisible());
+                    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, arrow);
+                    QVERIFY(group->isExpanded() && !detail->isVisible());
+                }
+            }
+            for (const auto &id : {"cirnet-development", "open-context-records", "development-management-cutover"}) {
+                auto *record = row(id);
+                QVERIFY(record);
+                list->scrollToItem(record);
+                const auto bounds = list->visualItemRect(record);
+                const QPoint title(bounds.left() + 55, bounds.center().y());
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, title);
+                QTRY_VERIFY_WITH_TIMEOUT(detail->isVisible() && backToList->isEnabled(), 30000);
+                QVERIFY(hasVisibleText(*detail, QString::fromLatin1(id)));
+                QVERIFY(row("cirnet-development")->isExpanded() && row("open-context-records")->isExpanded());
+                if (QString::fromLatin1(id) != "development-management-cutover") backToList->click();
+            }
             QVERIFY(!window.findChild<QWidget *>("planEditorView"));
             QVERIFY(screenshot(window, output, "detail-" + tag + ".png"));
             auto *tabs = detail->findChild<QTabWidget *>("planDetailTabs");
