@@ -1182,6 +1182,7 @@ protected:
         if (!catalog_) return;
         fitDetailColumns();
         if (!recovery_) {
+            fitPlanningFilters();
             // Measure after the layout applies the new viewport geometry and font.
             QTimer::singleShot(0, this, &PlanningWorkspace::fitPlanningColumns);
             return;
@@ -1195,8 +1196,12 @@ protected:
 
     void changeEvent(QEvent *event) override {
         QWidget::changeEvent(event);
-        if (catalog_ && !recovery_ && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange))
-            QTimer::singleShot(0, this, &PlanningWorkspace::fitPlanningColumns);
+        if (catalog_ && !recovery_ && dashboardFontEvent(event->type())) {
+            QTimer::singleShot(0, this, [this] {
+                fitPlanningFilters();
+                fitPlanningColumns();
+            });
+        }
     }
 
     void showEvent(QShowEvent *event) override {
@@ -1213,6 +1218,35 @@ protected:
     }
 
 private:
+    void fitPlanningFilters() {
+        if (recovery_) return;
+        const int spacing = planningFilters_->spacing();
+        int space = width();
+        bool resized = false;
+        const auto resize = [&resized](QWidget *control, int width) {
+            if (control->minimumWidth() == width && control->maximumWidth() == width) return;
+            control->setFixedWidth(width);
+            resized = true;
+        };
+        for (auto *box : {repositoryFilter_, typeFilter_, stateFilter_, approvalFilter_, sort_}) {
+            QStyleOptionComboBox option;
+            option.initFrom(box);
+            option.rect = QRect(0, 0, 320, box->sizeHint().height());
+            const auto field = box->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                           QStyle::SC_ComboBoxEditField, box);
+            const int chrome = option.rect.width() - field.width() + 10;
+            int textWidth = 0;
+            const int count = box == repositoryFilter_ ? qMin(2, box->count()) : box->count();
+            for (int i = 0; i < count; ++i)
+                textWidth = qMax(textWidth, box->fontMetrics().horizontalAdvance(box->itemText(i)));
+            const int width = qMax(box == repositoryFilter_ ? 165 : 120, textWidth + chrome);
+            resize(box, width);
+            if (!box->isHidden()) space -= width + spacing;
+        }
+        resize(search_, qBound(160, space - spacing, 280));
+        if (resized) planningFilters_->invalidate();
+    }
+
     void fitPlanningColumns() {
         auto *header = catalog_->header();
         const auto metrics = catalog_->fontMetrics();
@@ -1249,13 +1283,17 @@ private:
         purge_->hide();
         layout->addLayout(actions);
         auto *filters = new DashboardControlRow;
+        planningFilters_ = filters;
         filters->setSpacing(7);
         search_ = new QLineEdit;
         search_->setObjectName("planSearch");
         search_->setClearButtonEnabled(true);
-        search_->setPlaceholderText(copy_("Search title, ID or repository", "Tìm tiêu đề, ID hoặc kho mã"));
+        search_->setPlaceholderText(recovery_ ? copy_("Search title, ID or repository", "Tìm tiêu đề, ID hoặc kho mã")
+                                               : copy_("Search records", "Tìm hồ sơ"));
+        search_->setToolTip(copy_("Search by title, ID or repository", "Tìm theo tiêu đề, ID hoặc kho mã"));
         search_->setAccessibleName(copy_("Search planning records", "Tìm hồ sơ kế hoạch"));
-        filters->addWidget(search_, 1);
+        if (!recovery_) search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
+        filters->addWidget(search_, recovery_ ? 1 : 0);
         repositoryFilter_ = new DashboardComboBox;
         repositoryFilter_->setObjectName("planRepositoryFilter");
         repositoryFilter_->setMinimumContentsLength(12);
@@ -1268,7 +1306,7 @@ private:
         typeFilter_->addItem(copy_("Milestones", "Mốc"), "milestone");
         typeFilter_->addItem(copy_("Development plans", "Kế hoạch phát triển"), "plan");
         filters->addWidget(typeFilter_);
-        auto *secondary = new DashboardControlRow;
+        auto *secondary = recovery_ ? new DashboardControlRow : filters;
         secondary->setSpacing(7);
         stateFilter_ = new DashboardComboBox;
         stateFilter_->setObjectName("planStatusFilter");
@@ -1294,28 +1332,8 @@ private:
         sort_->addItem(copy_("Recently saved", "Lưu gần đây"), "latest");
         secondary->addWidget(sort_);
         secondary->addStretch();
-        if (recovery_) {
-            layout->addLayout(filters);
-            layout->addLayout(secondary);
-        } else {
-            moreFilters_ = new QToolButton;
-            moreFilters_->setObjectName("planMoreFilters");
-            moreFilters_->setCheckable(true);
-            moreFilters_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            setDashboardDisclosureIcon(moreFilters_, false);
-            filters->addWidget(moreFilters_);
-            layout->addLayout(filters);
-            auto *options = new QWidget;
-            auto *optionsLayout = new QVBoxLayout(options);
-            optionsLayout->setContentsMargins(0, 0, 0, 0);
-            optionsLayout->addLayout(secondary);
-            layout->addWidget(options);
-            options->hide();
-            connect(moreFilters_, &QToolButton::toggled, options, [this, options](bool expanded) {
-                options->setVisible(expanded);
-                setDashboardDisclosureIcon(moreFilters_, expanded);
-            });
-        }
+        layout->addLayout(filters);
+        if (recovery_) layout->addLayout(secondary);
         catalog_ = new PlanningTree(!recovery_);
         catalog_->setObjectName("planGroupedList");
         catalog_->setColumnCount(4);
@@ -2482,11 +2500,7 @@ QString kindName(const QString &kind) const {
         const auto stateFilter = planFilters ? stateFilter_->currentData().toString() : QString{};
         const auto approval = planFilters ? approvalFilter_->currentData().toString() : QString{};
         const auto sort = sort_->currentData().toString();
-        if (moreFilters_) {
-            const int applied = int(!stateFilter.isEmpty()) + int(!approval.isEmpty()) + int(!sort.isEmpty());
-            const auto text = copy_("Filters && sort", "Bộ lọc và sắp xếp");
-            moreFilters_->setText(applied ? QString("%1 (%2)").arg(text).arg(applied) : text);
-        }
+        fitPlanningFilters();
         auto records = planningRecords_.values();
         std::sort(records.begin(), records.end(), [&sort, archived](const auto &a, const auto &b) {
             if (!archived) {
@@ -3163,7 +3177,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
     bool busy_ = false, dirty_ = false, updating_ = false;
     QStackedWidget *views_ = nullptr;
     QWidget *listPage_ = nullptr, *detailPage_ = nullptr, *editorPage_ = nullptr;
-    QToolButton *moreFilters_ = nullptr;
+    DashboardControlRow *planningFilters_ = nullptr;
     QTabWidget *detailTabs_ = nullptr;
     std::array<QScrollArea *, 3> detailSections_{};
     QLabel *listSummary_ = nullptr;

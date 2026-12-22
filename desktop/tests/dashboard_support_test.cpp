@@ -628,9 +628,7 @@ void DashboardSupportTest::nativePlanningLifecycle()
     auto *status = window.findChild<QLabel *>("planStatus");
     auto *approval = window.findChild<QComboBox *>("planApprovalFilter");
     QVERIFY(list && filter && status && approval);
-    auto *more = window.findChild<QToolButton *>("planMoreFilters");
-    QVERIFY(more && !approval->isVisible());
-    more->click();
+    QVERIFY(!window.findChild<QToolButton *>("planMoreFilters"));
     QVERIFY(approval->isVisible());
     QCOMPARE(filter->count(), 4);
     const auto find = [&list](const QString &id) { return planningRow(list, id); };
@@ -794,12 +792,11 @@ void DashboardSupportTest::nativePlanningLayouts()
             auto *search = window.findChild<QLineEdit *>("planSearch");
             auto *status = window.findChild<QComboBox *>("planApprovalFilter");
             auto *kind = window.findChild<QComboBox *>("planTypeFilter");
-            auto *more = window.findChild<QToolButton *>("planMoreFilters");
             auto *detail = window.findChild<QWidget *>("planDetailView");
             auto *development = window.findChild<QComboBox *>("planStatusFilter");
-            QVERIFY(list && search && status && development && kind && detail && more);
-            QVERIFY(!status->isVisible());
-            more->click();
+            QVERIFY(list && search && status && development && kind && detail);
+            QVERIFY(!window.findChild<QToolButton *>("planMoreFilters"));
+            QVERIFY(status->isVisible() && development->isVisible());
             QVERIFY(!window.findChild<QWidget *>("planEditorView"));
             QVERIFY(!window.findChild<QDialog *>("planGitDialog"));
             QCOMPARE(status->itemText(0), vietnamese ? QString("Trạng thái kế hoạch") : QString("Planning state"));

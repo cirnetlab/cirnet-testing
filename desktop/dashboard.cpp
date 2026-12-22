@@ -419,10 +419,10 @@ public:
         search_->setObjectName("referenceSearch");
         search_->setClearButtonEnabled(true);
         search_->setMinimumWidth(145);
-        search_->setMaximumWidth(280);
+        search_->setMaximumWidth(320);
         search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
         toolbar->addWidget(search_, 1, Qt::AlignVCenter);
-        toolbar->addStretch(2);
+        toolbar->addStretch();
         pin_ = new QLabel;
         pin_->setObjectName("meta");
         toolbar->addWidget(pin_, 0, Qt::AlignVCenter);
@@ -3805,13 +3805,13 @@ void Dashboard::applyAppearance()
         }
         QLabel#planningSyncStatus, QLabel#planningSyncCount { font-weight: 650; color: @ink@; }
         QLabel#planningSyncBlockers { background: @soft@; color: @warn@; padding: 8px; border-radius: 8px; }
-        QToolButton#planMoreFilters, QWidget#planDetailView QToolButton {
+        QWidget#planDetailView QToolButton {
             background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 6px;
             padding: @controlPadding@;
         }
-        QToolButton#planMoreFilters:hover, QWidget#planDetailView QToolButton:hover { background: @selection@; }
-        QToolButton#planMoreFilters:checked, QWidget#planDetailView QToolButton:checked { background: @soft@; }
-        QToolButton#planMoreFilters:focus, QWidget#planDetailView QToolButton:focus { border-color: @focus@; }
+        QWidget#planDetailView QToolButton:hover { background: @selection@; }
+        QWidget#planDetailView QToolButton:checked { background: @soft@; }
+        QWidget#planDetailView QToolButton:focus { border-color: @focus@; }
 
         QTreeWidget#planGroupedList {
             background: @panel@; border: 1px solid @line@; border-radius: 6px;

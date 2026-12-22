@@ -95,9 +95,10 @@ appear alongside the hierarchy. Click the arrow to expand or collapse a
 branch. Click the record icon, title, or metadata to open it. Click elsewhere
 in the row to select it, then press Enter or Space to open it. Search and
 filters show the ancestors of matching records. Refresh preserves selection, scroll
-position and manually expanded branches. **Filters & sort** contains the
-development status, planning state and sorting controls. Repository shorthand
-and its CIRNETLAB-qualified identity share a filter.
+position and manually expanded branches. **Development status**, **Planning
+state**, and **Plan order** are on the same toolbar as Search. The status and
+planning-state filters apply when the list includes Development Plans.
+Repository shorthand and its CIRNETLAB-qualified identity share a filter.
 
 The **Milestones** and **Development Plans** tabs show only active children of
 the current record, ordered by ledger order. Each row shows the child's

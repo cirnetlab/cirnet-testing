@@ -94,9 +94,10 @@ Kế hoạch độc lập xuất hiện cùng cây phân cấp. Bấm mũi tên 
 gọn nhánh. Bấm biểu tượng, tên hoặc thông tin bên dưới tên để mở chi tiết.
 Bấm phần còn lại của hàng để chọn hồ sơ, rồi nhấn Enter hoặc Space để mở.
 Tìm kiếm và bộ lọc giữ các hồ sơ cha của kết quả phù hợp. Làm mới giữ mục chọn, vị
-trí cuộn và các nhánh đã mở thủ công. **Bộ lọc và sắp xếp** chứa các tùy
-chọn trạng thái phát triển, trạng thái kế hoạch và thứ tự. Tên ngắn và
-định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung một mục lọc.
+trí cuộn và các nhánh đã mở thủ công. **Trạng thái phát triển**, **Trạng thái
+kế hoạch** và **Thứ tự kế hoạch** nằm trên cùng thanh công cụ với ô tìm kiếm.
+Hai bộ lọc trạng thái áp dụng khi danh sách có hiển thị Kế hoạch phát triển.
+Tên ngắn và định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung một mục lọc.
 
 Tab **Mốc** và **Kế hoạch phát triển** chỉ hiện hồ sơ con đang hoạt động của
 hồ sơ đang xem, theo thứ tự trong sổ kế hoạch. Mỗi hàng hiện kho mã hoặc phạm
@@ -849,4 +850,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: ca03b6614e79a8a2d5f0f4b1fb3c38642fcb1b4e721255baaa97039165994cce -->
+<!-- source-sha256: 376679dfdbec58c60b9d915ebd90b943c6ec036af134043f610400c1f1ac5026 -->

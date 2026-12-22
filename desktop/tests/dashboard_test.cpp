@@ -124,6 +124,8 @@ private slots:
     void developmentOverview();
     void developmentOverviewProjection();
     void developmentOverviewRepositoryScope();
+    void planningToolbar_data();
+    void planningToolbar();
     void planningTree();
     void repositoryRegistry();
     void shellAndMonitoring();
@@ -2943,6 +2945,7 @@ void DashboardTest::referenceLibrary()
     auto *translation = view->findChild<QPushButton *>("referenceVietnamese");
     auto *technical = view->findChild<QToolButton *>("referenceTechnical");
     QVERIFY(tree && search && browser && splitter && english && translation && technical);
+    QCOMPARE(search->maximumWidth(), 320);
     QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains("Agent instructions"), 10000);
     QCOMPARE(tree->topLevelItemCount(), 5);
     for (int i = 0; i < 5; ++i) {
@@ -3203,6 +3206,7 @@ void DashboardTest::checkpointWorkspace()
     auto *split = view->findChild<QSplitter *>("checkpointSplitter");
     auto *refresh = view->findChild<QPushButton *>("checkpointRefresh");
     QVERIFY(rows && search && family && split && refresh);
+    QCOMPARE(search->maximumWidth(), 320);
     QVERIFY(!view->findChild<QPushButton *>("checkpointContext"));
     QTRY_COMPARE_WITH_TIMEOUT(rows->count(), 3, 10000);
     const auto requestLog = [&] {
@@ -4874,6 +4878,65 @@ void DashboardTest::developmentOverviewRepositoryScope()
     QCOMPARE(navigation->currentRow(), 0);
     QCOMPARE(requests(target, "action:Preview\n"), 0);
     QCOMPARE(requests(target, "action:Run\n"), 0);
+}
+
+void DashboardTest::planningToolbar_data()
+{
+    QTest::addColumn<bool>("vietnamese");
+    QTest::newRow("en-light") << false;
+    QTest::newRow("vi-dark") << true;
+}
+
+void DashboardTest::planningToolbar()
+{
+    QFETCH(bool, vietnamese);
+    QSettings preferences(root_.filePath(QString("planning-toolbar-%1.ini").arg(QTest::currentDataTag())), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("vietnamese", vietnamese);
+    preferences.setValue("appearance/mode", vietnamese ? "dark" : "light");
+    Dashboard window(connection_, preferences);
+    window.resize(1100, 780);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(2);
+    auto *search = window.findChild<QLineEdit *>("planSearch");
+    auto *filters = window.findChild<QComboBox *>("planRepositoryFilter");
+    auto *status = window.findChild<QComboBox *>("planStatusFilter");
+    QVERIFY(!window.findChild<QToolButton *>("planMoreFilters"));
+    auto *types = window.findChild<QComboBox *>("planTypeFilter");
+    auto *approval = window.findChild<QComboBox *>("planApprovalFilter");
+    auto *sort = window.findChild<QComboBox *>("planSort");
+    QVERIFY(search && filters && status && types && approval && sort);
+    const QList<QWidget *> toolbar{search, filters, types, status, approval, sort};
+    const auto controlBounds = [search](const QWidget *field) {
+        return QRect(field->mapTo(search->parentWidget(), QPoint{}), field->size());
+    };
+    const auto fitsToolbar = [&] {
+        for (int i = 0; i < toolbar.size(); ++i) {
+            if (!toolbar.at(i)->isVisible() || !search->parentWidget()->rect().contains(controlBounds(toolbar.at(i)))) return false;
+            for (int j = i + 1; j < toolbar.size(); ++j)
+                if (controlBounds(toolbar.at(i)).intersects(controlBounds(toolbar.at(j)))) return false;
+        }
+        return true;
+    };
+    const auto output = qEnvironmentVariable("CIRNET_PLANNING_TOOLBAR_SCREENSHOTS");
+    window.resize(1640, 780);
+    QTRY_COMPARE(search->width(), 280);
+    QTRY_VERIFY(fitsToolbar());
+    for (auto *field : toolbar) {
+        QVERIFY(field->isVisible());
+        QVERIFY(qAbs(controlBounds(field).center().y() - controlBounds(search).center().y()) <= 2);
+    }
+    if (!output.isEmpty()) QVERIFY(window.grab().save(QDir(output).filePath(QString("planning-toolbar-%1-wide.png").arg(QTest::currentDataTag()))));
+    window.resize(790, 780);
+    QTRY_VERIFY(search->width() < 280 && controlBounds(sort).top() > controlBounds(search).top());
+    QCOMPARE(search->width(), 160);
+    QTRY_VERIFY(fitsToolbar());
+    QTRY_COMPARE(controlBounds(filters).left() - controlBounds(search).right(), 8);
+    if (!output.isEmpty()) QVERIFY(window.grab().save(QDir(output).filePath(QString("planning-toolbar-%1-narrow.png").arg(QTest::currentDataTag()))));
+    types->setCurrentIndex(types->findData("roadmap"));
+    QVERIFY(!status->isVisible() && !approval->isVisible() && sort->isVisible());
+    types->setCurrentIndex(0);
 }
 
 void DashboardTest::planningTree()

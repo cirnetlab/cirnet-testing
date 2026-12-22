@@ -1433,7 +1433,7 @@ public:
         search_->setObjectName("checkpointSearch");
         search_->setClearButtonEnabled(true);
         search_->setMinimumWidth(170);
-        search_->setMaximumWidth(280);
+        search_->setMaximumWidth(320);
         searchIcon_ = search_->addAction(QIcon{}, QLineEdit::LeadingPosition);
         toolbar->addWidget(search_, 1);
         family_ = new DashboardComboBox;
