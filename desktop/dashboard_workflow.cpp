@@ -41,7 +41,6 @@
 #include <QMap>
 #include <QMessageBox>
 #include <QMenu>
-#include <QWidgetAction>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -6938,28 +6937,11 @@ private:
             verdict_->addItem(recordedStatus(QString::fromLatin1(state)), QString::fromLatin1(state));
         toolbar->addWidget(repository_, 1);
         toolbar->addWidget(period_, 1);
-        options_ = button(toolbar, copy_("Filters", "Bộ lọc"), "progressFilterOptions");
-        options_->setCheckable(true);
         toolbar->addStretch(1);
         refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
         layout->addLayout(toolbar);
 
-        filterMenu_ = new QMenu(options_);
-        filterMenu_->setObjectName("progressFilterMenu");
-        auto *advanced = new QWidget;
-        advanced->setObjectName("progressFilterFields");
-        auto *filters = new QVBoxLayout(advanced);
-        filters->setContentsMargins(12, 9, 12, 9);
-        filters->setSpacing(8);
-        planLabel_ = caption(copy_("Development plan", "Kế hoạch phát triển"), "progressFieldLabel");
-        verdictLabel_ = caption(copy_("Reported status", "Trạng thái đã báo cáo"), "progressFieldLabel");
-        planLabel_->setBuddy(plan_);
-        verdictLabel_->setBuddy(verdict_);
-        filters->addWidget(planLabel_);
-        filters->addWidget(plan_);
-        filters->addWidget(verdictLabel_);
-        filters->addWidget(verdict_);
-        zone_ = makeFilter("progressTimeZone", copy_("Time zone", "Múi giờ"));
+        zone_ = makeFilter("progressTimeZone", copy_("Display time zone", "Múi giờ hiển thị"));
         zone_->addItem(QStringLiteral("Asia/Ho_Chi_Minh"), QByteArray(projectZoneId));
         zone_->addItem(QStringLiteral("UTC"), QByteArray("UTC"));
         zone_->addItem(copy_("System time zone", "Múi giờ hệ thống"), QByteArray("system"));
@@ -6967,25 +6949,27 @@ private:
         if (zone_->findData(saved) < 0 && QTimeZone(saved).isValid())
             zone_->addItem(QString::fromUtf8(saved), saved);
         zone_->setCurrentIndex(qMax(0, zone_->findData(saved)));
-        auto *zoneLabel = caption(copy_("Display time zone", "Múi giờ hiển thị"), "progressFieldLabel");
-        zoneLabel->setBuddy(zone_);
-        filters->addWidget(zoneLabel);
-        filters->addWidget(zone_);
-        auto *filterActions = new QHBoxLayout;
-        auto *clear = button(filterActions, copy_("Clear filters", "Xóa bộ lọc"), "progressClearFilters");
-        filterActions->addStretch();
-        auto *done = button(filterActions, copy_("Done", "Xong"), "progressFiltersDone");
-        filters->addLayout(filterActions);
-        filterScroll_ = new QScrollArea;
-        filterScroll_->setObjectName("progressFilterScroll");
-        filterScroll_->setWidgetResizable(true);
-        filterScroll_->setFrameShape(QFrame::NoFrame);
-        filterScroll_->setWidget(advanced);
-        auto *filterControls = new QWidgetAction(filterMenu_);
-        filterControls->setDefaultWidget(filterScroll_);
-        filterMenu_->addAction(filterControls);
-        connect(clear, &QPushButton::clicked, this, &ProgressView::clearFilters);
-        connect(done, &QPushButton::clicked, filterMenu_, &QMenu::close);
+
+        auto *selectors = new DashboardControlRow;
+        selectors->setSpacing(8);
+        const auto addSelector = [selectors](QComboBox *combo, const QString &name, int width) {
+            auto *field = new QWidget;
+            field->setMinimumWidth(width);
+            field->setMaximumWidth(width + 70);
+            auto *column = new QVBoxLayout(field);
+            column->setContentsMargins(0, 0, 0, 0);
+            column->setSpacing(3);
+            auto *label = caption(name);
+            label->setBuddy(combo);
+            column->addWidget(label);
+            column->addWidget(combo);
+            selectors->addWidget(field, 1);
+            return field;
+        };
+        planField_ = addSelector(plan_, copy_("Development plan", "Kế hoạch phát triển"), 220);
+        verdictField_ = addSelector(verdict_, copy_("Reported status", "Trạng thái đã báo cáo"), 195);
+        addSelector(zone_, zone_->accessibleName(), 210);
+        layout->addLayout(selectors);
 
         auto *scope = new DashboardControlRow;
         status_ = caption({}, "progressStatus");
@@ -7036,14 +7020,7 @@ private:
         connect(period_, &QComboBox::activated, this, [this] {
             if (period_->currentData().toInt() == customPeriod) openDateRange();
         });
-        connect(options_, &QPushButton::toggled, this, [this](bool open) {
-            if (open) openFilters();
-            else filterMenu_->hide();
-        });
-        connect(filterMenu_, &QMenu::aboutToHide, this, [this] {
-            const QSignalBlocker paused(options_);
-            options_->setChecked(false);
-        });
+
         connect(zone_, &QComboBox::currentIndexChanged, this, [this] {
             preferences_.setValue(planningZoneKey, zone_->currentData());
             preferences_.sync();
@@ -7086,26 +7063,9 @@ private:
         modes_->setTabIcon(0, dashboardOutlineIcon(DashboardGlyph::History, sourceMode() ? ink : accent));
         modes_->setTabIcon(1, dashboardOutlineIcon(DashboardGlyph::Evidence, sourceMode() ? accent : ink));
         refresh_->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, ink));
-        options_->setIcon(dashboardOutlineIcon(DashboardGlyph::Filter, ink));
         searchIcon_->setIcon(dashboardOutlineIcon(DashboardGlyph::Search, ink));
     }
 
-    void openFilters()
-    {
-        const auto anchor = options_->mapToGlobal(QPoint(0, 0));
-        const auto available = options_->screen()->availableGeometry();
-        const int width = qMin(320, available.width() - 16);
-        const int height = qMin(filterScroll_->widget()->sizeHint().height(), available.height() - 16);
-        filterScroll_->setFixedSize(width, height);
-        filterMenu_->ensurePolished();
-        const auto size = filterMenu_->sizeHint();
-        const int x = qBound(available.left(), anchor.x() + options_->width() - size.width(),
-                             available.right() - size.width() + 1);
-        const int below = anchor.y() + options_->height() + 4;
-        const int y = below + size.height() <= available.bottom() + 1 ? below
-            : qMax(available.top(), anchor.y() - size.height() - 4);
-        filterMenu_->popup(QPoint(x, y));
-    }
 
     void restorePeriod()
     {
@@ -7176,26 +7136,6 @@ private:
         dialog->open();
     }
 
-    void clearFilters()
-    {
-        const bool source = sourceMode();
-        const bool reloadSource = source && repository_->currentIndex() != 0;
-        {
-            const QSignalBlocker pauseSearch(search_), pauseRepository(repository_), pausePlan(plan_), pauseVerdict(verdict_);
-            search_->clear();
-            repository_->setCurrentIndex(0);
-            auto &state = modesState_[source];
-            state.period = 0;
-            state.from = state.to = {};
-            restorePeriod();
-            if (!source) {
-                plan_->setCurrentIndex(0);
-                verdict_->setCurrentIndex(0);
-            }
-        }
-        if (reloadSource) loadSource(false);
-        else renderTimeline();
-    }
 
     void changeEvent(QEvent *event) override
     {
@@ -7248,9 +7188,8 @@ private:
             repository_->setCurrentIndex(qMax(0, repository_->findData(state.repository)));
         }
         restorePeriod();
-        for (auto *control : {static_cast<QWidget *>(plan_), static_cast<QWidget *>(verdict_),
-                              static_cast<QWidget *>(planLabel_), static_cast<QWidget *>(verdictLabel_)})
-            control->setVisible(!source);
+        planField_->setVisible(!source);
+        verdictField_->setVisible(!source);
         updateActivityIcons();
         restoreMode_ = true;
         refresh_->setEnabled(source || !reading_ || !foregroundRead_);
@@ -7471,11 +7410,7 @@ private:
             status_->setToolTip(source_.repository);
         }
         const auto &date = modesState_[sourceMode()];
-        const int filterCount = int(!search_->text().trimmed().isEmpty()) + int(repository_->currentIndex() > 0)
-            + int(date.period != 0) + (!sourceMode() ? int(plan_->currentIndex() > 0) + int(verdict_->currentIndex() > 0) : 0);
-        const auto filters = copy_("Filters", "Bộ lọc");
-        options_->setText(filterCount ? QStringLiteral("%1 (%2)").arg(filters).arg(filterCount) : filters);
-        filterMenu_->setAccessibleName(filters);
+
         const auto dateLabel = date.period == customPeriod
             ? copy_("%1 – %2", "%1 – %2").arg(date.from.toString(Qt::ISODate), date.to.toString(Qt::ISODate)) : QString{};
         period_->setToolTip(dateLabel);
@@ -7852,14 +7787,12 @@ private:
             for (const auto &value : observations) {
                 const auto evidence = value.toObject();
                 const auto provenance = evidence.value("provenance").toObject();
-                auto *item = new QFrame;
-                item->setObjectName("progressEvidenceItem");
-                auto *record = new QVBoxLayout(item);
-                record->setContentsMargins(6, 4, 6, 4);
-                layout->addWidget(item);
                 const auto id = evidence.value("criterionId").toString();
                 const auto result = evidence.value("result").toString();
-                auto *fields = disclosure(record, id + "  ·  " + result, "progressEvidenceToggle", "evidence/" + id);
+                auto *fields = disclosure(layout, id + "  ·  " + result, "progressEvidenceToggle", "evidence/" + id);
+                fields->parentWidget()->setObjectName("progressEvidenceContent");
+                fields->parentWidget()->setAttribute(Qt::WA_StyledBackground);
+                fields->setContentsMargins(10, 8, 10, 8);
                 addField(fields, copy_("Observation", "Quan sát"), evidence.value("observation").toString());
                 const auto applicability = evidence.value("applicable").toBool()
                     ? copy_("Matches current criterion basis", "Khớp cơ sở tiêu chí hiện tại")
@@ -7910,14 +7843,13 @@ private:
     int matching_ = 0;
     QSplitter *split_ = nullptr;
     QLineEdit *search_;
-    QPushButton *refresh_, *options_, *older_;
+    QPushButton *refresh_, *older_;
     QTabBar *modes_ = nullptr;
     QAction *searchIcon_ = nullptr;
-    QMenu *filterMenu_;
-    QScrollArea *filterScroll_;
+    QWidget *planField_, *verdictField_;
     QPointer<QDialog> dateDialog_;
     QComboBox *repository_, *plan_, *period_, *verdict_, *zone_;
-    QLabel *status_, *title_, *meta_, *reported_, *current_, *planLabel_, *verdictLabel_;
+    QLabel *status_, *title_, *meta_, *reported_, *current_;
     QListWidget *updates_;
     QScrollArea *detailScroll_;
     QTimer searchDelay_;

@@ -3285,11 +3285,10 @@ void Dashboard::applyAppearance()
         }
         QTreeWidget#planGroupedList::item { border: 0; border-bottom: 1px solid @line@; }
         QTreeWidget#planGroupedList::item:selected { background: @selection@; color: @selectionInk@; }
-        QFrame#progressDetails, QListWidget#progressUpdates, QMenu#progressFilterMenu {
+        QFrame#progressDetails, QListWidget#progressUpdates {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
         QWidget#progressDetailSurface, QScrollArea#progressDetailScroll { background: @panel@; }
-        QScrollArea#progressFilterScroll, QWidget#progressFilterFields { background: @panel@; }
         QTabBar#progressModeTabs::tab {
             background: transparent; color: @muted@; border: 0;
             border-bottom: 2px solid transparent; padding: 7px 10px;
@@ -3298,22 +3297,23 @@ void Dashboard::applyAppearance()
         QTabBar#progressModeTabs::tab:selected {
             color: @accent@; border-bottom-color: @accent@; font-weight: 650;
         }
-        QPushButton#progressFilterOptions:checked {
-            background: @selection@; color: @selectionInk@; border-color: @accent@;
-        }
         QFrame#progressDivider { background: @line@; border: 0; }
         QLabel#progressReportedStatus {
             background: @selection@; color: @selectionInk@; border-radius: 6px; padding: 3px 7px;
         }
         QLabel#progressCurrentStatus { color: @muted@; }
-        QFrame#progressEvidenceItem { background: @soft@; border: 1px solid @line@; border-radius: 6px; }
+        QWidget#progressEvidenceContent { background: @soft@; border: 1px solid @line@; border-radius: 6px; }
+        QToolButton#progressEvidenceToggle {
+            background: transparent; color: @ink@; border: 1px solid transparent; border-radius: 6px; padding: 4px 7px;
+        }
+        QToolButton#progressEvidenceToggle:hover { color: @accent@; }
         QPushButton#planBack {
             qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
             qproperty-iconSize: 18px 18px;
         }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
-        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical {
+        QToolButton#progressTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus { border-color: @focus@; }

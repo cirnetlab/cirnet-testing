@@ -77,10 +77,11 @@ Trash. **Source updates** reads the existing Storage history and also covers
 routine changes without a Development Plan. All repositories reads the shared
 history. A repository selection reads its own log. Search and date filters
 apply to the loaded range. **Custom date range** includes both selected dates
-in the display time zone. **Clear filters** resets the filters for the active
-mode and keeps the display time zone. Use **Load older updates** to extend the
-loaded range. Entries in
-older formats remain readable, with unavailable metadata left blank.
+in the display time zone. Select a development plan, reported status, or
+display time zone directly on the workspace to apply it immediately. Plan
+and status selectors are available in **Development updates**. Use **Load
+older updates** to extend the loaded range. Entries in older formats remain
+readable, with unavailable metadata left blank.
 
 For rehearsal, pass `-Isolated` with a disposable Git worktree that has a
 local commit and no origin. The Dashboard launch option `--isolated-authoring`

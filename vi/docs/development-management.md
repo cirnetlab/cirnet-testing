@@ -76,9 +76,11 @@ trong Storage, bao gồm cả thay đổi thường ngày không có Kế hoạc
 Phạm vi mọi kho mã đọc nhật ký chung. Chọn một kho mã để đọc nhật ký riêng.
 Tìm kiếm và bộ lọc ngày áp dụng cho phần dữ liệu đã tải. **Khoảng ngày tùy
 chọn** bao gồm cả ngày bắt đầu và ngày kết thúc theo múi giờ hiển thị.
-**Xóa bộ lọc** đặt lại bộ lọc của chế độ đang xem và giữ múi giờ hiển thị.
-Chọn **Tải cập nhật cũ hơn** để mở rộng phạm vi. Các dòng định dạng cũ vẫn đọc được, còn thông
-tin không có trong nhật ký được để trống.
+Chọn kế hoạch phát triển, trạng thái đã báo cáo hoặc múi giờ hiển thị ngay
+trên màn hình để áp dụng tức thì. Bộ chọn kế hoạch và trạng thái nằm trong
+**Cập nhật phát triển**. Chọn **Tải cập nhật cũ hơn** để mở rộng phạm vi.
+Các dòng định dạng cũ vẫn đọc được, còn thông tin không có trong nhật ký
+được để trống.
 
 Để diễn tập, truyền `-Isolated` với worktree Git dùng riêng, có commit cục bộ
 và không có origin. Tùy chọn khởi chạy Dashboard `--isolated-authoring` bật
@@ -847,4 +849,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 1a7841086f882d313c4f0596790e6f9e5eb55e0cd1f3d03a4b438310ab908e3b -->
+<!-- source-sha256: ca03b6614e79a8a2d5f0f4b1fb3c38642fcb1b4e721255baaa97039165994cce -->

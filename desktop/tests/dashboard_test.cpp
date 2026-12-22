@@ -3047,9 +3047,11 @@ void DashboardTest::progressActivity()
     }
     auto *refresh = window.findChild<QPushButton *>("progressRefresh");
     auto *date = window.findChild<QComboBox *>("progressPeriod");
-    auto *filters = window.findChild<QPushButton *>("progressFilterOptions");
+    auto *plan = window.findChild<QComboBox *>("progressPlan");
+    auto *reported = window.findChild<QComboBox *>("progressStatusFilter");
     auto *zone = window.findChild<QComboBox *>("progressTimeZone");
-    QVERIFY(refresh && date && filters && zone);
+    QVERIFY(refresh && date && plan && reported && zone);
+    QVERIFY(zone->isVisible() && !plan->isVisible() && !reported->isVisible());
     refresh->click();
     QVERIFY(date->width() >= 140 && date->width() <= 180);
     const int custom = date->findData(-1);
@@ -3077,17 +3079,9 @@ void DashboardTest::progressActivity()
         return names;
     };
     QCOMPARE(tasks(), QStringList({"last", "regular-change", "first"}));
-    filters->click();
-    auto *popup = window.findChild<QMenu *>("progressFilterMenu");
-    QTRY_VERIFY(popup && popup->isVisible());
-    QVERIFY(popup->screen()->availableGeometry().contains(popup->geometry()));
-    if (!screenshotRoot.isEmpty())
-        QVERIFY(popup->grab().save(QDir(screenshotRoot).filePath("progress-adaptive-filters.png")));
-    QVERIFY(!window.findChild<QComboBox *>("progressPlan")->isVisible());
     zone->setCurrentIndex(zone->findData(QByteArray("UTC")));
     QCOMPARE(tasks(), QStringList({"after", "last", "regular-change"}));
     zone->setCurrentIndex(zone->findData(QByteArray("Asia/Ho_Chi_Minh")));
-    popup->hide();
 
     search->setText("regular");
     QTRY_COMPARE(tasks(), QStringList({"regular-change"}));
@@ -3101,19 +3095,26 @@ void DashboardTest::progressActivity()
     range->findChild<QDateEdit *>("progressDateTo")->setDate(QDate(2026, 12, 16));
     range->findChild<QPushButton *>("progressApplyDates")->click();
     QCOMPARE(updates->count(), 3);
+    QVERIFY(plan->isVisible() && reported->isVisible() && zone->isVisible());
+    reported->setCurrentIndex(reported->findData("verified"));
+    QCOMPARE(updates->count(), 2);
+    const auto planId = updates->item(1)->data(Qt::UserRole).toJsonObject().value("planId").toString();
+    QVERIFY(plan->findData(planId) > 0);
+    plan->setCurrentIndex(plan->findData(planId));
+    QCOMPARE(updates->count(), 2);
+    reported->setCurrentIndex(reported->findData("implemented"));
+    QCOMPARE(updates->count(), 0);
+    plan->setCurrentIndex(0);
+    QCOMPARE(updates->count(), 2);
     modes->setCurrentIndex(1);
     QCOMPARE(search->text(), "regular");
     QCOMPARE(date->currentIndex(), custom);
     QCOMPARE(tasks(), QStringList({"regular-change"}));
-    QCOMPARE(filters->text(), "Filters (3)");
-    filters->click();
-    window.findChild<QPushButton *>("progressClearFilters")->click();
-    QCOMPARE(date->currentIndex(), 0);
-    QCOMPARE(repository->currentIndex(), 0);
-    QVERIFY(search->text().isEmpty());
-    // Closing the popup leaves the toolbar ready for keyboard navigation.
-    window.findChild<QPushButton *>("progressFiltersDone")->click();
-    QVERIFY(!popup->isVisible());
+    QVERIFY(!window.findChild<QMenu *>("progressFilterMenu"));
+    date->setCurrentIndex(0);
+    repository->setCurrentIndex(0);
+    search->clear();
+    QTRY_VERIFY(updates->count() > 2);
 
     QVERIFY(olderButton->isVisible());
     auto *navigation = window.findChild<QListWidget *>("navigation");
