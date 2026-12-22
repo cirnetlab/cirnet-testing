@@ -6908,20 +6908,21 @@ private:
         layout->addWidget(modes_);
 
         auto *toolbar = new DashboardControlRow;
+        const auto addControl = [toolbar](QWidget *control, int minimum, int maximum, int stretch = 1) {
+            control->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            control->setMinimumWidth(minimum);
+            control->setMaximumWidth(maximum);
+            toolbar->addWidget(control, stretch);
+        };
         search_ = new QLineEdit;
         search_->setObjectName("progressSearch");
         search_->setPlaceholderText(copy_("Search updates", "Tìm cập nhật"));
         search_->setAccessibleName(search_->placeholderText());
         search_->setClearButtonEnabled(true);
-        search_->setMinimumWidth(280);
-        search_->setMaximumWidth(420);
         searchIcon_ = search_->addAction(QIcon{}, QLineEdit::LeadingPosition);
-        toolbar->addWidget(search_, 2);
         repository_ = makeFilter("progressRepository", copy_("Repository", "Kho mã"));
-        repository_->setMinimumWidth(200);
-        repository_->setMaximumWidth(260);
         loadOptions(repository_, copy_("All repositories", "Mọi kho mã"), {});
-        plan_ = makeFilter("progressPlan", copy_("Plan", "Kế hoạch"));
+        plan_ = makeFilter("progressPlan", copy_("Development plan", "Kế hoạch phát triển"));
         loadOptions(plan_, copy_("All plans", "Mọi kế hoạch"), {});
         period_ = makeFilter("progressPeriod", copy_("Date", "Ngày"));
         period_->addItem(copy_("Any date", "Mọi ngày"));
@@ -6929,18 +6930,10 @@ private:
         period_->addItem(copy_("Last 7 days", "7 ngày qua"), 7);
         period_->addItem(copy_("Last 30 days", "30 ngày qua"), 30);
         period_->addItem(copy_("Custom date range", "Khoảng ngày tùy chọn"), customPeriod);
-        period_->setMinimumWidth(140);
-        period_->setMaximumWidth(180);
-        verdict_ = makeFilter("progressStatusFilter", copy_("Status", "Trạng thái"));
+        verdict_ = makeFilter("progressStatusFilter", copy_("Reported status", "Trạng thái đã báo cáo"));
         verdict_->addItem(copy_("All statuses", "Mọi trạng thái"));
         for (const auto *state : {"in-progress", "blocked", "implemented", "verified"})
             verdict_->addItem(recordedStatus(QString::fromLatin1(state)), QString::fromLatin1(state));
-        toolbar->addWidget(repository_, 1);
-        toolbar->addWidget(period_, 1);
-        toolbar->addStretch(1);
-        refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
-        layout->addLayout(toolbar);
-
         zone_ = makeFilter("progressTimeZone", copy_("Display time zone", "Múi giờ hiển thị"));
         zone_->addItem(QStringLiteral("Asia/Ho_Chi_Minh"), QByteArray(projectZoneId));
         zone_->addItem(QStringLiteral("UTC"), QByteArray("UTC"));
@@ -6950,26 +6943,15 @@ private:
             zone_->addItem(QString::fromUtf8(saved), saved);
         zone_->setCurrentIndex(qMax(0, zone_->findData(saved)));
 
-        auto *selectors = new DashboardControlRow;
-        selectors->setSpacing(8);
-        const auto addSelector = [selectors](QComboBox *combo, const QString &name, int width) {
-            auto *field = new QWidget;
-            field->setMinimumWidth(width);
-            field->setMaximumWidth(width + 70);
-            auto *column = new QVBoxLayout(field);
-            column->setContentsMargins(0, 0, 0, 0);
-            column->setSpacing(3);
-            auto *label = caption(name);
-            label->setBuddy(combo);
-            column->addWidget(label);
-            column->addWidget(combo);
-            selectors->addWidget(field, 1);
-            return field;
-        };
-        planField_ = addSelector(plan_, copy_("Development plan", "Kế hoạch phát triển"), 220);
-        verdictField_ = addSelector(verdict_, copy_("Reported status", "Trạng thái đã báo cáo"), 195);
-        addSelector(zone_, zone_->accessibleName(), 210);
-        layout->addLayout(selectors);
+        addControl(search_, 155, 380, 2);
+        addControl(repository_, 158, 240);
+        addControl(period_, 115, 165);
+        addControl(plan_, 130, 260);
+        addControl(verdict_, 150, 210);
+        addControl(zone_, 180, 275, 2);
+        toolbar->addStretch();
+        refresh_ = button(toolbar, copy_("Refresh", "Làm mới"), "progressRefresh");
+        layout->addLayout(toolbar);
 
         auto *scope = new DashboardControlRow;
         status_ = caption({}, "progressStatus");
@@ -7188,8 +7170,8 @@ private:
             repository_->setCurrentIndex(qMax(0, repository_->findData(state.repository)));
         }
         restorePeriod();
-        planField_->setVisible(!source);
-        verdictField_->setVisible(!source);
+        plan_->setVisible(!source);
+        verdict_->setVisible(!source);
         updateActivityIcons();
         restoreMode_ = true;
         refresh_->setEnabled(source || !reading_ || !foregroundRead_);
@@ -7846,7 +7828,6 @@ private:
     QPushButton *refresh_, *older_;
     QTabBar *modes_ = nullptr;
     QAction *searchIcon_ = nullptr;
-    QWidget *planField_, *verdictField_;
     QPointer<QDialog> dateDialog_;
     QComboBox *repository_, *plan_, *period_, *verdict_, *zone_;
     QLabel *status_, *title_, *meta_, *reported_, *current_;

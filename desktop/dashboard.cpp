@@ -3303,9 +3303,6 @@ void Dashboard::applyAppearance()
         }
         QLabel#progressCurrentStatus { color: @muted@; }
         QWidget#progressEvidenceContent { background: @soft@; border: 1px solid @line@; border-radius: 6px; }
-        QToolButton#progressEvidenceToggle {
-            background: transparent; color: @ink@; border: 1px solid transparent; border-radius: 6px; padding: 4px 7px;
-        }
         QToolButton#progressEvidenceToggle:hover { color: @accent@; }
         QPushButton#planBack {
             qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
@@ -3313,7 +3310,7 @@ void Dashboard::applyAppearance()
         }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
-        QToolButton#progressTechnical {
+        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus { border-color: @focus@; }

@@ -2965,9 +2965,17 @@ void DashboardTest::progressActivity()
     QVERIFY(modes && olderButton && updates && repository && search && scope && split);
     QCOMPARE(modes->count(), 2);
     QVERIFY(modes->tabRect(1).right() < modes->width());
-    QVERIFY(search->width() >= 280 && search->width() <= 420);
-    QVERIFY(repository->width() >= 200 && repository->width() <= 260);
     QTRY_COMPARE(updates->count(), 3);
+    const auto rowCenter = [&window](QWidget *control) { return control->mapTo(&window, control->rect().center()).y(); };
+    int previousRight = search->mapTo(&window, search->rect().topRight()).x();
+    for (const auto *id : {"progressRepository", "progressPeriod", "progressPlan",
+                           "progressStatusFilter", "progressTimeZone", "progressRefresh"}) {
+        auto *control = window.findChild<QWidget *>(id);
+        QVERIFY(control && control->isVisible());
+        QVERIFY(qAbs(rowCenter(control) - rowCenter(search)) <= 1);
+        QVERIFY(control->mapTo(&window, QPoint{}).x() > previousRight);
+        previousRight = control->mapTo(&window, control->rect().topRight()).x();
+    }
     QCOMPARE(repository->count(), 2);
     QCOMPARE(repository->itemData(1).toString(), "cirnetlab/cirnet-testing");
     QVERIFY(updates->item(1)->text().contains("Archived plan title"));
@@ -3053,7 +3061,6 @@ void DashboardTest::progressActivity()
     QVERIFY(refresh && date && plan && reported && zone);
     QVERIFY(zone->isVisible() && !plan->isVisible() && !reported->isVisible());
     refresh->click();
-    QVERIFY(date->width() >= 140 && date->width() <= 180);
     const int custom = date->findData(-1);
     QVERIFY(custom > 0);
     date->setCurrentIndex(custom);
@@ -3126,6 +3133,9 @@ void DashboardTest::progressActivity()
     resizeProgress(850, 720);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(split->widget(0)->isVisible() && split->widget(1)->isVisible());
+    for (auto *control : {static_cast<QWidget *>(search), static_cast<QWidget *>(repository),
+                          static_cast<QWidget *>(date), static_cast<QWidget *>(zone), static_cast<QWidget *>(refresh)})
+        QVERIFY(window.rect().contains(QRect(control->mapTo(&window, QPoint{}), control->size())));
     resizeProgress(1440, 850);
     QTRY_COMPARE(split->orientation(), Qt::Horizontal);
     const auto panes = split->sizes();
