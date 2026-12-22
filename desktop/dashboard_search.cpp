@@ -170,6 +170,7 @@ void DashboardSearch::setContext(const DashboardConnection &source, const Dashbo
         catalog_.clear();
         documents_.clear();
         documentSearchLimited_ = false;
+        indexedReferences_ = totalReferences_ = -1;
         plans_.clear();
         prepared_.clear();
         pending_.clear();
@@ -355,12 +356,17 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
         };
         documentProjection_ = new DashboardProcess(std::move(command), this);
         connect(documentProjection_, &DashboardProcess::completed, this,
-                [this, projected, partial = data.value("incomplete").toBool(), query](const auto &result) {
+                [this, projected, partial = data.value("incomplete").toBool(),
+                 indexed = data.value("indexedReferences").toInt(-1),
+                 total = data.value("referenceCatalogAvailable").toBool() ? data.value("referenceTotal").toInt(-1) : -1,
+                 query](const auto &result) {
             documentProjection_->deleteLater();
             documentProjection_.clear();
             const bool passed = result.failure == DashboardCommandResult::Failure::None;
             if (passed) documents_ = std::move(*projected);
             documentSearchLimited_ = passed && partial;
+            indexedReferences_ = passed ? indexed : -1;
+            totalReferences_ = passed ? total : -1;
             if (!passed) unavailable_.insert(query);
             if (isVisible()) search();
         });
@@ -476,7 +482,7 @@ void DashboardSearch::rebuild()
     }
     if (term.isEmpty()) {
         feedback_->setText(text("↑ ↓ Select  ·  Enter Open", "↑ ↓ Chọn  ·  Enter Mở"));
-    } else if (!pending_.isEmpty() || runLookup_ || debounce_->isActive()) {
+    } else if (!pending_.isEmpty() || runLookup_ || documentProjection_ || debounce_->isActive()) {
         feedback_->setText(text("Searching local records…", "Đang tìm trong hồ sơ cục bộ…"));
     } else if (count > matches_.size()) {
         feedback_->setText(text("Showing the first %1 matches. Refine the search.", "Đang hiện %1 kết quả đầu tiên. Hãy thu hẹp truy vấn.").arg(matches_.size()));
@@ -488,8 +494,17 @@ void DashboardSearch::rebuild()
     } else {
         feedback_->setText(text("%1 results  ·  ↑ ↓ Select  ·  Enter Open", "%1 kết quả  ·  ↑ ↓ Chọn  ·  Enter Mở").arg(count));
     }
-    if (!term.isEmpty() && documentSearchLimited_ && pending_.isEmpty() && !debounce_->isActive())
-        feedback_->setText(feedback_->text() + ' ' + text("Document content search is limited.", "Tìm nội dung tài liệu có giới hạn."));
+    if (!term.isEmpty() && pending_.isEmpty() && !documentProjection_ && !debounce_->isActive()) {
+        QString coverage;
+        if (totalReferences_ >= 0 && indexedReferences_ >= 0)
+            coverage = text("References indexed (%1/%2).", "Đã lập chỉ mục tài liệu tham chiếu (%1/%2).")
+                .arg(indexedReferences_).arg(totalReferences_);
+        if (documentSearchLimited_)
+            coverage += ' ' + text("Document content search is limited.", "Tìm nội dung tài liệu có giới hạn.");
+        else if (totalReferences_ > 0 && indexedReferences_ == totalReferences_)
+            coverage += ' ' + text("Document content coverage is complete.", "Đã bao phủ đầy đủ nội dung tài liệu.");
+        if (!coverage.isEmpty()) feedback_->setText(feedback_->text() + ' ' + coverage.trimmed());
+    }
     if (isVisible()) fitPanel();
 }
 

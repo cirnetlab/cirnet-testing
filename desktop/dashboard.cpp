@@ -353,7 +353,7 @@ protected:
 
 class DocumentBrowser final : public QTextBrowser {
 public:
-    DocumentBrowser()
+    explicit DocumentBrowser(bool refreshViewportOnScroll = false) : refreshViewportOnScroll_(refreshViewportOnScroll)
     {
         setOpenLinks(false);
         setOpenExternalLinks(false);
@@ -365,6 +365,7 @@ public:
     void markdown(const QString &source)
     {
         ensurePolished();
+        if (refreshViewportOnScroll_) document()->setLayoutEnabled(false);
         document()->setDefaultFont(font());
         document()->setMarkdown(source, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
         // Local documents are shown as content. Links have no implicit navigation authority.
@@ -387,10 +388,17 @@ public:
             style.setForeground(palette().brush(QPalette::Text));
             cursor.mergeCharFormat(style);
         }
+        if (refreshViewportOnScroll_) document()->setLayoutEnabled(true);
         moveCursor(QTextCursor::Start);
     }
 
 protected:
+    void scrollContentsBy(int dx, int dy) override
+    {
+        QTextBrowser::scrollContentsBy(dx, dy);
+        if (refreshViewportOnScroll_) viewport()->update();
+    }
+
     bool event(QEvent *event) override
     {
         const bool handled = QTextBrowser::event(event);
@@ -398,6 +406,9 @@ protected:
             document()->setDefaultFont(font());
         return handled;
     }
+
+private:
+    const bool refreshViewportOnScroll_;
 };
 
 
@@ -488,7 +499,7 @@ public:
         body->addWidget(title_);
         readerStatus_ = textLabel({}, "referenceReaderStatus");
         body->addWidget(readerStatus_);
-        browser_ = new DocumentBrowser;
+        browser_ = new DocumentBrowser(true);
         browser_->setObjectName("referenceMarkdown");
         browser_->setMinimumWidth(0);
         auto *findBar = new QWidget;
@@ -657,7 +668,7 @@ protected:
 
 private:
     struct Variant { QString id, path, title; bool available = false; };
-    struct Reference { QString category; QStringList folders; Variant en, vi; };
+    struct Reference { QString category; QStringList folders; Variant en, vi; bool navigationIndex = false; };
 
     QString copy(const char *english, const char *vietnamese) const
     {
@@ -753,6 +764,7 @@ private:
             const bool vi = row.value("language") == "vi" || path.startsWith("vi/");
             const auto key = row.value("key").toString(id.startsWith("vi-") ? id.mid(3) : id);
             auto &reference = byKey_[key];
+            reference.navigationIndex = row.value("navigationIndex").toBool();
             reference.category = row.value("category").toString(path == "AGENTS.md" || path == "vi/AGENTS.md"
                                                                  ? QStringLiteral("instructions") : path.section('/', 1, 1));
             if (reference.folders.isEmpty())
@@ -785,7 +797,7 @@ private:
             group->setIcon(0, dashboardMenuIcon(glyph, *tree_));
             QStringList members;
             for (auto it = byKey_.cbegin(); it != byKey_.cend(); ++it)
-                if (it->category == key) members.append(it.key());
+                if (it->category == key && !it->navigationIndex) members.append(it.key());
             std::sort(members.begin(), members.end(), [this](const auto &left, const auto &right) {
                 return QString::localeAwareCompare(referenceTitle(byKey_[left]), referenceTitle(byKey_[right])) < 0;
             });
@@ -822,7 +834,7 @@ private:
         }
         filter();
         if (!selectPending()) {
-            if (!leaves_.contains(selected_)) {
+            if (!byKey_.contains(selected_)) {
                 selected_.clear();
                 for (QTreeWidgetItemIterator it(tree_, QTreeWidgetItemIterator::Selectable); *it; ++it) {
                     selected_ = (*it)->data(0, Qt::UserRole).toString();
@@ -893,6 +905,12 @@ private:
         navigationLanguage_ = reference.vi.id == id ? "vi" : "en";
         highlight_ = std::exchange(pendingHighlight_, {});
         auto *item = leaves_.value(selected);
+        if (!item) {
+            const QSignalBlocker paused(tree_);
+            tree_->setCurrentItem(nullptr);
+            readSelection();
+            return true;
+        }
         if (categoryFilter_->currentIndex() && categoryFilter_->currentData() != reference.category)
             categoryFilter_->setCurrentIndex(0);
         if (item->isHidden()) search_->clear();

@@ -104,12 +104,14 @@ source obligations for the kit in use. [Qt LGPL guidance](https://www.qt.io/deve
 Open **Rules & Skills** to browse `AGENTS.md`, `vi/AGENTS.md`, and Markdown
 under `en/` and `vi/` in the policies, rules, skills, and docs directories at
 the pinned Git revision. The library groups nested documents and pairs
-translations at matching relative paths.
+translations at matching relative paths. The Skills navigation README files
+stay searchable and can be opened from Global Search.
 
 Use **Filter documents** or the category selector to narrow the tree while
 keeping the current document open. Use **Ctrl+F** to find text in that document.
-Global Search can open a matching passage in its exact language and indicates
-when content search reaches its limits. The reader uses your last EN/VI
+Global Search can open a matching passage in its exact language. It reports
+the number of indexed reference variants and whether document coverage is
+complete or limited. The reader uses your last EN/VI
 choice, defaults to the interface language, and labels missing translations.
 Expand **Source metadata** to copy the checkout, Git document path, full
 revision, and SHA-256. **Refresh** reloads from the same pinned revision.

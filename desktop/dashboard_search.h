@@ -53,6 +53,7 @@ private:
     QPointer<DashboardProcess> documentProjection_;
     QString observedRunTerm_;
     bool runUnavailable_ = false, documentSearchLimited_ = false;
+    int indexedReferences_ = -1, totalReferences_ = -1;
     bool vietnamese_ = false;
     QPushButton *anchor_;
     QLineEdit *query_;

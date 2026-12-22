@@ -2967,6 +2967,7 @@ void DashboardTest::referenceLibrary()
         foundReadme = (*it)->parent()->text(0) == "Examples" && (*it)->parent()->parent()->text(0) == "Verification";
     }
     QVERIFY(foundReadme);
+    QVERIFY(tree->findItems("Skill directory index", Qt::MatchExactly | Qt::MatchRecursive).isEmpty());
     auto *category = view->findChild<QComboBox *>("referenceCategoryFilter");
     auto *title = view->findChild<QLabel *>("referenceDocumentTitle");
     QVERIFY(category && title);
@@ -3052,7 +3053,8 @@ void DashboardTest::referenceLibrary()
     globalSearch->setText("Global navigation marker");
     QTRY_VERIFY_WITH_TIMEOUT(results->count() > 0, 10000);
     auto *searchFeedback = window.findChild<QLabel *>("workspaceSearchFeedback");
-    QTRY_VERIFY(searchFeedback && searchFeedback->text().contains(vietnamese ? "có giới hạn" : "is limited"));
+    QTRY_VERIFY(searchFeedback && searchFeedback->text().contains("(1/1)"));
+    QTRY_VERIFY(searchFeedback->text().contains(vietnamese ? "Đã bao phủ đầy đủ" : "coverage is complete"));
     results->setCurrentRow(0);
     QTest::keyClick(globalSearch, Qt::Key_Return);
     QTRY_VERIFY(browser->toPlainText().contains("Chính sách kiến trúc"));
@@ -3117,6 +3119,11 @@ void DashboardTest::referenceLibrary()
     auto *newReader = newRevision.findChild<QTextBrowser *>("referenceMarkdown");
     QVERIFY(newReader);
     QTRY_VERIFY_WITH_TIMEOUT(newReader->toPlainText().contains("Pinned eeeeeeee"), 10000);
+    newRevision.findChild<QPushButton *>("workspaceSearch")->click();
+    newRevision.findChild<QLineEdit *>("workspaceSearchInput")->setText("Global navigation marker");
+    const auto *partialFeedback = newRevision.findChild<QLabel *>("workspaceSearchFeedback");
+    QTRY_VERIFY_WITH_TIMEOUT(partialFeedback->text().contains("(1/2)"), 10000);
+    QVERIFY(partialFeedback->text().contains(vietnamese ? "có giới hạn" : "is limited"));
 }
 
 void DashboardTest::nativeReferenceLibrary()
@@ -3150,6 +3157,32 @@ void DashboardTest::nativeReferenceLibrary()
         QVERIFY(view->findChild<QPushButton *>(vi ? "referenceVietnamese" : "referenceEnglish")->isChecked());
         QVERIFY(view->grab().save(QDir(output).filePath(QString("reference-live-%1-%2.png")
             .arg(vi ? "vi-dark" : "en-light", qEnvironmentVariable("QT_SCALE_FACTOR")))));
+        if (!vi) {
+            QTreeWidgetItem *continuity = nullptr;
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole) == "docs/task-continuity.md") continuity = *it;
+            QVERIFY(continuity);
+            tree->setCurrentItem(continuity);
+            QTRY_VERIFY_WITH_TIMEOUT(reader->toPlainText().contains("Receiving Agent"), 15000);
+            auto before = reader->document()->find("Only support handoffs between accounts");
+            const auto table = reader->document()->find("Source Agent");
+            const auto after = reader->document()->find("Agent Family verification is intended");
+            QVERIFY(!before.isNull() && !table.isNull() && !after.isNull());
+            reader->setTextCursor(before);
+            reader->ensureCursorVisible();
+            const auto adjust = reader->cursorRect(before).top() - reader->fontMetrics().height() * 3;
+            auto *scrollbar = reader->verticalScrollBar();
+            scrollbar->setValue(scrollbar->value() + adjust);
+            QCoreApplication::processEvents();
+            const auto beforeRect = reader->cursorRect(before);
+            const auto tableRect = reader->cursorRect(table);
+            const auto afterRect = reader->cursorRect(after);
+            QVERIFY(reader->viewport()->rect().contains(beforeRect.center()));
+            QVERIFY(tableRect.top() > beforeRect.top() && tableRect.top() - beforeRect.top() < reader->fontMetrics().height() * 6);
+            QVERIFY(afterRect.top() > tableRect.top() && afterRect.top() - tableRect.top() < reader->fontMetrics().height() * 13);
+            QVERIFY(view->grab().save(QDir(output).filePath(QString("reference-continuity-scroll-%1.png")
+                .arg(qEnvironmentVariable("QT_SCALE_FACTOR")))));
+        }
     }
 }
 

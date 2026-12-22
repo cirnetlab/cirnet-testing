@@ -360,6 +360,7 @@ $referenceAliases = @{
     'skills/cirnet-repository-structure/SKILL.md' = 'structure-skill'
     'skills/cirnet-documentation-sync/SKILL.md' = 'documentation-skill'
 }
+$referenceNavigationIndexes = @('en/skills/README.md', 'vi/skills/README.md')
 $referenceRoots = @('AGENTS.md', 'vi/AGENTS.md', 'en/policies', 'vi/policies',
     'en/rules', 'vi/rules', 'en/skills', 'vi/skills', 'en/docs', 'vi/docs')
 
@@ -400,7 +401,7 @@ function Read-TechnicalReferences([string[]]$Paths = $referenceRoots) {
             $groups[-1]
         } else { Get-ReferenceTitle ([IO.Path]::GetFileNameWithoutExtension($path)) }
         @{ id=$id; key=$key; title=$title; path=$path; category=$category; language=$language;
-           available=$true; groups=$groups; oid=$oid; size=$size }
+           available=$true; groups=$groups; oid=$oid; size=$size; navigationIndex=($path -cin $referenceNavigationIndexes) }
     }
 }
 
@@ -463,12 +464,15 @@ function Read-SearchBlobBatch($Entries) {
             throw 'Invalid Git blob data.'
         }
         $entry = $blob.entry
-        $data = [byte[]]::new($blob.length)
-        [Array]::Copy($bytes, $lineEnd + 1, $data, 0, $data.Length)
         $offset = $end + 1
-        $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant()
-        if ($entry['digest'] -and $digest -cne $entry.digest) { continue }
-        try { $decoded = $encoding.GetString($data) } catch [Text.DecoderFallbackException] { continue }
+        if ($entry['digest']) {
+            $data = [byte[]]::new($blob.length)
+            [Array]::Copy($bytes, $lineEnd + 1, $data, 0, $data.Length)
+            $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant()
+            if ($digest -cne $entry.digest) { continue }
+        }
+        try { $decoded = $encoding.GetString($bytes, $lineEnd + 1, $blob.length) }
+        catch [Text.DecoderFallbackException] { continue }
         $documents.Add(@{ route=$entry.route; id=$entry.id; title=$entry.title; text=$decoded })
     }
     if ($offset -ne $bytes.Length) { throw 'Unexpected Git blob data.' }
@@ -492,27 +496,37 @@ function Read-SearchDocuments {
                            title=$item.destination; digest=$item.sha256 }
         }
     } catch { $incomplete = $true }
-    # Preserve the imported records budget when newly discovered reference content grows.
-    try { $catalog += @(Read-TechnicalReferences | ForEach-Object { $_ + @{ route = 'Rules' } }) }
-    catch { $incomplete = $true }
-    $remaining = 1MB
+    $references = @()
+    $referenceCatalogAvailable = $true
+    try { $references = @(Read-TechnicalReferences | ForEach-Object { $_ + @{ route = 'Rules' } }) }
+    catch { $referenceCatalogAvailable = $false }
+    # Search references first. Each batch stays below the 64 MiB Git capture limit (160 × 256 KiB).
+    $catalog = $references + $catalog
+    $maxDocuments = 160
+    $remaining = 1792KB
     $documents = [Collections.Generic.List[object]]::new()
-    # Each blob is limited to 256 KiB, so a batch stays within the Git capture budget.
-    $batchSize = 48
-    for ($start = 0; $start -lt $catalog.Count; $start += $batchSize) {
-        if ($documents.Count -eq 160 -or $remaining -le 0) { $incomplete = $true; break }
+    if ($catalog.Count) {
+        $count = [Math]::Min($maxDocuments, $catalog.Count)
+        $incomplete = $incomplete -or $count -ne $catalog.Count
         try {
-            $batch = Read-SearchBlobBatch $catalog[$start..([Math]::Min($start + $batchSize - 1, $catalog.Count - 1))]
+            $batch = Read-SearchBlobBatch $catalog[0..($count - 1)]
             $incomplete = $incomplete -or $batch.partial
-            foreach ($projected in $batch.documents) {
-                $size = $encoding.GetByteCount((ConvertTo-Json -InputObject $projected -Depth 4 -Compress))
-                if ($size -gt $remaining -or $documents.Count -eq 160) { $incomplete = $true; continue }
-                $remaining -= $size
-                $documents.Add($projected)
+            $batchJson = ConvertTo-Json -InputObject $batch.documents -Depth 4 -Compress
+            if ($encoding.GetByteCount($batchJson) -le $remaining) {
+                $documents.AddRange([object[]]$batch.documents)
+            } else {
+                foreach ($projected in $batch.documents) {
+                    $size = 1 + $encoding.GetByteCount((ConvertTo-Json -InputObject $projected -Depth 4 -Compress))
+                    if ($size -gt $remaining) { $incomplete = $true; continue }
+                    $remaining -= $size
+                    $documents.Add($projected)
+                }
             }
         } catch { $incomplete = $true }
     }
-    @{ documents=$documents.ToArray(); incomplete=$incomplete }
+    $indexedReferences = @($documents | Where-Object route -CEQ 'Rules').Count
+    @{ documents=$documents.ToArray(); incomplete=($incomplete -or !$referenceCatalogAvailable);
+       referenceTotal=$references.Count; indexedReferences=$indexedReferences; referenceCatalogAvailable=$referenceCatalogAvailable }
 }
 
 function Read-Document {

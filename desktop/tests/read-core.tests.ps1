@@ -100,9 +100,16 @@ foreach ($id in 'AGENTS.md','vi-architecture','verification-skill','vi-verificat
 $forbiddenDocument = Read-Dashboard Document '../AGENTS.md'
 if ($forbiddenDocument.status -cne 'BLOCKED') { throw 'The document reader accepted traversal.' }
 $search = Read-Dashboard SearchDocuments
-if ($search.status -cne 'PASS' -or !($search.data.documents | Where-Object id -CEQ 'vi-architecture') -or
+$indexed = @($search.data.documents | Where-Object route -CEQ 'Rules')
+if ($search.status -cne 'PASS' -or !$search.data.referenceCatalogAvailable -or $search.data.incomplete -or
+    $search.data.referenceTotal -ne $references.data.Count -or $search.data.indexedReferences -ne $indexed.Count -or
+    (Compare-Object ($references.data.id | Sort-Object) ($indexed.id | Sort-Object) -CaseSensitive) -or
     !($search.data.documents | Where-Object id -CEQ 'decisions/dec-008.md')) {
     throw 'Global search omitted available reference or Archive content.'
+}
+$navigation = @($references.data | Where-Object navigationIndex -eq $true)
+if ((($navigation.path | Sort-Object) -join ',') -cne 'en/skills/README.md,vi/skills/README.md') {
+    throw 'Only the Skills navigation indexes should be hidden in the library.'
 }
 $archive = Read-Dashboard Archive
 if (!($archive.data | Where-Object path -CEQ 'decisions/dec-008.md')) { throw 'Imported decision missing.' }

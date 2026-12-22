@@ -97,12 +97,13 @@ Qt và toolchain, khả năng thay thế runtime và nghĩa vụ cung cấp mã 
 Mở **Quy tắc và kỹ năng** để tra cứu `AGENTS.md`, `vi/AGENTS.md` và Markdown
 trong các thư mục policies, rules, skills và docs dưới `en/` và `vi/` tại
 revision Git đã ghim. Thư viện nhóm tài liệu lồng nhau và ghép bản dịch
-có cùng đường dẫn tương đối.
+có cùng đường dẫn tương đối. Hai README chỉ mục Skills vẫn có thể tìm và mở
+qua tìm kiếm toàn cục.
 
 Dùng **Lọc tài liệu** hoặc bộ chọn danh mục để thu hẹp cây mà vẫn giữ
 tài liệu đang đọc. Dùng **Ctrl+F** để tìm nội dung trong tài liệu đó.
-Tìm kiếm toàn cục mở đoạn văn theo đúng ngôn ngữ của kết quả và báo khi
-đạt giới hạn tìm nội dung. Trình đọc ghi nhớ lựa chọn EN/VI gần nhất,
+Tìm kiếm toàn cục mở đoạn văn theo đúng ngôn ngữ của kết quả, báo số bản tài
+liệu đã lập chỉ mục và cho biết phạm vi tìm nội dung đầy đủ hay giới hạn. Trình đọc ghi nhớ lựa chọn EN/VI gần nhất,
 mặc định theo ngôn ngữ giao diện và báo khi thiếu bản dịch.
 Mở **Thông tin nguồn** để sao chép đường dẫn checkout, đường dẫn tài liệu trong
 Git, revision đầy đủ và SHA-256. **Làm mới** tải lại từ cùng revision đã ghim.
@@ -875,4 +876,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 8d41bb3bffe8e279c7a9816e98e00b003d2b8f823e73b21d04f4177d18af35e1 -->
+<!-- source-sha256: 028609570d5a438208cd147bf28b7dc36c7b047e5dcf8a07ec29d194c6c4d5e9 -->
