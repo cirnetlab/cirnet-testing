@@ -1482,7 +1482,7 @@ void DashboardSupportTest::nativeReports()
     const auto repository = QDir::toNativeSeparators(qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY"));
     const auto revision = qEnvironmentVariable("CIRNET_DASHBOARD_REVISION");
     QVERIFY(QDir(repository).exists() && revision.size() == 40);
-    const QString candidate(32, 'a'), baseline(32, 'b'), incompatible(32, 'c'), interrupted(32, 'd');
+    const QString candidate(32, 'a'), baseline(32, 'b'), incompatible(32, 'c'), interrupted(32, 'd'), secondBaseline(32, 'e');
     const QString storage = output.filePath("runs");
     const auto makeRun = [&](const QString &id, const QString &check, const QString &stamp, const QJsonObject &measurement,
                              bool complete = true) {
@@ -1500,10 +1500,13 @@ void DashboardSupportTest::nativeReports()
     };
     const auto measure = [](const QString &key, int median) {
         return QJsonObject{{"measurementStatus", "MEASURED"}, {"compatibilityKey", key}, {"medianMs", median},
-                           {"p95Ms", median + 2}, {"sampleCount", 3}, {"samplesMs", QJsonArray{median - 1, median, median + 2}}};
+                           {"p90Ms", median + 1}, {"p95Ms", median + 2}, {"varianceMs2", 2.5},
+                           {"throughput", 90}, {"throughputUnit", key == "compatible" && median == 9 ? "bytes/s" : "workload runs/s"},
+                           {"sampleCount", 3}, {"samplesMs", QJsonArray{median - 1, median, median + 2}}};
     };
     QVERIFY(makeRun(candidate, "fixture-benchmark", "2025-04-01T23:59:59.9999999Z", measure("compatible", 11)));
     QVERIFY(makeRun(baseline, "fixture-benchmark", "2025-01-02T00:00:00Z", measure("compatible", 10)));
+    QVERIFY(makeRun(secondBaseline, "fixture-benchmark", "2025-01-01T00:00:00Z", measure("compatible", 9)));
     QVERIFY(makeRun(incompatible, "fixture-benchmark", "2025-01-03T00:00:00Z", measure("different", 8)));
     QVERIFY(makeRun(interrupted, "interrupted", "2025-04-02T00:00:00Z", {}, false));
     for (int i = 1; i <= 40; ++i)
@@ -1541,7 +1544,28 @@ void DashboardSupportTest::nativeReports()
     QElapsedTimer elapsed;
     elapsed.start();
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 40, 45000);
-    qInfo() << "Initial 43-report page rendered in" << elapsed.elapsed() << "ms, DPR" << window.devicePixelRatio();
+    QVERIFY(table->isColumnHidden(2));
+    auto *columns = reports->findChild<QPushButton *>("activityColumns");
+    QVERIFY(columns);
+    const auto toggleStateColumn = [&] {
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (action->isCheckable() && action->text() == model->headerData(2, Qt::Horizontal).toString()) {
+                        action->trigger();
+                        break;
+                    }
+                }
+                menu->close();
+            }
+        });
+        columns->click();
+    };
+    toggleStateColumn();
+    QVERIFY(!table->isColumnHidden(2));
+    toggleStateColumn();
+    QVERIFY(table->isColumnHidden(2));
+    qInfo() << "Initial 44-report page rendered in" << elapsed.elapsed() << "ms, DPR" << window.devicePixelRatio();
     QCOMPARE(runIdAt(0), candidate);
     QCOMPARE(model->index(0, 6).data().toString(), candidate.left(12));
     QCOMPARE(model->index(0, 6).data(Qt::ToolTipRole).toString(), candidate);
@@ -1552,8 +1576,8 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(next && previous && next->isEnabled());
     table->selectRow(0);
     next->click();
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 45000);
-    QVERIFY(runIdAt(1) == baseline || runIdAt(2) == baseline);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 45000);
+    QVERIFY(runIdAt(2) == baseline || runIdAt(3) == baseline);
     QCOMPARE(pagination->text(), "2 / 2");
     previous->click();
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 40, 45000);
@@ -1563,13 +1587,37 @@ void DashboardSupportTest::nativeReports()
     auto *period = reports->findChild<QComboBox *>("activityPeriod");
     auto *repositoryFilter = reports->findChild<QComboBox *>("activityRepositoryFilter");
     auto *verdict = reports->findChild<QComboBox *>("activityVerdict");
-    QVERIFY(period && repositoryFilter && verdict);
+    auto *kind = reports->findChild<QComboBox *>("activityKind");
+    QVERIFY(period && repositoryFilter && verdict && kind);
+    QVERIFY(repositoryFilter->currentText().contains(QDir(repository).dirName()));
     const auto bounds = [reports](QWidget *widget) { return QRect(widget->mapTo(reports, QPoint{}), widget->size()); };
     QTRY_VERIFY(!bounds(search).intersects(bounds(repositoryFilter)) && !bounds(verdict).intersects(bounds(period)));
+    QTRY_COMPARE(bounds(kind).center().y(), bounds(period).center().y());
     auto *refresh = reports->findChild<QPushButton *>("activityRefresh");
     QVERIFY(refresh);
     QTRY_VERIFY(qAbs(bounds(search).center().y() - bounds(refresh).center().y()) <= 2);
+    auto *filters = reports->findChild<QPushButton *>("activitySavedFilters");
+    QVERIFY(filters && !reports->findChild<QLineEdit *>("activityWorkloadId"));
+    QCOMPARE(bounds(filters).center().y(), bounds(refresh).center().y());
     QVERIFY(screenshot(window, output, "reports-narrow.png"));
+    const auto setExactWorkload = [&](const QString &id) {
+        bool edited = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                if (auto *field = menu->findChild<QLineEdit *>("activityWorkloadId")) {
+                    field->setText(id);
+                    edited = true;
+                }
+                menu->close();
+            }
+        });
+        filters->click();
+        return edited;
+    };
+    QVERIFY(setExactWorkload("fixture-benchmark"));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 4, 45000);
+    QVERIFY(setExactWorkload({}));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 40, 45000);
 
     table->horizontalHeader()->setSortIndicator(0, Qt::DescendingOrder);
     QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 0).data().toString(), "fixture-test-40", 45000);
@@ -1590,15 +1638,27 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(find->isEnabled());
     elapsed.restart();
     find->click();
-    QTRY_COMPARE_WITH_TIMEOUT(choices->count(), 1, 45000);
-    QCOMPARE(choices->currentData().toString(), baseline);
+    QTRY_COMPARE_WITH_TIMEOUT(choices->count(), 2, 45000);
+    QVERIFY(choices->findData(incompatible) < 0);
+    choices->setCurrentIndex(choices->findData(baseline));
     qInfo() << "Off-page baseline discovery in" << elapsed.elapsed() << "ms";
     compare->click();
     auto *results = viewer->widget(1)->findChild<QTextBrowser *>();
     QTRY_VERIFY_WITH_TIMEOUT(results && results->toPlainText().contains(baseline)
         && results->toPlainText().contains("11, 13"), 45000);
     QVERIFY(!results->toPlainText().contains(incompatible));
+    QVERIFY(results->toPlainText().contains("ms²") && results->toPlainText().contains("p90"));
+    QVERIFY(results->toPlainText().contains(vi ? QString::fromUtf8("Phương sai") : QStringLiteral("Variance")));
+    const auto throughputLabel = vi ? QString::fromUtf8("Thông lượng") : QStringLiteral("Throughput");
+    QCOMPARE(results->toPlainText().count(throughputLabel), 2);
+    QVERIFY(!results->toPlainText().contains("p99"));
     QVERIFY(screenshot(window, output, "report-comparison.png"));
+    choices->setCurrentIndex(choices->findData(secondBaseline));
+    QVERIFY(!results->toPlainText().contains(baseline));
+    compare->click();
+    QTRY_VERIFY_WITH_TIMEOUT(results->toPlainText().contains(secondBaseline), 45000);
+    QCOMPARE(results->toPlainText().count(throughputLabel), 1);
+    QVERIFY(!results->toPlainText().contains("bytes/s"));
     reports->findChild<QPushButton *>("activityBackToReports")->click();
     QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
     QCOMPARE(pagination->text(), "1 / 2");
@@ -1613,6 +1673,8 @@ void DashboardSupportTest::nativeReports()
     auto *monitor = tabs->widget(2)->findChild<QTableView *>("activityRuns");
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
     QCOMPARE(monitor->model()->index(0, 2).data().toString(), "Interrupted");
+    QVERIFY(!monitor->isColumnHidden(2));
+    QVERIFY(!tabs->widget(2)->findChild<QLabel *>("benchmarkTrend"));
     tabs->setCurrentIndex(0);
     auto *from = reports->findChild<QDateEdit *>("activityDateFrom");
     auto *to = reports->findChild<QDateEdit *>("activityDateTo");
@@ -1700,15 +1762,25 @@ void DashboardSupportTest::nativeReports()
 
     const QJsonObject recorded{{"criterionId", "criterion-archive-fixture"}, {"result", "PASS"}, {"basisStatus", "stale"},
                               {"applicable", false}, {"artifact", "fixture.log"}};
-    const QJsonObject progress{{"planId", "fixture-plan"}, {"planRevision", 3}, {"evidence", QJsonArray{recorded}}};
+    const QJsonObject other{{"criterionId", "criterion-other"}, {"result", "FAIL"}, {"applicable", true}};
+    const QJsonObject progress{{"planId", "fixture-plan"}, {"planRevision", 3}, {"evidence", QJsonArray{recorded, other}}};
     const QJsonObject observation{{"sections", QJsonArray{QJsonObject{{"id", "Working plans"}, {"status", "PASS"},
         {"data", QJsonObject{{"progress", QJsonArray{progress}}}}}}}};
     QString route;
     std::unique_ptr<QWidget> evidence(makeDashboardPage("Evidence", {{"Evidence", observation}}, vi,
         [&](const QString &target) { route = target; }, {}));
     evidence->show();
+    auto *evidenceList = evidence->findChild<QListWidget *>("qualityEvidenceList");
+    QVERIFY(evidenceList && evidenceList->count() == 2);
+    QVERIFY(evidenceList->item(0)->text().contains("criterion-archive-fixture"));
+    QVERIFY(!hasVisibleText(*evidence, "fixture.log"));
+    evidenceList->setCurrentRow(0);
     QVERIFY(hasVisibleText(*evidence, "criterion-archive-fixture"));
+    QVERIFY(hasVisibleText(*evidence, "fixture.log"));
     QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("cơ sở đã đổi") : QStringLiteral("basis changed")));
+    evidenceList->setCurrentRow(1);
+    QVERIFY(hasVisibleText(*evidence, "criterion-other"));
+    QVERIFY(!hasVisibleText(*evidence, "fixture.log"));
     for (auto *button : evidence->findChildren<QPushButton *>())
         if (button->text().contains(vi ? QString::fromUtf8("Tiến độ") : QStringLiteral("Changelog"))) button->click();
     QCOMPARE(route, "Progress");

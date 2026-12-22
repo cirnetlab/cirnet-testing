@@ -2175,47 +2175,110 @@ void benchmark(QVBoxLayout *layout, const QJsonObject &response, const Copy &cop
 
 void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy, const Navigate &navigate)
 {
-    auto *observations = panel(layout, copy("Recorded criterion evidence", "Bằng chứng tiêu chí đã ghi"));
+    auto *observations = panel(layout, copy("Evidence list", "Danh sách bằng chứng"));
     const auto working = section(response, "Working plans");
     const auto progress = read(working).toObject().value("progress").toArray();
-    if (!progress.isEmpty())
-        note(observations, copy("Recent recorded observations", "Các quan sát đã ghi gần đây"));
-    bool recorded = false;
+    const auto source = section(response, "Evidence report");
+    const auto report = read(source).toObject();
+    if (working.value("status") == "PASS") {
+        note(observations, copy("Criterion evidence covers up to 6 recent progress records and 8 observations per record.",
+                                "Bằng chứng tiêu chí bao gồm tối đa 6 bản ghi tiến độ gần đây và 8 quan sát mỗi bản ghi."));
+    } else unavailable(observations, copy, working);
+
+    struct EvidenceRow {
+        QJsonObject entry, observation;
+        bool bound;
+    };
+    QList<EvidenceRow> rows;
+    auto *listView = new QListWidget;
+    listView->setObjectName("qualityEvidenceList");
+    listView->setWordWrap(true);
+    listView->setAccessibleName(copy("Evidence list", "Danh sách bằng chứng"));
+    const auto applicability = [copy](const EvidenceRow &row) {
+        const auto &item = row.observation;
+        if (row.bound) return text(item, "applicability");
+        if (item.value("applicable") == true)
+            return copy("Matches the current criterion basis", "Khớp cơ sở tiêu chí hiện tại");
+        return text(item, "basisStatus") == "stale" ? copy("Historical · basis changed", "Lịch sử · cơ sở đã đổi")
+            : copy("Current applicability unverified", "Chưa xác minh hiệu lực hiện tại");
+    };
+    const auto addRow = [&](const EvidenceRow &row) {
+        rows.append(row);
+        const auto &item = row.observation;
+        const auto title = text(item, row.bound ? "id" : "criterionId");
+        const auto result = text(item, row.bound ? "originalVerdict" : "result");
+        const auto context = row.bound ? copy("Bound check", "Kiểm tra liên kết") : text(row.entry, "planId");
+        const auto label = title + "  ·  " + result + "\n" + context + "  ·  " + applicability(row);
+        auto *line = new QListWidgetItem(label, listView);
+        line->setToolTip("<qt>" + label.toHtmlEscaped().replace('\n', "<br>") + "</qt>");
+    };
     for (const auto &event : progress) {
         const auto entry = event.toObject();
-        for (const auto &observation : entry.value("evidence").toArray()) {
-            if (recorded) divider(observations);
-            recorded = true;
-            const auto item = observation.toObject();
-            statusLine(observations, copy, text(item, "criterionId"), text(item, "result"));
-            field(observations, copy("Plan", "Kế hoạch"), text(entry, "planId"));
-            field(observations, copy("Recorded plan revision", "Phiên bản kế hoạch khi ghi"),
-                entry.value("planRevision").isDouble() ? QString::number(entry.value("planRevision").toInt()) : QString{});
-            field(observations, copy("Recorded at (UTC)", "Ngày ghi (UTC)"), text(entry, "recordedAt"));
-            const auto basis = text(item, "basisStatus");
-            field(observations, copy("Applicability", "Phạm vi áp dụng"),
-                item.value("applicable") == true ? copy("Matches the current criterion basis", "Khớp cơ sở tiêu chí hiện tại")
-                : basis == "stale" ? copy("Historical · basis changed", "Lịch sử · cơ sở đã đổi")
-                                   : copy("Current applicability unverified", "Chưa xác minh hiệu lực hiện tại"));
-            note(observations, text(item, "reason"));
-            field(observations, copy("Artifact", "Hiện vật"), text(item, "artifact"));
-            field(observations, "SHA-256", text(item, "sha256"));
-            const auto provenance = item.value("provenance").toObject();
-            field(observations, copy("Reported revision", "Revision đã báo cáo"), text(provenance, "reportedRevision"));
-            field(observations, copy("Artifact availability", "Khả dụng của hiện vật"), text(provenance, "artifactAvailability"));
-        }
+        for (const auto &observation : entry.value("evidence").toArray())
+            addRow({entry, observation.toObject(), false});
     }
-    if (!recorded) {
-        if (working.value("status") == "PASS")
-            note(observations, copy("No criterion evidence recorded.", "Chưa ghi bằng chứng tiêu chí."));
-        else unavailable(observations, copy, working);
+    for (const auto &check : report.value("checks").toArray())
+        addRow({{}, check.toObject(), true});
+
+    if (rows.isEmpty()) {
+        delete listView;
+        note(observations, copy("No evidence entries available.", "Chưa có mục bằng chứng khả dụng."));
+    } else {
+        auto *split = new QSplitter(Qt::Horizontal);
+        split->setObjectName("qualityEvidenceSplit");
+        split->setChildrenCollapsible(false);
+        split->setMinimumHeight(245);
+        split->setMaximumHeight(370);
+        auto *detail = new QScrollArea;
+        detail->setObjectName("qualityEvidenceDetail");
+        detail->setWidgetResizable(true);
+        split->addWidget(listView);
+        split->addWidget(detail);
+        split->setSizes({320, 500});
+        observations->addWidget(split);
+        const auto render = [detail, applicability, copy, rows = std::move(rows)](int index) {
+            auto *surface = new QWidget;
+            auto *body = stack(surface, 7);
+            if (index < 0 || index >= rows.size()) {
+                note(body, copy("Select evidence to inspect its details.", "Chọn bằng chứng để xem chi tiết."));
+            } else {
+                const auto &row = rows.at(index);
+                const auto &item = row.observation;
+                statusLine(body, copy, text(item, row.bound ? "id" : "criterionId"),
+                           text(item, row.bound ? "originalVerdict" : "result"));
+                field(body, copy("Applicability", "Phạm vi áp dụng"), applicability(row));
+                if (row.bound) {
+                    field(body, copy("Criteria", "Tiêu chí"), list(item.value("criterionIds")));
+                    field(body, copy("Provenance", "Nguồn gốc"), text(item, "provenance"));
+                    field(body, copy("Recorded source revision", "Revision nguồn đã ghi"), text(item, "sourceRevision"));
+                    statusLine(body, copy, copy("Review status", "Trạng thái rà soát"), text(item, "reviewStatus"));
+                    if (item.value("required").isBool())
+                        note(body, item.value("required").toBool() ? copy("Required", "Bắt buộc") : copy("Unchanged obligation", "Nghĩa vụ không đổi"));
+                    note(body, text(item, "selectionReason"));
+                } else {
+                    field(body, copy("Plan", "Kế hoạch"), text(row.entry, "planId"));
+                    field(body, copy("Recorded plan revision", "Phiên bản kế hoạch khi ghi"),
+                        row.entry.value("planRevision").isDouble() ? QString::number(row.entry.value("planRevision").toInt()) : QString{});
+                    field(body, copy("Recorded at (UTC)", "Ngày ghi (UTC)"), text(row.entry, "recordedAt"));
+                    field(body, copy("Artifact", "Hiện vật"), text(item, "artifact"));
+                    field(body, "SHA-256", text(item, "sha256"));
+                    const auto provenance = item.value("provenance").toObject();
+                    field(body, copy("Reported revision", "Revision đã báo cáo"), text(provenance, "reportedRevision"));
+                    field(body, copy("Artifact availability", "Khả dụng của hiện vật"), text(provenance, "artifactAvailability"));
+                    note(body, text(item, "basisReason"));
+                }
+                note(body, text(item, "reason"));
+            }
+            body->addStretch();
+            detail->setWidget(surface);
+        };
+        QObject::connect(listView, &QListWidget::currentRowChanged, detail, render);
+        render(-1);
     }
     openPage(observations, copy("Open Progress && Changelog →", "Mở Tiến độ và nhật ký →"), navigate, "Progress");
     openPage(observations, copy("Open Roadmap && Plans →", "Mở Lộ trình và kế hoạch →"), navigate, "Roadmap");
 
     auto *summary = panel(layout, copy("Evidence coverage", "Phạm vi bằng chứng"));
-    const auto source = section(response, "Evidence report");
-    const auto report = read(source).toObject();
     if (report.isEmpty()) {
         unavailable(summary, copy, source);
         return;
@@ -2264,8 +2327,6 @@ void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy
         openPage(sources, copy("Open benchmarks →", "Mở đo kiểm →"), navigate, "Benchmark");
     }
 
-    auto *checks = panel(layout, copy("Bound check evidence", "Bằng chứng kiểm tra được liên kết"));
-    evidenceChecks(checks, copy, report);
 }
 
 } // namespace

@@ -321,15 +321,25 @@ Trong **Benchmark**, chọn tác vụ đo và xem trước lệnh trước khi c
 quyền. Lịch sử benchmark hiển thị mẫu đã lưu hoặc số đo tổng hợp, với chú
 giải theo mili giây. Trong **Báo cáo và bằng chứng**, mở **Báo cáo lượt chạy**
 để xem báo cáo đã hoàn tất, **Bằng chứng chất lượng** để xem kết quả đã ghi và
-hiệu lực, hoặc **Theo dõi lượt chạy** để xem lượt đang chạy và bị gián đoạn.
-Ngày hiển thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo UTC. Hồ sơ
-đã quét được lọc và sắp xếp trước khi phân trang. Khi chỉ quét được một phần,
-tổng số được đánh dấu là tạm thời.
+hiệu lực, hoặc **Theo dõi lượt chạy** để xem lượt đang chạy, đang hủy và bị
+gián đoạn. Theo dõi lượt chạy hiển thị trạng thái thực thi, tiến độ, thời
+gian đã chạy khi có dữ liệu và cho phép mở chi tiết lượt chạy. Trong Bằng chứng
+chất lượng, chọn một mục để xem kết quả đã ghi, hiệu lực và nguồn gốc. Các
+quan sát theo tiêu chí lấy từ cập nhật kế hoạch gần đây, có ghi rõ giới hạn.
+
+Trong Báo cáo lượt chạy, menu **Bộ lọc** chứa ô ID phép kiểm chính xác và các
+thao tác lưu, áp dụng hoặc xóa bộ lọc. Có thể chép toàn bộ ID lượt chạy từ
+menu của hàng. Cột **Trạng thái** mặc định được ẩn và có thể bật lại trong
+**Cột**. Ngày hiển thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo
+UTC. Hồ sơ đã quét được lọc và sắp xếp trước khi phân trang. Khi chỉ quét
+được một phần, tổng số được đánh dấu là tạm thời.
 
 Mở báo cáo để xem tổng quan, kết quả, nguồn gốc, hiện vật và nhật ký hoặc JSON
 gốc. Trong Kết quả, **Tìm mốc đối chiếu** tìm trong kho mã của lượt đã chọn
-trên phạm vi rộng hơn trang hiện tại. Đối chiếu kiểm tra tính tương thích của
-báo cáo và hiển thị các số đo có ở cả hai lượt cùng với mẫu đã ghi. Giao diện
+trên phạm vi rộng hơn trang hiện tại. Tab Kết quả liệt kê các số đo đã ghi
+kèm đơn vị. Đối chiếu kiểm tra tính tương thích của báo cáo và hiển thị các
+số đo có ở cả hai lượt cùng mức chênh lệch. Mẫu đo đã ghi được hiển thị khi
+có dữ liệu. Khi chọn mốc khác, kết quả đối chiếu trước đó được xóa. Giao diện
 thông báo khi chỉ quét một phần hoặc danh sách mốc bị giới hạn.
 
 Chọn các hàng để xuất cùng bộ trường tóm tắt ra CSV, JSON, XML tương thích Excel
@@ -869,4 +879,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: c0f9285d693eda34541aac8dc0ec4803286873ba1a026e5fbf2a66f300038d60 -->
+<!-- source-sha256: 611d99c85d96dc458710ceee4ce9907e7ad4bba3a9f5e9e7b0e5509529265162 -->

@@ -5,7 +5,6 @@
 #include "dashboard_table_rows.h"
 #include "dashboard_typography.h"
 #include "dashboard_activity.h"
-#include "dashboard_cards.h"
 #include "dashboard_search.h"
 #include "dashboard_registry.h"
 #include <QStyleHints>
@@ -2117,7 +2116,6 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
     renderedOverview_.reset();
     const QSignalBlocker scopeSignals(overviewRepository_);
     overviewRepository_->clear();
-    cards_ = nullptr;
     connection_ = connection;
     target_ = {connection.repository, connection.revision, {}};
     updateSearchContext();
@@ -2166,7 +2164,6 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
         requestNext();
     }
     if (!languageChanged) return;
-    if (cards_) cards_->retranslate(vietnamese_);
     if (repositories_) repositories_->retranslate(vietnamese_);
     if (tools_) tools_->retranslate(vietnamese_);
     if (overviewActivity_) overviewActivity_->retranslate(vietnamese_);
@@ -2347,7 +2344,6 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
         if (error.isEmpty())
             for (const auto &item : observation.value("sections").toArray())
                 if (item.toObject().value("id") == "Working plans") { plans = item.toObject(); break; }
-        if (activity_) activity_->setPlanObservation(plans);
         search_->observePlans(plans);
         const auto basis = plans.value("data").toObject().value("basis").toString();
         if (!basis.isEmpty()) {
@@ -2859,19 +2855,6 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (!paths.contains(connection_.repository)) paths.append(connection_.repository);
             reports_->setRepositoryChoices(paths);
             activity_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, DashboardActivity::Mode::Monitor, tabs);
-            cards_ = new DashboardCards(activity_, preferences_);
-            cards_->retranslate(vietnamese_);
-            cards_->drilledDown = [this](const QString &id) {
-                if (id == "plans") {
-                    navigate("Roadmap");
-                } else {
-                    openSearchResult("Evidence", {});
-                    if (reports_) {
-                        reports_->focusWorkload(id == "benchmark" ? "software-benchmark" : "test", activity_->currentFilters());
-                        reports_->setReturnToDashboard(true);
-                    }
-                }
-            };
             activity_->runActivated = [this](const QJsonObject &run) {
                 openSearchResult("Evidence", {});
                 if (reports_) {
@@ -2886,8 +2869,6 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             };
             activity_->setRepository(target_.path, target_.revision);
             activity_->setRepositoryChoices(repositories_ ? repositories_->registeredPaths() : QStringList{target_.path});
-            for (const auto &item : responses_.value("WorkingPlans").value("sections").toArray())
-                if (item.toObject().value("id") == "Working plans") activity_->setPlanObservation(item.toObject());
             auto *snapshot = scrollingPage();
             snapshotPages_.insert(key, snapshot);
             tabs->addNavigationTab(reports_, label("Run reports", "Báo cáo lượt chạy"), DashboardGlyph::Evidence);
@@ -4070,7 +4051,7 @@ void Dashboard::applyAppearance()
 
     QString style = QString::fromLatin1(R"(
         QMainWindow, QWidget#canvas, QScrollArea, QWidget#dashboardViewport, QWidget#dashboardContent,
-        QWidget#dashboardSettings, QWidget#progressView, QWidget#dashboardCardsSurface,
+        QWidget#dashboardSettings, QWidget#progressView,
         QWidget#referenceLibrary { background: @canvas@; }
         QWidget { color: @ink@; font-size: @interfaceSize@; }
         QAbstractItemView { outline: 0; }
@@ -4265,9 +4246,6 @@ void Dashboard::applyAppearance()
         QHeaderView::up-arrow { image: url(:/cirnet/icons/chevron-up-@chevron@.svg); }
         QMenu { icon-size: 16px; }
         QMenu::item { padding: 6px 26px 6px 25px; border-radius: 5px; }
-        QMenu#dashboardCardOptions::indicator { width: 16px; height: 16px; left: 5px; }
-        QMenu#dashboardCardOptions::indicator:unchecked { image: none; }
-        QMenu#dashboardCardOptions::indicator:checked { image: url(:/cirnet/icons/check-@chevron@.svg); }
         QMenu::right-arrow { image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 8px; height: 12px; }
         QMenu::left-arrow { image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 8px; height: 12px; }
         QComboBox QAbstractItemView {

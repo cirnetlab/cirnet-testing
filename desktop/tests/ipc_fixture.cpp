@@ -380,7 +380,19 @@ int main(int argc, char **argv)
                 auto overviewIssues = issues;
                 if (overview) overviewIssues.append(QJsonObject{{"runId", QString(32, 'b')}, {"checkId", "software-workload"},
                     {"repository", repo}, {"kind", "software-benchmark"}, {"status", "BASELINE"}});
-                result = {{"runs", filtered}, {"total", filtered.size()}, {"nextOffset", QJsonValue{}},
+                QJsonArray visible, recentCompletions;
+                const auto state = request.value("state").toString();
+                for (const auto &value : filtered) {
+                    const auto row = value.toObject();
+                    const bool completed = row.value("completed").toBool();
+                    if (state == "monitoring" && completed) {
+                        if (row.value("runId") == QString(32, 'd')) recentCompletions.append(row);
+                        continue;
+                    }
+                    if (state != "completed" || completed) visible.append(row);
+                }
+                result = {{"runs", visible}, {"total", visible.size()}, {"nextOffset", QJsonValue{}},
+                          {"recentCompletions", recentCompletions},
                           {"summary", QJsonObject{{"active", active}, {"testsPassed", passed}, {"testsDecided", passed},
                               {"benchmarkPair", pair}, {"currentBenchmarkNeedsBaseline", overview},
                               {"currentBenchmarksMeasured", overview ? 1 : 0}, {"currentTestFailures", issues.size()},

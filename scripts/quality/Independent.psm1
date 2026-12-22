@@ -1133,15 +1133,31 @@ function Get-VerificationComparison($Baseline, $Candidate) {
     $baselineMs = [double]$Baseline.benchmark.medianMs
     $candidateMs = [double]$Candidate.benchmark.medianMs
     if ($baselineMs -le 0 -or $candidateMs -le 0) { throw 'The benchmark reports have invalid median durations.' }
+    $durationMetrics = @('minMs','meanMs','medianMs','p90Ms','p95Ms','p99Ms','maxMs')
+    $metrics = $durationMetrics + @('totalMs','rangeMs','standardDeviationMs','varianceMs2','coefficientVariationPercent','throughput')
     [ordered]@{
         compatible = $true; unit = 'ms'; baselineRunId = $Baseline.runId; runId = $Candidate.runId
         baselineRevision = $Baseline.revision; revision = $Candidate.revision
         baselineMedianMs = $baselineMs; medianMs = $candidateMs
-        metrics = @(foreach ($field in 'minMs','meanMs','medianMs','p90Ms','p95Ms','p99Ms','maxMs') {
+        metrics = @(foreach ($field in $metrics) {
             $before = $Baseline.benchmark[$field]; $after = $Candidate.benchmark[$field]
-            if ($null -eq $before -or $null -eq $after -or
+            if (($before -isnot [int] -and $before -isnot [long] -and $before -isnot [double] -and $before -isnot [decimal]) -or
+                ($after -isnot [int] -and $after -isnot [long] -and $after -isnot [double] -and $after -isnot [decimal]) -or
                 ![double]::IsFinite([double]$before) -or ![double]::IsFinite([double]$after)) { continue }
-            @{ metric = $field; baseline = $before; candidate = $after; delta = [Math]::Round($after - $before, 3) }
+            $unit = switch -CaseSensitive ($field) {
+                'varianceMs2' { 'ms²' }
+                'coefficientVariationPercent' { '%' }
+                'throughput' {
+                    $baselineUnit = $Baseline.benchmark['throughputUnit']
+                    if ($baselineUnit -is [string] -and $baselineUnit.Trim() -and
+                        $baselineUnit -ceq $Candidate.benchmark['throughputUnit']) { $baselineUnit }
+                }
+                default { 'ms' }
+            }
+            $delta = [double]$after - [double]$before
+            if (!$unit -or ![double]::IsFinite($delta)) { continue }
+            if ($field -cin $durationMetrics) { $delta = [Math]::Round($delta, 3) }
+            @{ metric = $field; baseline = $before; candidate = $after; delta = $delta; unit = $unit }
         })
         baselineSamplesMs = $Baseline.benchmark['samplesMs']; samplesMs = $Candidate.benchmark['samplesMs']
         deltaMs = [Math]::Round($candidateMs - $baselineMs, 3)

@@ -325,14 +325,24 @@ In **Benchmark**, choose a workload and preview it before authorizing the run.
 Benchmark history shows saved samples or summary measurements with millisecond
 tooltips. In **Reports & Evidence**, use **Run reports** for completed reports,
 **Quality evidence** for recorded verdicts and their applicability, and
-**Run monitoring** for active and interrupted runs. Run dates and inclusive
-custom ranges use UTC. Sorting and filters apply before pagination within the
-scanned records. A partial scan labels the totals as provisional.
+**Run monitoring** for running, cancelling and interrupted runs. The monitor
+shows execution state, progress and elapsed time when available, and opens the
+related run details. In Quality evidence, select an entry to inspect its
+recorded result, applicability and provenance. Criterion observations come
+from recent plan updates and have an explicit coverage limit.
+
+In Run reports, **Filters** contains Exact workload ID and actions to save,
+apply or clear filters. Copy the full Run ID from the row menu. The **State**
+column is hidden by default and is available under **Columns**. Run dates and
+inclusive custom ranges use UTC. Sorting and filters apply before pagination
+within the scanned records. A partial scan labels the totals as provisional.
 
 Open a report to see its overview, results, provenance, artifacts and logs, or
 the raw JSON. In Results, **Find baselines** searches the selected run's
-repository independently of the displayed page. Comparison validates report
-compatibility and displays available paired measurements and recorded samples.
+repository independently of the displayed page. Results lists recorded
+measurements with units. A comparison validates report compatibility and
+shows paired measurements with their deltas. Recorded samples are shown when
+available. Selecting a different baseline clears the previous comparison.
 A partial scan or a capped list of candidates is indicated.
 
 Select rows to export shared summary fields as CSV, JSON, Excel-compatible XML,

@@ -15,7 +15,6 @@ class QTabWidget;
 #include <QVector>
 
 class DashboardActivity;
-class DashboardCards;
 class DashboardSearch;
 class VerificationWorkspace;
 class QCloseEvent;
@@ -192,7 +191,6 @@ private:
     QList<WorkspaceRepository> overviewBindings_;
     QJsonObject overviewRevisions_;
     std::optional<DevelopmentOverview> renderedOverview_;
-    DashboardCards *cards_ = nullptr;
     DashboardSearch *search_ = nullptr;
     struct Notification { QString message, route, detail, time; };
     QList<Notification> notifications_;

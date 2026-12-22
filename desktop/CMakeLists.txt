@@ -20,7 +20,7 @@ set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies d
 add_library(cirnet_dashboard STATIC
     core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_overview.cpp dashboard_registry.cpp
     dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
-    dashboard_cards.cpp dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp dashboard_revision_picker.cpp)
+    dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp dashboard_revision_picker.cpp)
 target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
 qt_add_resources(cirnet_dashboard "dashboard_glyphs"
     PREFIX "/cirnet"
