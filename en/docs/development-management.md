@@ -327,9 +327,10 @@ tooltips. In **Reports & Evidence**, use **Run reports** for completed reports,
 **Quality evidence** for recorded verdicts and their applicability, and
 **Run monitoring** for running, cancelling and interrupted runs. The monitor
 shows execution state, progress and elapsed time when available, and opens the
-related run details. In Quality evidence, select an entry to inspect its
-recorded result, applicability and provenance. Criterion observations come
-from recent plan updates and have an explicit coverage limit.
+related run details. In Quality evidence, check the coverage summary and
+select an entry to inspect its recorded result and applicability. Expand
+**Technical metadata** to see available artifacts and provenance. Criterion
+observations come from recent plan updates and have an explicit coverage limit.
 
 In Run reports, **Filters** contains Exact workload ID and actions to save,
 apply or clear filters. Copy the full Run ID from the row menu. The **State**

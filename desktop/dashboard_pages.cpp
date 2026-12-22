@@ -16,6 +16,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -24,6 +25,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QTimeZone>
 #include <QMenu>
@@ -42,6 +44,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <iterator>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -266,13 +269,13 @@ void unavailable(QVBoxLayout *layout, const Copy &copy, const QJsonObject &sourc
 }
 
 void statusLine(QVBoxLayout *layout, const Copy &copy, const QString &title, const QString &state,
-                const QString &caption = {})
+                const QString &caption = {}, const char *titleRole = nullptr)
 {
     auto *widget = new QWidget;
     auto *row = new QHBoxLayout(widget);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(10);
-    row->addWidget(label(title), 1);
+    row->addWidget(label(title, titleRole), 1);
     if (!state.isEmpty()) {
         auto *value = label(caption.isEmpty() ? statusText(copy, state) : caption, "badge");
         value->setWordWrap(false);
@@ -2173,120 +2176,289 @@ void benchmark(QVBoxLayout *layout, const QJsonObject &response, const Copy &cop
     openPage(provenance, copy("Open evidence →", "Mở bằng chứng →"), navigate, "Evidence");
 }
 
+class EvidenceRows final : public QStyledItemDelegate {
+public:
+    enum Role { Identity = Qt::UserRole, Title, Context, Verdict };
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
+    {
+        return {0, 2 * option.fontMetrics.height() + 18};
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto cell = option;
+        initStyleOption(&cell, index);
+        const auto icon = std::exchange(cell.icon, QIcon{});
+        cell.text.clear();
+        cell.showDecorationSelected = true;
+        const auto *style = cell.widget ? cell.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
+
+        painter->save();
+        painter->setClipRect(cell.rect);
+        const auto area = cell.rect.adjusted(11, 0, -11, 0);
+        const int line = cell.fontMetrics.height();
+        const QRect glyph(area.left(), area.center().y() - 8, 16, 16);
+        const auto foreground = cell.palette.color(QPalette::Text);
+        icon.paint(painter, glyph);
+
+        const auto verdict = index.data(Verdict).toString();
+        const int pillWidth = qMin(area.width() / 3, cell.fontMetrics.horizontalAdvance(verdict) + 14);
+        const int right = verdict.isEmpty() ? area.right() : area.right() - pillWidth - 8;
+        const int left = glyph.right() + 10;
+        const int width = qMax(0, right - left + 1);
+        auto titleFont = cell.font;
+        titleFont.setWeight(QFont::DemiBold);
+        painter->setFont(titleFont);
+        painter->setPen(foreground);
+        painter->drawText(QRect(left, area.center().y() - line, width, line), Qt::AlignVCenter,
+            QFontMetrics(titleFont).elidedText(index.data(Title).toString(), Qt::ElideRight, width));
+        auto secondary = foreground;
+        secondary.setAlpha(185);
+        painter->setFont(cell.font);
+        painter->setPen(secondary);
+        painter->drawText(QRect(left, area.center().y() + 1, width, line), Qt::AlignVCenter,
+            cell.fontMetrics.elidedText(index.data(Context).toString(), Qt::ElideRight, width));
+        if (!verdict.isEmpty() && pillWidth > 12) {
+            const QRect pill(area.right() - pillWidth + 1, area.center().y() - (line + 4) / 2, pillWidth, line + 4);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(cell.palette.brush(QPalette::AlternateBase));
+            painter->drawRoundedRect(pill, 5, 5);
+            painter->setPen(foreground);
+            painter->drawText(pill, Qt::AlignCenter, cell.fontMetrics.elidedText(verdict, Qt::ElideRight, pillWidth - 8));
+        }
+        painter->restore();
+    }
+};
+
+class EvidenceSplit final : public QSplitter {
+public:
+    using QSplitter::QSplitter;
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QSplitter::resizeEvent(event);
+        const auto direction = event->size().width() < 580 ? Qt::Vertical : Qt::Horizontal;
+        if (initialized_ && orientation() == direction) return;
+        initialized_ = true;
+        setOrientation(direction);
+        const bool stacked = direction == Qt::Vertical;
+        setMinimumHeight(stacked ? 500 : 330);
+        setStretchFactor(0, stacked ? 0 : 1);
+        setStretchFactor(1, 1);
+        const int span = stacked ? qMax(height(), minimumHeight()) : width();
+        const int listSize = stacked ? qMin(230, span * 2 / 5) : span * 2 / 5;
+        setSizes({listSize, span - listSize});
+    }
+
+private:
+    bool initialized_ = false;
+};
+
 void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy, const Navigate &navigate)
 {
-    auto *observations = panel(layout, copy("Evidence list", "Danh sách bằng chứng"));
     const auto working = section(response, "Working plans");
     const auto progress = read(working).toObject().value("progress").toArray();
     const auto source = section(response, "Evidence report");
     const auto report = read(source).toObject();
-    if (working.value("status") == "PASS") {
-        note(observations, copy("Criterion evidence covers up to 6 recent progress records and 8 observations per record.",
-                                "Bằng chứng tiêu chí bao gồm tối đa 6 bản ghi tiến độ gần đây và 8 quan sát mỗi bản ghi."));
-    } else unavailable(observations, copy, working);
+    auto *summary = panel(layout);
+    statusLine(summary, copy, copy("Evidence coverage", "Phạm vi bằng chứng"),
+        report.isEmpty() ? text(source, "status") : QString{}, {}, "panelTitle");
+    if (report.isEmpty()) {
+        const auto reason = text(source, "reason");
+        note(summary, reason.isEmpty() ? copy("No coverage report available.", "Chưa có báo cáo phạm vi bằng chứng.") : reason);
+    } else {
+        verdict(summary, report, copy);
+        field(summary, copy("Baseline revision", "Revision cơ sở"), text(report, "baseline"));
+        field(summary, copy("Candidate revision", "Revision ứng viên"), text(report, "candidate"));
+    }
 
     struct EvidenceRow {
         QJsonObject entry, observation;
         bool bound;
     };
-    QList<EvidenceRow> rows;
-    auto *listView = new QListWidget;
-    listView->setObjectName("qualityEvidenceList");
-    listView->setWordWrap(true);
-    listView->setAccessibleName(copy("Evidence list", "Danh sách bằng chứng"));
-    const auto applicability = [copy](const EvidenceRow &row) {
+    const auto applicability = [copy](const EvidenceRow &row, bool compact = false) {
         const auto &item = row.observation;
         if (row.bound) return text(item, "applicability");
         if (item.value("applicable") == true)
-            return copy("Matches the current criterion basis", "Khớp cơ sở tiêu chí hiện tại");
-        return text(item, "basisStatus") == "stale" ? copy("Historical · basis changed", "Lịch sử · cơ sở đã đổi")
-            : copy("Current applicability unverified", "Chưa xác minh hiệu lực hiện tại");
+            return compact ? copy("Current basis", "Khớp cơ sở")
+                           : copy("Matches the current criterion basis", "Khớp cơ sở tiêu chí hiện tại");
+        if (text(item, "basisStatus") == "stale")
+            return compact ? copy("Historical", "Lịch sử")
+                           : copy("Historical · basis changed", "Lịch sử · cơ sở đã đổi");
+        return compact ? copy("Unverified", "Chưa xác minh")
+                       : copy("Current applicability unverified", "Chưa xác minh hiệu lực hiện tại");
     };
-    const auto addRow = [&](const EvidenceRow &row) {
-        rows.append(row);
-        const auto &item = row.observation;
-        const auto title = text(item, row.bound ? "id" : "criterionId");
-        const auto result = text(item, row.bound ? "originalVerdict" : "result");
-        const auto context = row.bound ? copy("Bound check", "Kiểm tra liên kết") : text(row.entry, "planId");
-        const auto label = title + "  ·  " + result + "\n" + context + "  ·  " + applicability(row);
-        auto *line = new QListWidgetItem(label, listView);
-        line->setToolTip("<qt>" + label.toHtmlEscaped().replace('\n', "<br>") + "</qt>");
-    };
+
+    QList<EvidenceRow> rows;
     for (const auto &event : progress) {
         const auto entry = event.toObject();
         for (const auto &observation : entry.value("evidence").toArray())
-            addRow({entry, observation.toObject(), false});
+            rows.append({entry, observation.toObject(), false});
     }
     for (const auto &check : report.value("checks").toArray())
-        addRow({{}, check.toObject(), true});
+        rows.append({{}, check.toObject(), true});
 
+    const auto title = copy("Evidence list", "Danh sách bằng chứng");
+    const auto showScope = [&](QVBoxLayout *body) {
+        if (working.value("status") == "PASS")
+            note(body, copy("Criterion evidence covers up to 6 recent progress records and 8 observations per record.",
+                            "Bằng chứng tiêu chí bao gồm tối đa 6 bản ghi tiến độ gần đây và 8 quan sát mỗi bản ghi."));
+        else if (working.isEmpty()) note(body, copy("Criterion observations are unavailable.", "Chưa có quan sát tiêu chí khả dụng."));
+        else unavailable(body, copy, working);
+    };
+    showScope(summary);
     if (rows.isEmpty()) {
-        delete listView;
-        note(observations, copy("No evidence entries available.", "Chưa có mục bằng chứng khả dụng."));
+        auto *empty = panel(layout, title);
+        note(empty, copy("No evidence entries available.", "Chưa có mục bằng chứng khả dụng."));
     } else {
-        auto *split = new QSplitter(Qt::Horizontal);
+        auto *split = new EvidenceSplit(Qt::Horizontal);
         split->setObjectName("qualityEvidenceSplit");
         split->setChildrenCollapsible(false);
-        split->setMinimumHeight(245);
-        split->setMaximumHeight(370);
+        split->setHandleWidth(10);
+        auto *master = new QFrame;
+        master->setObjectName("panel");
+        auto *listBody = stack(master, 8);
+        listBody->setContentsMargins(13, 12, 13, 11);
+        const auto count = copy.number(rows.size());
+        statusLine(listBody, copy, title, count, count, "panelTitle");
+        auto *listView = new QListWidget;
+        listView->setObjectName("qualityEvidenceList");
+        listView->setAccessibleName(title);
+        listView->setFrameShape(QFrame::NoFrame);
+        listView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        listView->setUniformItemSizes(true);
+        listView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        listView->setItemDelegate(new EvidenceRows(listView));
+        listView->setMinimumHeight(128);
+        listBody->addWidget(listView, 1);
+        split->addWidget(master);
+
+        auto *reader = new QFrame;
+        reader->setObjectName("panel");
+        auto *readerBody = stack(reader);
+        readerBody->setContentsMargins(3, 3, 3, 3);
         auto *detail = new QScrollArea;
         detail->setObjectName("qualityEvidenceDetail");
         detail->setWidgetResizable(true);
-        split->addWidget(listView);
-        split->addWidget(detail);
-        split->setSizes({320, 500});
-        observations->addWidget(split);
-        const auto render = [detail, applicability, copy, rows = std::move(rows)](int index) {
+        detail->setFrameShape(QFrame::NoFrame);
+        detail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        readerBody->addWidget(detail);
+        split->addWidget(reader);
+        layout->addWidget(split, 1);
+
+        const auto context = [copy](const EvidenceRow &row) {
+            return row.bound ? copy("Bound check", "Kiểm tra liên kết") : text(row.entry, "planId");
+        };
+        const auto evidenceIcon = dashboardMenuIcon(DashboardGlyph::Evidence, *listView);
+        for (const auto &row : rows) {
+            const auto &item = row.observation;
+            const auto id = text(item, row.bound ? "id" : "criterionId");
+            const auto result = text(item, row.bound ? "originalVerdict" : "result");
+            const auto description = QStringList{context(row), applicability(row, true)}.join("  ·  ");
+            const auto accessible = QStringList{id, result, context(row), applicability(row)}.join(" · ");
+            auto *line = new QListWidgetItem(evidenceIcon, accessible, listView);
+            line->setData(EvidenceRows::Title, id);
+            line->setData(EvidenceRows::Context, description);
+            line->setData(EvidenceRows::Verdict, result);
+            const QJsonArray identity{row.bound, row.entry.value("planId"), row.entry.value("planRevision"),
+                row.entry.value("recordedAt"), id};
+            line->setData(EvidenceRows::Identity, QJsonDocument(identity).toJson(QJsonDocument::Compact));
+            line->setData(Qt::AccessibleTextRole, accessible);
+            line->setToolTip("<qt>" + accessible.toHtmlEscaped() + "</qt>");
+        }
+
+        const auto render = [detail, applicability, context, copy, rows = std::move(rows)](int index) {
             auto *surface = new QWidget;
-            auto *body = stack(surface, 7);
-            if (index < 0 || index >= rows.size()) {
-                note(body, copy("Select evidence to inspect its details.", "Chọn bằng chứng để xem chi tiết."));
-            } else {
+            surface->setObjectName("qualityEvidenceSurface");
+            auto *body = stack(surface, 10);
+            body->setContentsMargins(15, 13, 15, 14);
+            if (index >= 0 && index < rows.size()) {
                 const auto &row = rows.at(index);
                 const auto &item = row.observation;
+                note(body, row.bound ? context(row) : copy("Criterion observation", "Quan sát tiêu chí"));
                 statusLine(body, copy, text(item, row.bound ? "id" : "criterionId"),
-                           text(item, row.bound ? "originalVerdict" : "result"));
-                field(body, copy("Applicability", "Phạm vi áp dụng"), applicability(row));
+                    text(item, row.bound ? "originalVerdict" : "result"), {}, "panelTitle");
+                if (!row.bound) note(body, context(row));
+
+                const auto scope = applicability(row);
+                const auto reason = text(item, "basisReason");
+                if (!scope.isEmpty() || !reason.isEmpty()) {
+                    auto *callout = new QFrame;
+                    callout->setObjectName("qualityEvidenceApplicability");
+                    auto *fields = stack(callout, 3);
+                    fields->setContentsMargins(10, 8, 10, 8);
+                    field(fields, copy("Applicability", "Phạm vi áp dụng"), scope);
+                    note(fields, reason);
+                    body->addWidget(callout);
+                }
+                note(body, text(item, "reason"));
                 if (row.bound) {
                     field(body, copy("Criteria", "Tiêu chí"), list(item.value("criterionIds")));
-                    field(body, copy("Provenance", "Nguồn gốc"), text(item, "provenance"));
-                    field(body, copy("Recorded source revision", "Revision nguồn đã ghi"), text(item, "sourceRevision"));
                     statusLine(body, copy, copy("Review status", "Trạng thái rà soát"), text(item, "reviewStatus"));
                     if (item.value("required").isBool())
                         note(body, item.value("required").toBool() ? copy("Required", "Bắt buộc") : copy("Unchanged obligation", "Nghĩa vụ không đổi"));
                     note(body, text(item, "selectionReason"));
                 } else {
-                    field(body, copy("Plan", "Kế hoạch"), text(row.entry, "planId"));
                     field(body, copy("Recorded plan revision", "Phiên bản kế hoạch khi ghi"),
-                        row.entry.value("planRevision").isDouble() ? QString::number(row.entry.value("planRevision").toInt()) : QString{});
+                        row.entry.value("planRevision").isDouble() ? copy.number(row.entry.value("planRevision").toInt()) : QString{});
                     field(body, copy("Recorded at (UTC)", "Ngày ghi (UTC)"), text(row.entry, "recordedAt"));
-                    field(body, copy("Artifact", "Hiện vật"), text(item, "artifact"));
-                    field(body, "SHA-256", text(item, "sha256"));
-                    const auto provenance = item.value("provenance").toObject();
-                    field(body, copy("Reported revision", "Revision đã báo cáo"), text(provenance, "reportedRevision"));
-                    field(body, copy("Artifact availability", "Khả dụng của hiện vật"), text(provenance, "artifactAvailability"));
-                    note(body, text(item, "basisReason"));
                 }
-                note(body, text(item, "reason"));
+
+                auto *technical = new QWidget(surface);
+                auto *fields = stack(technical, 8);
+                if (row.bound) {
+                    field(fields, copy("Provenance", "Nguồn gốc"), text(item, "provenance"));
+                    field(fields, copy("Recorded source revision", "Revision nguồn đã ghi"), text(item, "sourceRevision"));
+                } else {
+                    field(fields, copy("Artifact", "Hiện vật"), text(item, "artifact"));
+                    field(fields, "SHA-256", text(item, "sha256"));
+                    const auto provenance = item.value("provenance").toObject();
+                    field(fields, copy("Reported revision", "Revision đã báo cáo"), text(provenance, "reportedRevision"));
+                    field(fields, copy("Artifact availability", "Khả dụng của hiện vật"), text(provenance, "artifactAvailability"));
+                }
+                technical->hide();
+                if (fields->count()) {
+                    divider(body);
+                    auto *toggle = new QToolButton;
+                    toggle->setObjectName("qualityEvidenceTechnical");
+                    toggle->setText(copy("Technical metadata", "Thông tin kỹ thuật"));
+                    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+                    toggle->setCheckable(true);
+                    setDashboardDisclosureIcon(toggle, false);
+                    body->addWidget(toggle, 0, Qt::AlignLeft);
+                    body->addWidget(technical);
+                    QObject::connect(toggle, &QToolButton::toggled, technical, [technical, toggle](bool expanded) {
+                        technical->setVisible(expanded);
+                        setDashboardDisclosureIcon(toggle, expanded);
+                    });
+                }
             }
             body->addStretch();
             detail->setWidget(surface);
+            detail->verticalScrollBar()->setValue(0);
         };
         QObject::connect(listView, &QListWidget::currentRowChanged, detail, render);
-        render(-1);
+        listView->setCurrentRow(0);
     }
-    openPage(observations, copy("Open Progress && Changelog →", "Mở Tiến độ và nhật ký →"), navigate, "Progress");
-    openPage(observations, copy("Open Roadmap && Plans →", "Mở Lộ trình và kế hoạch →"), navigate, "Roadmap");
-
-    auto *summary = panel(layout, copy("Evidence coverage", "Phạm vi bằng chứng"));
-    if (report.isEmpty()) {
-        unavailable(summary, copy, source);
-        return;
+    if (navigate) {
+        auto *links = new DashboardControlRow;
+        for (const auto &[page, caption, glyph] : {
+                 std::tuple{QStringLiteral("Progress"), copy("Progress && Changelog", "Tiến độ và nhật ký"), DashboardGlyph::Progress},
+                 std::tuple{QStringLiteral("Roadmap"), copy("Roadmap && Plans", "Lộ trình và kế hoạch"), DashboardGlyph::Calendar}}) {
+            auto *button = new QPushButton(caption);
+            button->setObjectName("textAction");
+            button->setIcon(dashboardMenuIcon(glyph, *button));
+            QObject::connect(button, &QPushButton::clicked, button, [navigate, page] { navigate(page); });
+            links->addWidget(button);
+        }
+        layout->addLayout(links);
     }
-
-    verdict(summary, report, copy);
-    field(summary, copy("Baseline revision", "Revision cơ sở"), text(report, "baseline"));
-    field(summary, copy("Candidate revision", "Revision ứng viên"), text(report, "candidate"));
+    if (report.isEmpty()) return;
 
     const auto domains = report.value("domains").toObject();
     const auto testing = domains.value("testingAndCodeQuality").toObject();
@@ -2356,7 +2528,7 @@ QWidget *makeDashboardPage(
         benchmark(layout, response, copy, navigate);
     else if (key == "Evidence")
         evidence(layout, response, copy, navigate);
-    layout->addStretch();
+    if (key != "Evidence" || !page->findChild<QSplitter *>("qualityEvidenceSplit")) layout->addStretch();
     return page;
 }
 

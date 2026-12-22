@@ -3171,11 +3171,32 @@ void Dashboard::renderPage()
         rail->addWidget(setup);
         rail->addStretch(1);
     }
+    const bool evidencePage = key == "Evidence" && scroller == snapshotPages_.value(key);
     if (auto *previous = scroller->takeWidget()) {
+        if (evidencePage) {
+            auto *oldList = previous->findChild<QListWidget *>("qualityEvidenceList");
+            auto *newList = content->findChild<QListWidget *>("qualityEvidenceList");
+            if (oldList && oldList->currentItem() && newList) {
+                const auto identity = oldList->currentItem()->data(Qt::UserRole);
+                for (int row = 0; row < newList->count(); ++row) {
+                    if (newList->item(row)->data(Qt::UserRole) != identity) continue;
+                    newList->setCurrentRow(row);
+                    const int position = oldList->verticalScrollBar()->value();
+                    QTimer::singleShot(0, newList, [newList, position] {
+                        auto *scroll = newList->verticalScrollBar();
+                        scroll->setValue(position);
+                        const auto *item = newList->currentItem();
+                        if (item && !newList->viewport()->rect().intersects(newList->visualItemRect(item)))
+                            newList->scrollToItem(item);
+                    });
+                    break;
+                }
+            }
+        }
         previous->hide();
         previous->deleteLater();
     }
-    if (key == "Evidence" && scroller == snapshotPages_.value(key)) {
+    if (evidencePage) {
         auto *header = new DashboardControlRow;
         auto *provenance = new QWidget;
         auto *metadata = new QVBoxLayout(provenance);
@@ -4125,11 +4146,13 @@ void Dashboard::applyAppearance()
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
         QToolButton#progressEvidenceToggle, QToolButton#progressTechnical, QToolButton#checkpointTechnical,
+        QToolButton#qualityEvidenceTechnical,
         QToolButton#referenceTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus,
-        QToolButton#checkpointTechnical:focus, QToolButton#referenceTechnical:focus { border-color: @focus@; }
+        QToolButton#checkpointTechnical:focus, QToolButton#referenceTechnical:focus,
+        QToolButton#qualityEvidenceTechnical:focus { border-color: @focus@; }
         QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
         QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }
@@ -4227,6 +4250,15 @@ void Dashboard::applyAppearance()
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
         QLabel#badge[severity="critical"] { color: @bad@; }
+        QListWidget#qualityEvidenceList, QScrollArea#qualityEvidenceDetail, QWidget#qualityEvidenceSurface {
+            background: @panel@; border: 0;
+        }
+        QFrame#qualityEvidenceApplicability { background: @soft@; border: 1px solid @line@; border-radius: 7px; }
+        QListWidget#qualityEvidenceList::item {
+            border: 0; border-left: 3px solid transparent; border-bottom: 1px solid @line@;
+        }
+        QListWidget#qualityEvidenceList::item:hover { background: @soft@; }
+        QListWidget#qualityEvidenceList::item:selected { background: @selection@; border-left-color: @accent@; }
         QSplitter::handle { background: transparent; }
         QSplitter::handle:hover { background: @line@; border-radius: 4px; }
         QLineEdit, QComboBox, QPushButton, QToolButton#settingsAdvanced, QToolButton#planningGitDetails,

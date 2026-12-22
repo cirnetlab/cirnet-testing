@@ -324,7 +324,8 @@ giải theo mili giây. Trong **Báo cáo và bằng chứng**, mở **Báo cáo
 hiệu lực, hoặc **Theo dõi lượt chạy** để xem lượt đang chạy, đang hủy và bị
 gián đoạn. Theo dõi lượt chạy hiển thị trạng thái thực thi, tiến độ, thời
 gian đã chạy khi có dữ liệu và cho phép mở chi tiết lượt chạy. Trong Bằng chứng
-chất lượng, chọn một mục để xem kết quả đã ghi, hiệu lực và nguồn gốc. Các
+chất lượng, xem tóm tắt phạm vi rồi chọn một mục để kiểm tra kết quả đã ghi và
+hiệu lực. Mở **Thông tin kỹ thuật** để xem hiện vật và nguồn gốc khả dụng. Các
 quan sát theo tiêu chí lấy từ cập nhật kế hoạch gần đây, có ghi rõ giới hạn.
 
 Trong Báo cáo lượt chạy, menu **Bộ lọc** chứa ô ID phép kiểm chính xác và các
@@ -879,4 +880,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 611d99c85d96dc458710ceee4ce9907e7ad4bba3a9f5e9e7b0e5509529265162 -->
+<!-- source-sha256: 59634271bbfb9b8c082378cad168d98463bcc31b06ba8a113f9785f019674d2c -->

@@ -25,6 +25,7 @@
 #include <QScrollBar>
 #include <QScreen>
 #include <QStyleOptionComboBox>
+#include <QSplitter>
 #include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -43,6 +44,7 @@
 #include <QTest>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 #include <QTableWidget>
 #include <QTabBar>
 #include <QToolButton>
@@ -141,6 +143,7 @@ private slots:
     void nativeProgressTimeline();
     void nativeProductReportInspection();
     void nativeReports();
+    void nativeQualityEvidence();
     void nativeUnifiedTabBar();
 };
 
@@ -1760,30 +1763,105 @@ void DashboardSupportTest::nativeReports()
     }
     QCOMPARE(bytes(sourcePath), sourceBytes);
 
-    const QJsonObject recorded{{"criterionId", "criterion-archive-fixture"}, {"result", "PASS"}, {"basisStatus", "stale"},
-                              {"applicable", false}, {"artifact", "fixture.log"}};
-    const QJsonObject other{{"criterionId", "criterion-other"}, {"result", "FAIL"}, {"applicable", true}};
-    const QJsonObject progress{{"planId", "fixture-plan"}, {"planRevision", 3}, {"evidence", QJsonArray{recorded, other}}};
-    const QJsonObject observation{{"sections", QJsonArray{QJsonObject{{"id", "Working plans"}, {"status", "PASS"},
-        {"data", QJsonObject{{"progress", QJsonArray{progress}}}}}}}};
+}
+
+void DashboardSupportTest::nativeQualityEvidence()
+{
+    if (!qEnvironmentVariableIsSet("CIRNET_DASHBOARD_EVIDENCE_OUTPUT"))
+        QSKIP("No isolated Quality evidence output selected.");
+    QCOMPARE(QGuiApplication::platformName(), "windows");
+    const QDir output(qEnvironmentVariable("CIRNET_DASHBOARD_EVIDENCE_OUTPUT"));
+    QVERIFY(output.exists());
+    const bool vi = qEnvironmentVariableIsSet("CIRNET_DASHBOARD_REPORTS_VI");
+    QSettings preferences(output.filePath("evidence.ini"), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("vietnamese", vi);
+    preferences.setValue("appearance/mode", vi ? "dark" : "light");
+    preferences.setValue("fontSize", vi ? 13 : 12);
+    Dashboard theme({}, preferences);
+    const QJsonObject recorded{{"criterionId", "ac-render"}, {"result", "PASS"}, {"basisStatus", "stale"},
+        {"applicable", false}, {"artifact", "fixture-quality.log"}, {"sha256", QString(64, 'c')},
+        {"basisReason", "Fixture reference changed"}};
+    const QJsonObject other{{"criterionId", "ac-layout"}, {"result", "FAIL"}, {"applicable", true}};
+    const QJsonObject event{{"planId", "fixture-plan"}, {"planRevision", 3},
+        {"recordedAt", "2026-12-15T09:57:00Z"}, {"evidence", QJsonArray{recorded, other}}};
+    const QJsonObject working{{"id", "Working plans"}, {"status", "PASS"},
+        {"data", QJsonObject{{"progress", QJsonArray{event}}}}};
+    const QJsonObject blocker{{"id", "Evidence report"}, {"status", "BLOCKED"},
+        {"reason", "Fixture quality baseline required."}};
     QString route;
-    std::unique_ptr<QWidget> evidence(makeDashboardPage("Evidence", {{"Evidence", observation}}, vi,
-        [&](const QString &target) { route = target; }, {}));
-    evidence->show();
-    auto *evidenceList = evidence->findChild<QListWidget *>("qualityEvidenceList");
-    QVERIFY(evidenceList && evidenceList->count() == 2);
-    QVERIFY(evidenceList->item(0)->text().contains("criterion-archive-fixture"));
-    QVERIFY(!hasVisibleText(*evidence, "fixture.log"));
-    evidenceList->setCurrentRow(0);
-    QVERIFY(hasVisibleText(*evidence, "criterion-archive-fixture"));
-    QVERIFY(hasVisibleText(*evidence, "fixture.log"));
+    auto makeEvidence = [&](const QJsonArray &sections) {
+        auto *page = makeDashboardPage("Evidence", {{"Evidence", QJsonObject{{"sections", sections}}}}, vi,
+            [&](const QString &target) { route = target; }, {});
+        page->setObjectName("dashboardContent");
+        page->setAttribute(Qt::WA_StyledBackground);
+        return page;
+    };
+    QScrollArea window;
+    window.setFrameShape(QFrame::NoFrame);
+    window.setWidgetResizable(true);
+    window.setPalette(theme.palette());
+    window.setFont(theme.font());
+    window.setStyleSheet(theme.styleSheet());
+    auto *evidence = makeEvidence({working, blocker});
+    window.setWidget(evidence);
+    const auto area = QGuiApplication::primaryScreen()->availableGeometry();
+    window.move(area.topLeft() + QPoint(10, 18));
+    window.resize(qMin(1120, area.width() - 32), qMin(650, area.height() - 60));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *entries = evidence->findChild<QListWidget *>("qualityEvidenceList");
+    auto *split = evidence->findChild<QSplitter *>("qualityEvidenceSplit");
+    QVERIFY(entries && split);
+    QCOMPARE(entries->count(), 2);
+    QCOMPARE(entries->currentRow(), 0);
+    QVERIFY(entries->item(0)->text().contains("ac-render"));
+    QVERIFY(hasVisibleText(*evidence, "Fixture quality baseline required."));
     QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("cơ sở đã đổi") : QStringLiteral("basis changed")));
-    evidenceList->setCurrentRow(1);
-    QVERIFY(hasVisibleText(*evidence, "criterion-other"));
-    QVERIFY(!hasVisibleText(*evidence, "fixture.log"));
-    for (auto *button : evidence->findChildren<QPushButton *>())
+    QVERIFY(!hasVisibleText(*evidence, "fixture-quality.log"));
+    auto *technical = evidence->findChild<QToolButton *>("qualityEvidenceTechnical");
+    QVERIFY(technical && !technical->isChecked());
+    technical->click();
+    QVERIFY(hasVisibleText(*evidence, "fixture-quality.log"));
+    QVERIFY(hasVisibleText(*evidence, QString(64, 'c')));
+    technical->click();
+    QVERIFY(!hasVisibleText(*evidence, "fixture-quality.log"));
+    QCOMPARE(split->orientation(), Qt::Horizontal);
+    QVERIFY(screenshot(window, output, "quality-evidence-wide.png"));
+
+    entries->setFocus();
+    QTest::keyClick(entries, Qt::Key_Down);
+    QCOMPARE(entries->currentRow(), 1);
+    QVERIFY(hasVisibleText(*evidence, "ac-layout"));
+    QVERIFY(!evidence->findChild<QToolButton *>("qualityEvidenceTechnical"));
+    window.resize(525, qMin(610, area.height() - 60));
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QCOMPARE(entries->currentRow(), 1);
+    QVERIFY(evidence->width() <= window.viewport()->width());
+    QVERIFY(entries->parentWidget()->rect().contains(entries->geometry()));
+    QVERIFY(screenshot(window, output, "quality-evidence-narrow.png"));
+    for (auto *button : evidence->findChildren<QPushButton *>("textAction"))
         if (button->text().contains(vi ? QString::fromUtf8("Tiến độ") : QStringLiteral("Changelog"))) button->click();
     QCOMPARE(route, "Progress");
+
+    const QJsonObject bound{{"id", "bound-native-check"}, {"originalVerdict", "PASS"}, {"applicability", "applicable"},
+        {"criterionIds", QJsonArray{"ac-render"}}, {"sourceRevision", QString(40, 'a')}};
+    const QJsonObject report{{"id", "Evidence report"}, {"status", "PASS"},
+        {"data", QJsonObject{{"checks", QJsonArray{bound}}}}};
+    window.setWidget(makeEvidence({report}));
+    auto *boundList = window.findChild<QListWidget *>("qualityEvidenceList");
+    QVERIFY(boundList && boundList->count() == 1);
+    QCOMPARE(boundList->currentRow(), 0);
+    QVERIFY(hasVisibleText(*window.widget(), "bound-native-check"));
+    auto *boundMetadata = window.findChild<QToolButton *>("qualityEvidenceTechnical");
+    QVERIFY(boundMetadata);
+    boundMetadata->click();
+    QVERIFY(hasVisibleText(*window.widget(), QString(40, 'a')));
+
+    window.setWidget(makeEvidence({blocker}));
+    QVERIFY(!window.findChild<QListWidget *>("qualityEvidenceList"));
+    QVERIFY(hasVisibleText(*window.widget(), vi ? QString::fromUtf8("Chưa có mục bằng chứng") : QStringLiteral("No evidence entries")));
+    qInfo() << "Quality evidence checked at DPR" << window.devicePixelRatio();
 }
 
 void DashboardSupportTest::nativeUnifiedTabBar()
