@@ -16,13 +16,17 @@ saved time when available, and identifies duplicate checkpoint identities
 that cannot be inspected from the workspace.
 
 Select a record and use **Verify checkpoint** to read its current recovery
-context. The report separates integrity, technical readiness, and continuation
-authority. Verification in the Dashboard is read-only and does not grant
-continuation. Inspection results become stale after a discovery refresh,
-leaving the workspace, returning from another application, or one minute. The saved report remains available for
-reference until the checkpoint identity changes or leaves the catalog.
-**Technical metadata** includes the exact checkpoint identity, Git state,
-references, and recovery provenance.
+context. The report separates integrity, worktree and revision, references,
+evidence, technical readiness, acceptance readiness, and continuation authority.
+Dashboard verification is read-only. Each inspection expires independently
+60 seconds after it completes. A discovery refresh, a different observed
+Git state, leaving the workspace, or returning from another application
+can invalidate an inspection sooner. Expiration updates the display without
+running verification. Stale results remain available under the previous
+inspection while the current readiness rows show **Stale**.
+Expand **Technical metadata** for structured checkpoint identifiers, Git
+comparisons, references, reviews, and progress reconciliation. Copy controls
+provide the full identifiers, commits, and paths.
 
 ## 2. Architecture Principles
 

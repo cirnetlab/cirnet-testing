@@ -27,7 +27,8 @@ QWidget *makeDevelopmentOverview(
     const std::function<void(const OverviewLink &link)> &open);
 
 QWidget *makeCheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
-    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings);
+    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings,
+    int freshnessMs = 60000);
 void updateCheckpointWorkspace(QWidget *workspace, const QJsonObject &response, const QString &error,
                                bool busy, bool vietnamese);
 void focusCheckpoint(QWidget *workspace, const QString &identity);

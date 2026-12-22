@@ -515,9 +515,24 @@ int main(int argc, char **argv)
         const bool blocked = !record.isEmpty() && record != "codex@first-task@" + first;
         if (!record.isEmpty() && !blocked) {
             QThread::msleep(180);
+            const QJsonObject snapshot{{"head", QString(40, 'd')}, {"branch", "main"}};
+            const QJsonObject git{{"Matches", true}, {"Recorded", snapshot}, {"Current", snapshot},
+                {"Changes", QJsonObject{{"Files", QJsonObject{{"fixture/changed.txt", "modified"}}}}}};
+            const QJsonObject reference{{"path", "fixture/rules.md"}, {"kind", "rules"}, {"repository", "primary"},
+                {"revision", QString(40, 'a')}, {"sha256", QString(64, 'e')}};
+            const QJsonObject review{{"status", "FAIL"}, {"origin", "declared-human-review"},
+                {"evidence", QJsonObject{{"fixture/review.txt", QString(64, 'f')}}}};
             data.insert("verification", QJsonObject{{"TaskId", "first-task"}, {"CheckpointId", first},
-                {"AgentFamily", "codex"}, {"IntegrityStatus", "PASS"}, {"EvidenceStatus", "PASS"},
-                {"Ready", true}, {"RecoveryOnly", true}, {"CanContinue", false}, {"Progress", "Fixture saved progress"}});
+                {"AgentFamily", "codex"}, {"IntegrityStatus", "PASS"}, {"EvidenceStatus", "FAIL"},
+                {"Ready", true}, {"AcceptanceReady", false}, {"RecoveryOnly", true}, {"CanContinue", false},
+                {"Progress", "Fixture saved progress"}, {"Git", git}, {"ReferenceProblems", QJsonArray{}},
+                {"References", QJsonObject{{"documents", QJsonArray{reference}}}},
+                {"Acceptance", QJsonArray{QJsonObject{{"Id", "criterion-a"}, {"Status", "FAIL"},
+                    {"ReviewStatus", "FAIL"}, {"RecordedReview", review}}}},
+                {"CompletedWork", QJsonObject{{"Status", "NOT_RUN"}, {"Reason", "review-required"}}},
+                {"ProgressReconciliation", QJsonObject{{"priorCheckpointId", QString(32, '1')},
+                    {"sections", QJsonArray{"Decisions"}}, {"reason", "Fixture reconciliation"}}},
+                {"Checks", QJsonArray{QJsonObject{{"Id", "build"}, {"Status", "PASS"}}}}});
         }
         entries.append(QJsonObject{{"id", "Task Continuity"}, {"status", blocked ? "BLOCKED" : "PASS"}, {"data", data}});
     } else if (query == "Continuity" && unified) {

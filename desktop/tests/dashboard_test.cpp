@@ -132,6 +132,7 @@ private slots:
     void progressActivity();
     void checkpointWorkspace_data();
     void checkpointWorkspace();
+    void checkpointExpiry();
     void referenceLibrary_data();
     void referenceLibrary();
     void nativeReferenceLibrary();
@@ -3103,6 +3104,71 @@ void DashboardTest::nativeReferenceLibrary()
     }
 }
 
+void DashboardTest::checkpointExpiry()
+{
+    QSettings preferences(root_.filePath("checkpoint-expiry.ini"), QSettings::IniFormat);
+    int verifyRequests = 0;
+    std::unique_ptr<QWidget> workspace(makeCheckpointWorkspace(connection_.repository, preferences, nullptr,
+        [] {}, [&](const QString &) { ++verifyRequests; }, [] {}, 1800));
+    auto *rows = workspace->findChild<QListWidget *>("checkpointList");
+    QVERIFY(rows);
+    const auto row = [](const QString &task, const QString &id, int saved) {
+        return QJsonObject{{"TaskId", task}, {"CheckpointId", id}, {"SavedAtUnixMs", saved}, {"AgentFamily", "codex"}};
+    };
+    const auto a = row("first", QString(32, 'a'), 2);
+    const auto b = row("second", QString(32, 'b'), 1);
+    const auto response = [](const QJsonObject &data) {
+        return QJsonObject{{"sections", QJsonArray{QJsonObject{{"id", "Task Continuity"}, {"status", "PASS"}, {"data", data}}}}};
+    };
+    const auto discovery = response({{"discovery", QJsonObject{{"Status", "AMBIGUOUS"}, {"Candidates", QJsonArray{a, b}}}}});
+    const auto inspection = [&](QJsonObject candidate, const QString &head) {
+        candidate.insert("Ready", true);
+        candidate.insert("CanContinue", false);
+        candidate.insert("IntegrityStatus", "PASS");
+        candidate.insert("Git", QJsonObject{{"Matches", true}, {"Current", QJsonObject{{"head", head}}}});
+        return response({{"verification", candidate}});
+    };
+    updateCheckpointWorkspace(workspace.get(), discovery, {}, false, false);
+    QCOMPARE(rows->count(), 2);
+    const auto id = [rows](int index) { return rows->item(index)->data(Qt::UserRole).toString(); };
+    const auto stale = [rows](int index) { return rows->item(index)->text().contains("Inspection stale"); };
+    const auto currentStatus = [&] {
+        QStringList result;
+        const auto *readiness = workspace->findChild<QWidget *>("checkpointCurrentReadiness");
+        for (const auto *badge : readiness->findChildren<QLabel *>("badge")) result.append(badge->text());
+        return result;
+    };
+    const auto first = inspection(a, QString(40, 'd'));
+    const auto second = inspection(b, QString(40, 'd'));
+    QCOMPARE(currentStatus(), QStringList(7, "Not inspected"));
+    QVERIFY(beginCheckpointInspection(workspace.get(), id(0)));
+    QCOMPARE(currentStatus(), QStringList(7, "Verifying"));
+    finishCheckpointInspection(workspace.get(), first, {});
+    QTest::qWait(650);
+    QVERIFY(beginCheckpointInspection(workspace.get(), id(1)));
+    finishCheckpointInspection(workspace.get(), second, {});
+    rows->setCurrentRow(0);
+    QTRY_VERIFY_WITH_TIMEOUT(stale(0), 2400);
+    QVERIFY(!stale(1));
+    QCOMPARE(currentStatus(), QStringList(7, "Stale"));
+    QTRY_VERIFY_WITH_TIMEOUT(stale(1), 2400);
+    QCOMPARE(verifyRequests, 0);
+
+    QVERIFY(beginCheckpointInspection(workspace.get(), id(0)));
+    finishCheckpointInspection(workspace.get(), first, {});
+    QVERIFY(beginCheckpointInspection(workspace.get(), id(1)));
+    finishCheckpointInspection(workspace.get(), inspection(b, QString(40, 'e')), {});
+    QVERIFY(stale(0));
+    QVERIFY(!stale(1));
+
+    QVERIFY(beginCheckpointInspection(workspace.get(), id(1)));
+    updateCheckpointWorkspace(workspace.get(), discovery, {}, true, false);
+    finishCheckpointInspection(workspace.get(), second, {});
+    QVERIFY(stale(1));
+    QCOMPARE(currentStatus(), QStringList(7, "Stale"));
+    QCOMPARE(verifyRequests, 0);
+}
+
 void DashboardTest::checkpointWorkspace_data()
 {
     QTest::addColumn<bool>("vietnamese");
@@ -3137,6 +3203,7 @@ void DashboardTest::checkpointWorkspace()
     auto *split = view->findChild<QSplitter *>("checkpointSplitter");
     auto *refresh = view->findChild<QPushButton *>("checkpointRefresh");
     QVERIFY(rows && search && family && split && refresh);
+    QVERIFY(!view->findChild<QPushButton *>("checkpointContext"));
     QTRY_COMPARE_WITH_TIMEOUT(rows->count(), 3, 10000);
     const auto requestLog = [&] {
         QFile file(trace);
@@ -3171,10 +3238,24 @@ void DashboardTest::checkpointWorkspace()
     };
     QVERIFY(visibleText("Fixture saved progress"));
     QVERIFY(visibleText(vietnamese ? "Chưa cấp quyền" : "Not authorized"));
+    QVERIFY(visibleText(vietnamese ? "Không đạt" : "Failed"));
+    QVERIFY(visibleText(vietnamese ? "Chưa sẵn sàng" : "Not ready"));
+    QVERIFY(!visibleText("fixture/rules.md"));
     auto *metadata = view->findChild<QToolButton *>("checkpointTechnical");
     QVERIFY(metadata && !metadata->isChecked());
     metadata->click();
     QVERIFY(visibleText(first.section('@', -1)));
+    for (const auto &value : {"fixture/rules.md", "fixture/changed.txt", "criterion-a", "fixture/review.txt", "Fixture reconciliation"})
+        QVERIFY(visibleText(value));
+    QVERIFY(!visibleText("\"priorCheckpointId\""));
+    if (QGuiApplication::platformName() == "offscreen") {
+        for (auto *button : view->findChildren<QPushButton *>()) {
+            if (button->accessibleName() != (vietnamese ? "Sao chép Mã checkpoint" : "Copy Checkpoint ID")) continue;
+            button->click();
+            break;
+        }
+        QCOMPARE(QApplication::clipboard()->text(), first.section('@', -1));
+    }
     const auto output = qEnvironmentVariable("CIRNET_PROGRESS_SCREENSHOTS");
     if (!output.isEmpty()) QVERIFY(window.grab().save(QDir(output).filePath(QString("checkpoint-detail-%1.png").arg(QTest::currentDataTag()))));
 
@@ -3185,6 +3266,11 @@ void DashboardTest::checkpointWorkspace()
     QCOMPARE(rows->currentItem()->data(Qt::UserRole).toString(), first);
     QCOMPARE(search->text(), "first-task");
     QVERIFY(rows->currentItem()->text().contains(vietnamese ? "Kiểm chứng đã cũ" : "stale"));
+    QVERIFY(visibleText(vietnamese ? "Dữ liệu lịch sử" : "Historical"));
+    const auto *readiness = view->findChild<QWidget *>("checkpointCurrentReadiness");
+    QVERIFY(readiness);
+    for (const auto *badge : readiness->findChildren<QLabel *>("badge"))
+        QCOMPARE(badge->text(), vietnamese ? QString::fromUtf8("Đã cũ") : QString("Stale"));
     QCOMPARE(requestLog(), QByteArray("discover\n") + first.toUtf8() + "\ndiscover\n");
     window.resize(840, 700);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);

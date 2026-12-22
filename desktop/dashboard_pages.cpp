@@ -3,10 +3,13 @@
 #include "dashboard_icons.h"
 #include "dashboard_overview.h"
 
+#include <QApplication>
 #include <QBoxLayout>
+#include <QClipboard>
 #include <QColor>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
@@ -22,7 +25,6 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTimer>
-#include <QJsonDocument>
 #include <QTimeZone>
 #include <QMenu>
 #include <QPointer>
@@ -72,14 +74,14 @@ QString number(const Copy &copy, const QJsonValue &value)
     return count >= 0 ? copy.number(count) : QStringLiteral("—");
 }
 
-QString list(const QJsonValue &value)
+QString list(const QJsonValue &value, const QString &separator = QStringLiteral(", "))
 {
     QStringList items;
     for (const auto &item : value.toArray()) {
         if (item.isString())
             items.append(item.toString());
     }
-    return items.join(QStringLiteral(", "));
+    return items.join(separator);
 }
 
 QJsonObject section(const QJsonObject &response, const QString &id)
@@ -263,7 +265,8 @@ void unavailable(QVBoxLayout *layout, const Copy &copy, const QJsonObject &sourc
     note(layout, reason.isEmpty() ? copy("No observation available.", "Chưa có dữ liệu quan sát.") : reason);
 }
 
-void statusLine(QVBoxLayout *layout, const Copy &copy, const QString &title, const QString &state)
+void statusLine(QVBoxLayout *layout, const Copy &copy, const QString &title, const QString &state,
+                const QString &caption = {})
 {
     auto *widget = new QWidget;
     auto *row = new QHBoxLayout(widget);
@@ -271,7 +274,7 @@ void statusLine(QVBoxLayout *layout, const Copy &copy, const QString &title, con
     row->setSpacing(10);
     row->addWidget(label(title), 1);
     if (!state.isEmpty()) {
-        auto *value = label(statusText(copy, state), "badge");
+        auto *value = label(caption.isEmpty() ? statusText(copy, state) : caption, "badge");
         value->setWordWrap(false);
         value->setProperty("severity", severity(state));
         value->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
@@ -1232,12 +1235,195 @@ QString checkpointTime(const QJsonValue &time, const Copy &copy)
                            QStringLiteral("dd MMM yyyy · HH:mm t"));
 }
 
+QString checkpointStatus(const Copy &copy, const QString &state)
+{
+    if (state == "PASS") return copy("Passed", "Đạt");
+    if (state == "FAIL") return copy("Failed", "Không đạt");
+    if (state == "stale") return copy("Stale", "Đã cũ");
+    if (state == "verifying") return copy("Verifying", "Đang kiểm chứng");
+    if (state == "not-inspected") return copy("Not inspected", "Chưa kiểm chứng");
+    if (state == "NOT_RUN") return copy("Not run", "Chưa chạy");
+    if (state == "not-ready") return copy("Not ready", "Chưa sẵn sàng");
+    if (state == "authorized") return copy("Authorized", "Đã cấp quyền");
+    if (state == "not-authorized") return copy("Not authorized", "Chưa cấp quyền");
+    return statusText(copy, state);
+}
+
+void checkpointStatusLine(QVBoxLayout *layout, const Copy &copy, const QString &title, const QString &state)
+{
+    statusLine(layout, copy, title, state, checkpointStatus(copy, state));
+}
+
+void checkpointReadiness(QVBoxLayout *layout, const Copy &copy, const QJsonObject &result, const QString &overrideState = {})
+{
+    const auto show = [&](const QString &name, const QString &state) {
+        checkpointStatusLine(layout, copy, name,
+            !overrideState.isEmpty() ? overrideState : state.isEmpty() ? QStringLiteral("not-inspected") : state);
+    };
+    const auto matches = result.value("Git").toObject().value("Matches");
+    const auto references = result.value("ReferenceProblems");
+    const auto ready = result.value("Ready");
+    const auto acceptance = result.value("AcceptanceReady");
+    const auto authorization = result.value("CanContinue");
+    show(copy("Checkpoint integrity", "Tính toàn vẹn"), text(result, "IntegrityStatus"));
+    show(copy("Worktree and revision", "Worktree và revision"), matches.isBool() ? (matches.toBool() ? "PASS" : "FAIL") : "");
+    show(copy("References", "Tham chiếu"), references.isArray()
+        ? (references.toArray().isEmpty() ? "PASS" : "BLOCKED") : "");
+    show(copy("Evidence", "Bằng chứng"), text(result, "EvidenceStatus"));
+    show(copy("Technical readiness", "Khả năng kỹ thuật"), ready.isBool() ? (ready.toBool() ? "ready" : "BLOCKED") : "");
+    show(copy("Acceptance readiness", "Khả năng nghiệm thu"),
+        acceptance.isBool() ? (acceptance.toBool() ? "ready" : "not-ready") : "");
+    show(copy("Continuation authorization", "Quyền tiếp tục"),
+        authorization.isBool() ? (authorization.toBool() ? "authorized" : "not-authorized") : "");
+}
+
+void checkpointCopyField(QVBoxLayout *layout, const Copy &copy, const QString &name, const QString &value)
+{
+    if (value.isEmpty()) return;
+    auto *row = new QHBoxLayout;
+    auto *details = new QVBoxLayout;
+    details->setSpacing(2);
+    details->addWidget(label(name, "meta"));
+    auto *content = label(value);
+    content->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    details->addWidget(content);
+    row->addLayout(details, 1);
+    auto *button = new QPushButton(copy("Copy", "Sao chép"));
+    button->setAccessibleName(copy("Copy %1", "Sao chép %1").arg(name));
+    row->addWidget(button, 0, Qt::AlignTop);
+    QObject::connect(button, &QPushButton::clicked, button, [value] { QApplication::clipboard()->setText(value); });
+    layout->addLayout(row);
+}
+
+void checkpointReview(QVBoxLayout *layout, const Copy &copy, const QJsonObject &review)
+{
+    if (review.isEmpty()) return;
+    checkpointStatusLine(layout, copy, copy("Recorded review", "Rà soát đã ghi"), text(review, "status"));
+    field(layout, copy("Review origin", "Nguồn rà soát"), text(review, "origin"));
+    field(layout, copy("Reviewed at", "Thời điểm rà soát"), checkpointTime(review.value("reviewedAtUnixMs"), copy));
+    checkpointCopyField(layout, copy, copy("Review basis", "Cơ sở rà soát"), text(review, "basis"));
+    const auto evidence = review.value("evidence").toObject();
+    for (auto it = evidence.begin(); it != evidence.end(); ++it) {
+        checkpointCopyField(layout, copy, copy("Evidence path", "Đường dẫn bằng chứng"), it.key());
+        checkpointCopyField(layout, copy, "SHA-256", it.value().toString());
+    }
+}
+
+void checkpointMetadata(QVBoxLayout *fields, const Copy &copy, const QString &repository, const QString &root,
+                        const QJsonObject &row, const QJsonObject &result)
+{
+    const auto add = [&](const QString &name, const QString &value) { checkpointCopyField(fields, copy, name, value); };
+    add(copy("Checkpoint ID", "Mã checkpoint"), text(row, "CheckpointId"));
+    field(fields, copy("Agent identity", "Định danh tác nhân"), text(row, "AgentFamily"));
+    add(copy("Worktree path", "Đường dẫn worktree"), QDir::toNativeSeparators(repository));
+    add(copy("Discovery root", "Thư mục dò tìm"), QDir::toNativeSeparators(root));
+    add(copy("Verified storage root", "Thư mục lưu đã kiểm chứng"), QDir::toNativeSeparators(text(result, "CheckpointRoot")));
+    field(fields, copy("Saved at (UTC)", "Thời điểm lưu (UTC)"), savedTime(row.value("SavedAtUnixMs"), copy));
+    field(fields, copy("Lifecycle", "Vòng đời"), text(result, "Lifecycle"));
+    if (result.contains("CompletionStatus"))
+        checkpointStatusLine(fields, copy, copy("Completion review", "Rà soát hoàn thành"), text(result, "CompletionStatus"));
+
+    const auto references = result.value("References").toObject();
+    const auto documents = references.value("documents").toArray();
+    const auto related = references.value("relatedRepositories").toArray();
+    const auto problems = result.value("ReferenceProblems").toArray();
+    if (!documents.isEmpty() || !related.isEmpty() || !problems.isEmpty()) {
+        auto *group = panel(fields, copy("References", "Tham chiếu"));
+        for (const auto &value : documents) {
+            const auto document = value.toObject();
+            checkpointCopyField(group, copy, copy("Document path", "Đường dẫn tài liệu"), text(document, "path"));
+            note(group, list(QJsonArray{document.value("kind"), document.value("repository")}));
+            checkpointCopyField(group, copy, "Revision", text(document, "revision"));
+            checkpointCopyField(group, copy, "SHA-256", text(document, "sha256"));
+            divider(group);
+        }
+        for (const auto &value : related) {
+            const auto binding = value.toObject();
+            field(group, copy("Related repository", "Kho mã liên quan"), text(binding, "id"));
+            field(group, copy("Recorded access", "Quyền đã ghi"), text(binding, "access"));
+            checkpointCopyField(group, copy, "Revision", text(binding, "revision"));
+            checkpointCopyField(group, copy, copy("Worktree path", "Đường dẫn worktree"), text(binding, "worktree"));
+            divider(group);
+        }
+        for (const auto &problem : problems) note(group, problem.toString());
+    }
+
+    const auto git = result.value("Git").toObject();
+    if (!git.isEmpty()) {
+        auto *group = panel(fields, copy("Git comparison", "Đối chiếu Git"));
+        for (const auto &[key, title] : QList<QPair<QString, QString>>{
+                 {"Recorded", copy("Recorded Git state", "Trạng thái Git đã ghi")},
+                 {"Current", copy("Git state at inspection", "Trạng thái Git lúc kiểm chứng")}}) {
+            const auto snapshot = git.value(key).toObject();
+            if (snapshot.isEmpty()) continue;
+            group->addWidget(label(title, "panelTitle"));
+            checkpointCopyField(group, copy, "HEAD", text(snapshot, "head"));
+            field(group, copy("Branch", "Nhánh"), text(snapshot, "branch"));
+            checkpointCopyField(group, copy, copy("Git directory", "Thư mục Git"), text(snapshot, "gitDirectory"));
+            checkpointCopyField(group, copy, copy("Worktree path", "Đường dẫn worktree"), text(snapshot, "worktree"));
+            checkpointCopyField(group, copy, copy("Common Git directory", "Thư mục Git chung"), text(snapshot, "repository"));
+            field(group, copy("Index SHA-256", "SHA-256 chỉ mục"), text(snapshot, "indexSha256"));
+            field(group, copy("Index entries SHA-256", "SHA-256 mục chỉ mục"), text(snapshot, "entriesSha256"));
+            field(group, copy("Git metadata SHA-256", "SHA-256 metadata Git"), text(snapshot, "gitMetadataSha256"));
+            for (const auto &[fieldKey, name] : QList<QPair<QString, QString>>{
+                     {"staged", copy("Staged", "Đã stage")}, {"unstaged", copy("Unstaged", "Chưa stage")},
+                     {"untracked", copy("Untracked", "Chưa theo dõi")}, {"unmerged", copy("Unmerged", "Chưa hợp nhất")}}) {
+                checkpointCopyField(group, copy, name, list(snapshot.value(fieldKey), "\n"));
+            }
+        }
+        const auto changes = git.value("Changes").toObject();
+        field(group, copy("Changed Git fields", "Trường Git đã thay đổi"), list(changes.value("Fields")));
+        const auto paths = changes.value("Files").toObject();
+        for (const auto &[key, name] : QList<QPair<QString, QString>>{
+                 {"added", copy("Added paths", "Đường dẫn đã thêm")}, {"modified", copy("Modified paths", "Đường dẫn đã sửa")},
+                 {"removed", copy("Removed paths", "Đường dẫn đã xóa")}}) {
+            QStringList names;
+            for (auto it = paths.begin(); it != paths.end(); ++it)
+                if (it.value() == key) names.append(it.key());
+            checkpointCopyField(group, copy, name, names.join('\n'));
+        }
+    }
+
+    const auto acceptance = result.value("Acceptance").toArray();
+    if (!acceptance.isEmpty()) {
+        auto *group = panel(fields, copy("Acceptance", "Nghiệm thu"));
+        for (const auto &value : acceptance) {
+            const auto criterion = value.toObject();
+            if (criterion.isEmpty()) continue;
+            checkpointStatusLine(group, copy, copy("Criterion", "Tiêu chí"), text(criterion, "Status"));
+            checkpointCopyField(group, copy, copy("Criterion ID", "Mã tiêu chí"), text(criterion, "Id"));
+            note(group, text(criterion, "Criterion"));
+            field(group, copy("Checks", "Kiểm tra"), list(criterion.value("Checks")));
+            checkpointStatusLine(group, copy, copy("Review status", "Trạng thái rà soát"), text(criterion, "ReviewStatus"));
+            field(group, copy("Review origin", "Nguồn rà soát"), text(criterion, "ReviewOrigin"));
+            field(group, copy("Reason", "Lý do"), text(criterion, "Reason"));
+            checkpointReview(group, copy, criterion.value("RecordedReview").toObject());
+        }
+    }
+    const auto completed = result.value("CompletedWork").toObject();
+    if (!completed.isEmpty()) {
+        auto *group = panel(fields, copy("Completed work", "Công việc đã hoàn tất"));
+        checkpointStatusLine(group, copy, copy("Status", "Trạng thái"), text(completed, "Status"));
+        field(group, copy("Review origin", "Nguồn rà soát"), text(completed, "ReviewOrigin"));
+        field(group, copy("Notes origin", "Nguồn ghi chú"), text(completed, "NotesOrigin"));
+        field(group, copy("Reason", "Lý do"), text(completed, "Reason"));
+        checkpointReview(group, copy, completed.value("RecordedReview").toObject());
+    }
+    const auto reconciliation = result.value("ProgressReconciliation").toObject();
+    if (!reconciliation.isEmpty()) {
+        auto *group = panel(fields, copy("Progress reconciliation", "Đối chiếu tiến độ"));
+        checkpointCopyField(group, copy, copy("Prior checkpoint ID", "Mã checkpoint trước"), text(reconciliation, "priorCheckpointId"));
+        field(group, copy("Sections", "Các mục"), list(reconciliation.value("sections")));
+        field(group, copy("Reason", "Lý do"), text(reconciliation, "reason"));
+    }
+}
+
 class CheckpointWorkspace final : public QWidget {
 public:
     CheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
                         std::function<void()> refresh, std::function<void(const QString &)> verify,
-                        std::function<void()> settings)
-        : QWidget(parent), repository_(repository), preferences_(preferences), verify_(std::move(verify))
+                        std::function<void()> settings, int freshnessMs)
+        : QWidget(parent), repository_(repository), preferences_(preferences), verify_(std::move(verify)), freshnessMs_(freshnessMs)
     {
         setObjectName("checkpointWorkspace");
         auto *layout = stack(this, 8);
@@ -1250,12 +1436,6 @@ public:
         search_->setMaximumWidth(280);
         searchIcon_ = search_->addAction(QIcon{}, QLineEdit::LeadingPosition);
         toolbar->addWidget(search_, 1);
-        context_ = new QPushButton;
-        context_->setObjectName("checkpointContext");
-        context_->setToolTip(QDir::toNativeSeparators(repository));
-        context_->setFocusPolicy(Qt::NoFocus);
-        context_->setAttribute(Qt::WA_TransparentForMouseEvents);
-        toolbar->addWidget(context_);
         family_ = new DashboardComboBox;
         family_->setObjectName("checkpointAgentFamily");
         family_->addItem({}, QString{});
@@ -1315,9 +1495,9 @@ public:
         connect(&searchDelay_, &QTimer::timeout, this, &CheckpointWorkspace::renderList);
         connect(family_, &QComboBox::currentIndexChanged, this, &CheckpointWorkspace::renderList);
         freshness_.setSingleShot(true);
-        freshness_.setInterval(60000);
+        freshness_.setTimerType(Qt::PreciseTimer);
         connect(&freshness_, &QTimer::timeout, this, [this] {
-            markStale();
+            scheduleExpiry();
             renderList();
         });
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
@@ -1376,10 +1556,11 @@ public:
 
     bool begin(const QString &identity)
     {
-        if (busy_ || !pending_.isEmpty() || !candidates_.contains(identity)
+        if (busy_ || !pending_.isEmpty() || !error_.isEmpty() || !candidates_.contains(identity)
             || discovery_.value("Status") == "BLOCKED" || candidates_.value(identity).value("Ambiguous").toBool()) return false;
         if (selected_ != identity) focus(identity);
         pending_ = identity;
+        pendingInvalidated_ = false;
         errors_.remove(identity);
         renderList();
         return true;
@@ -1392,14 +1573,25 @@ public:
         const auto source = section(response, "Task Continuity");
         const auto result = read(source).toObject().value("verification").toObject();
         if (error.isEmpty() && checkpointIdentity(result) == identity && candidates_.contains(identity)) {
-            observations_.insert(identity, {result, QDateTime::currentDateTimeUtc(), false});
-            freshness_.start();
+            if (!pendingInvalidated_) {
+                const auto current = result.value("Git").toObject().value("Current").toObject();
+                if (!current.isEmpty()) {
+                    // A newly observed Git snapshot can invalidate inspections of other checkpoints.
+                    for (auto &observation : observations_) {
+                        if (observation.result.value("Git").toObject().value("Current") != current)
+                            observation.deadline.setRemainingTime(0);
+                    }
+                }
+            }
+            observations_.insert(identity, {result, QDateTime::currentDateTimeUtc(),
+                QDeadlineTimer(pendingInvalidated_ ? 0 : freshnessMs_, Qt::PreciseTimer)});
         } else {
-            if (observations_.contains(identity)) observations_[identity].stale = true;
+            if (observations_.contains(identity)) observations_[identity].deadline.setRemainingTime(0);
             errors_.insert(identity, !error.isEmpty() ? error
                 : source.value("reason").toString(copy_("Checkpoint verification is unavailable. Refresh and verify again.",
                                                         "Không thể kiểm chứng checkpoint. Hãy làm mới rồi thử lại.")));
         }
+        scheduleExpiry();
         renderList();
     }
 
@@ -1427,24 +1619,15 @@ protected:
         QWidget::changeEvent(event);
         if (!refresh_) return;
         if (event->type() == QEvent::PaletteChange) updateIcons();
-        if (dashboardFontEvent(event->type())) updateContextCaption();
     }
 
 private:
-    struct Observation { QJsonObject result; QDateTime at; bool stale; };
+    struct Observation { QJsonObject result; QDateTime at; QDeadlineTimer deadline; };
 
     void updateIcons()
     {
         refresh_->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh_));
-        context_->setIcon(dashboardMenuIcon(DashboardGlyph::Repository, *context_));
         searchIcon_->setIcon(dashboardMenuIcon(DashboardGlyph::Search, *search_));
-    }
-
-    void updateContextCaption()
-    {
-        const auto name = QFileInfo(repository_).fileName();
-        context_->setText(context_->fontMetrics().elidedText(name, Qt::ElideRight, 154));
-        context_->setAccessibleName(copy_("Checkpoint worktree: %1", "Worktree checkpoint: %1").arg(name));
     }
 
     void updateText()
@@ -1453,7 +1636,6 @@ private:
         search_->setAccessibleName(search_->placeholderText());
         family_->setItemText(0, copy_("All agents", "Mọi tác nhân"));
         family_->setAccessibleName(copy_("Agent family", "Nhóm tác nhân"));
-        updateContextCaption();
         refresh_->setText(copy_("Refresh", "Làm mới"));
         settings_->setText(copy_("Open workspace settings", "Mở cài đặt workspace"));
         list_->setAccessibleName(copy_("Checkpoints", "Checkpoint"));
@@ -1462,8 +1644,20 @@ private:
 
     void markStale()
     {
-        for (auto &observation : observations_) observation.stale = true;
+        for (auto &observation : observations_) observation.deadline.setRemainingTime(0);
+        pendingInvalidated_ = !pending_.isEmpty();
         freshness_.stop();
+    }
+
+    void scheduleExpiry()
+    {
+        qint64 earliest = freshnessMs_ + 1LL;
+        for (const auto &observation : std::as_const(observations_)) {
+            const auto remaining = observation.deadline.remainingTime();
+            if (remaining > 0) earliest = qMin(earliest, remaining);
+        }
+        if (earliest <= freshnessMs_) freshness_.start(int(earliest));
+        else freshness_.stop();
     }
 
     QString splitKey() const
@@ -1484,7 +1678,7 @@ private:
         if (errors_.contains(identity)) return copy_("Verification blocked", "Kiểm chứng bị chặn");
         const auto found = observations_.constFind(identity);
         if (found == observations_.cend()) return copy_("Discovered · Not inspected", "Đã tìm thấy · Chưa kiểm chứng");
-        if (found->stale || found->at.msecsTo(QDateTime::currentDateTimeUtc()) >= 60000)
+        if (found->deadline.hasExpired())
             return copy_("Inspection stale", "Kiểm chứng đã cũ");
         if (found->result.value("Ready") != true) return copy_("Technical checks blocked", "Kiểm tra kỹ thuật bị chặn");
         return found->result.value("CanContinue") == true
@@ -1561,15 +1755,17 @@ private:
     void renderDetail()
     {
         const auto row = candidates_.value(selected_);
-        auto observed = observations_.value(selected_);
-        if (observed.at.isValid() && observed.at.msecsTo(QDateTime::currentDateTimeUtc()) >= 60000)
-            observed.stale = true;
+        const auto observed = observations_.value(selected_);
+        const bool stale = observed.at.isValid() && observed.deadline.hasExpired();
+        const bool verifying = !selected_.isEmpty() && pending_ == selected_;
+        const bool historical = observed.at.isValid() && (stale || verifying || errors_.contains(selected_));
         const auto error = errors_.value(selected_);
         const auto caption = state(selected_);
         const bool canVerify = !row.isEmpty() && pending_.isEmpty() && !busy_ && error_.isEmpty()
             && discovery_.value("Status") != "BLOCKED" && !row.value("Ambiguous").toBool();
         const QJsonObject view{{"identity", selected_}, {"row", row}, {"data", observed.result},
-                              {"stale", observed.stale}, {"state", caption}, {"error", error},
+                              {"stale", stale}, {"verifying", verifying}, {"observedAt", observed.at.toMSecsSinceEpoch()},
+                              {"state", caption}, {"error", error},
                               {"canVerify", canVerify}, {"vi", copy_.vietnamese}, {"storage", checkpointRoot_}};
         if (detail_->widget() && detailView_ == view) return;
         const bool same = detailView_.value("identity") == selected_;
@@ -1593,14 +1789,14 @@ private:
             note(layout, subtitle.join(" · "));
             auto *summary = panel(layout);
             statusLine(summary, copy_, caption, {});
-            if (observed.at.isValid()) note(summary, copy_("Inspected %1", "Kiểm chứng lúc %1")
+            if (observed.at.isValid()) note(summary, copy_("Last inspection at %1", "Kiểm chứng gần nhất lúc %1")
                                             .arg(checkpointTime(observed.at.toMSecsSinceEpoch(), copy_)));
             if (!error.isEmpty()) note(summary, error);
-            if (observed.result.value("RecoveryOnly").toBool())
+            if (!historical && observed.result.value("RecoveryOnly").toBool())
                 note(summary, copy_("Recovery only. This inspection does not authorize continuation.",
                                     "Chỉ khôi phục. Lần kiểm chứng này không cấp quyền tiếp tục."));
-            if (observed.stale) note(summary, copy_("Saved observation. Verify again to confirm current inputs.",
-                                                    "Kết quả đã lưu. Kiểm chứng lại để đối chiếu đầu vào hiện tại."));
+            if (historical) note(summary, copy_("Previous inspection results are historical. Verify to confirm current inputs.",
+                                               "Kết quả kiểm chứng trước chỉ dùng để đối chiếu. Hãy kiểm chứng để xác nhận đầu vào hiện tại."));
             auto *verify = new QPushButton(copy_("Verify checkpoint", "Kiểm chứng checkpoint"));
             verify->setObjectName("verifyCheckpointCandidate");
             verify->setProperty("primary", true);
@@ -1610,25 +1806,24 @@ private:
             connect(verify, &QPushButton::clicked, this, [this, identity = selected_] { verify_(identity); });
 
             const auto verification = observed.result;
-            const auto git = verification.value("Git").toObject();
             layout->addWidget(label(copy_("Recovery readiness", "Khả năng khôi phục"), "panelTitle"));
-            const auto unchecked = copy_("Not inspected", "Chưa kiểm chứng");
-            statusLine(layout, copy_, copy_("Checkpoint integrity", "Tính toàn vẹn"), verification.value("IntegrityStatus").toString(unchecked));
-            statusLine(layout, copy_, copy_("Worktree and revision", "Worktree và revision"), git.value("Matches").isBool()
-                       ? git.value("Matches").toBool() ? "matched" : "binding-mismatch" : unchecked);
-            statusLine(layout, copy_, copy_("References and evidence", "Tham chiếu và bằng chứng"),
-                       verification.value("ReferenceProblems").toArray().isEmpty()
-                           ? verification.value("EvidenceStatus").toString(unchecked) : QStringLiteral("blocked"));
-            statusLine(layout, copy_, copy_("Technical readiness", "Khả năng kỹ thuật"), verification.value("Ready").isBool()
-                       ? verification.value("Ready").toBool() ? "ready" : "blocked" : unchecked);
-            const bool authorized = !observed.stale && error.isEmpty() && verification.value("CanContinue") == true;
-            statusLine(layout, copy_, copy_("Continuation authorization", "Quyền tiếp tục"),
-                       authorized ? copy_("Authorized", "Đã cấp quyền") : copy_("Not authorized", "Chưa cấp quyền"));
+            const auto currentState = verifying ? QStringLiteral("verifying") : !error.isEmpty() ? QStringLiteral("BLOCKED")
+                : stale ? QStringLiteral("stale") : QString{};
+            auto *readiness = new QWidget;
+            readiness->setObjectName("checkpointCurrentReadiness");
+            checkpointReadiness(stack(readiness, 6), copy_, verification, currentState);
+            layout->addWidget(readiness);
+            if (historical) {
+                divider(layout);
+                auto *history = panel(layout, copy_("Previous inspection · Historical", "Lần kiểm chứng trước · Dữ liệu lịch sử"));
+                checkpointReadiness(history, copy_, verification);
+            }
 
             const auto blocks = verification.value("Blockers").toArray();
             if (!blocks.isEmpty()) {
                 divider(layout);
-                layout->addWidget(label(copy_("Blockers", "Trở ngại"), "panelTitle"));
+                layout->addWidget(label(historical ? copy_("Previous blockers", "Trở ngại đã ghi trước đây")
+                                                  : copy_("Blockers", "Trở ngại"), "panelTitle"));
                 for (const auto &item : blocks) note(layout, item.toString());
             }
             const auto progress = text(verification, "Progress");
@@ -1639,10 +1834,11 @@ private:
             const auto checks = verification.value("Checks").toArray();
             if (!checks.isEmpty()) {
                 divider(layout);
-                layout->addWidget(label(copy_("Recorded checks", "Kiểm tra đã ghi"), "panelTitle"));
+                layout->addWidget(label(historical ? copy_("Previous inspection checks", "Kiểm tra từ lần kiểm chứng trước")
+                                                  : copy_("Recorded checks", "Kiểm tra đã ghi"), "panelTitle"));
                 for (const auto &value : checks) {
                     const auto item = value.toObject();
-                    statusLine(layout, copy_, text(item, "Id"), text(item, "Status"));
+                    checkpointStatusLine(layout, copy_, text(item, "Id"), text(item, "Status"));
                     note(layout, text(item, "Reason"));
                 }
             }
@@ -1658,31 +1854,17 @@ private:
             auto *metadata = new QWidget;
             auto *fields = stack(metadata, 6);
             fields->setContentsMargins(0, 2, 0, 0);
-            field(fields, copy_("Checkpoint ID", "Mã checkpoint"), text(row, "CheckpointId"));
-            field(fields, copy_("Agent identity", "Định danh tác nhân"), text(row, "AgentFamily"));
-            field(fields, copy_("Worktree path", "Đường dẫn worktree"), QDir::toNativeSeparators(repository_));
-            field(fields, copy_("Discovery root", "Thư mục dò tìm"), QDir::toNativeSeparators(checkpointRoot_));
-            field(fields, copy_("Verified storage root", "Thư mục lưu đã kiểm chứng"),
-                  QDir::toNativeSeparators(text(verification, "CheckpointRoot")));
-            field(fields, copy_("Saved at (UTC)", "Thời điểm lưu (UTC)"), savedTime(row.value("SavedAtUnixMs"), copy_));
-            field(fields, copy_("Lifecycle", "Vòng đời"), text(verification, "Lifecycle"));
-            field(fields, copy_("Completion review", "Rà soát hoàn thành"), text(verification, "CompletionStatus"));
-            field(fields, copy_("Recorded HEAD", "HEAD đã ghi"), text(git.value("Recorded").toObject(), "head"));
-            field(fields, copy_("Observed HEAD", "HEAD quan sát"), text(git.value("Current").toObject(), "head"));
-            for (const auto &[name, key] : QList<QPair<QString, QString>>{
-                 {copy_("References", "Tham chiếu"), "References"}, {copy_("Reference problems", "Lỗi tham chiếu"), "ReferenceProblems"},
-                 {copy_("Git changes", "Thay đổi Git"), "Git"}, {copy_("Acceptance", "Nghiệm thu"), "Acceptance"},
-                 {copy_("Completed work", "Công việc đã hoàn tất"), "CompletedWork"},
-                 {copy_("Progress reconciliation", "Đối chiếu tiến độ"), "ProgressReconciliation"}}) {
-                const auto data = verification.value(key);
-                if (data.isObject() && !data.toObject().isEmpty())
-                    field(fields, name, QString::fromUtf8(QJsonDocument(data.toObject()).toJson(QJsonDocument::Indented)).trimmed());
-                if (data.isArray() && !data.toArray().isEmpty())
-                    field(fields, name, QString::fromUtf8(QJsonDocument(data.toArray()).toJson(QJsonDocument::Indented)).trimmed());
-            }
+            const auto populate = [this, row, verification, fields, historical] {
+                if (fields->count()) return;
+                if (historical)
+                    note(fields, copy_("Inspection metadata is historical.", "Thông tin kiểm chứng thuộc lần kiểm chứng trước."));
+                checkpointMetadata(fields, copy_, repository_, checkpointRoot_, row, verification);
+            };
+            if (expanded) populate();
             metadata->setVisible(expanded);
             layout->addWidget(metadata);
-            connect(toggle, &QToolButton::toggled, metadata, [metadata, toggle](bool show) {
+            connect(toggle, &QToolButton::toggled, metadata, [metadata, toggle, populate](bool show) {
+                if (show) populate();
                 metadata->setVisible(show);
                 setDashboardDisclosureIcon(toggle, show);
             });
@@ -1703,14 +1885,15 @@ private:
     Copy copy_{false};
     QLineEdit *search_;
     QAction *searchIcon_;
-    QPushButton *context_, *settings_, *refresh_ = nullptr;
+    QPushButton *settings_, *refresh_ = nullptr;
     QComboBox *family_;
     QLabel *status_, *count_;
     QSplitter *split_ = nullptr;
     QListWidget *list_;
     QScrollArea *detail_;
     QTimer searchDelay_, freshness_;
-    bool busy_ = false;
+    const int freshnessMs_;
+    bool busy_ = false, pendingInvalidated_ = false;
     QJsonObject source_, discovery_, detailView_;
     QString checkpointRoot_, selected_, preferred_, pending_, error_;
     QStringList order_;
@@ -2116,9 +2299,9 @@ QWidget *makeDashboardPage(
 }
 
 QWidget *makeCheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
-    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings)
+    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings, int freshnessMs)
 {
-    return new CheckpointWorkspace(repository, preferences, parent, std::move(refresh), std::move(verify), std::move(settings));
+    return new CheckpointWorkspace(repository, preferences, parent, std::move(refresh), std::move(verify), std::move(settings), freshnessMs);
 }
 
 void updateCheckpointWorkspace(QWidget *workspace, const QJsonObject &response, const QString &error,

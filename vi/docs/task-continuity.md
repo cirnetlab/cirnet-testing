@@ -22,12 +22,17 @@ Danh sách hiển thị thời điểm lưu khi có dữ liệu và đánh dấu
 định danh không thể kiểm chứng từ giao diện này.
 
 Chọn một bản ghi rồi bấm **Kiểm chứng checkpoint** để đọc ngữ cảnh khôi phục.
-Báo cáo phân biệt tính toàn vẹn, khả năng kỹ thuật và quyền tiếp tục. Kiểm
-chứng trên Dashboard là thao tác chỉ đọc và không cấp quyền tiếp tục. Kết
-quả được đánh dấu đã cũ sau khi làm mới danh sách, rời giao diện, quay lại
-từ ứng dụng khác hoặc sau một phút. Báo cáo đã lưu vẫn có thể dùng để đối chiếu cho đến khi checkpoint
-đổi định danh hoặc rời danh sách. **Thông tin kỹ thuật** hiển thị thông tin định
-danh chính xác, trạng thái Git, tham chiếu và nguồn gốc khôi phục.
+Báo cáo tách riêng tính toàn vẹn, worktree và revision, tham chiếu, bằng chứng,
+khả năng kỹ thuật, khả năng nghiệm thu và quyền tiếp tục. Kiểm chứng trên Dashboard
+là thao tác chỉ đọc. Mỗi lần kiểm chứng hết hiệu lực riêng sau 60 giây tính từ
+lúc hoàn tất. Việc làm mới danh sách, phát hiện trạng thái Git khác, rời giao
+diện hoặc quay lại từ ứng dụng khác có thể khiến kết quả hết hiệu lực sớm hơn.
+Khi hết hạn, Dashboard cập nhật trạng thái hiển thị và chờ người dùng kích hoạt
+lần kiểm chứng tiếp theo. Kết quả trước vẫn có thể xem trong phần dữ liệu lịch sử,
+còn các hàng về khả năng khôi phục hiện tại hiển thị **Đã cũ**.
+Mở **Thông tin kỹ thuật** để xem các nhóm định danh checkpoint, đối chiếu Git,
+tham chiếu, rà soát và đối chiếu tiến độ. Có thể sao chép đầy đủ ID, commit và
+đường dẫn.
 
 ## 2. Nguyên tắc kiến trúc
 
@@ -337,4 +342,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: b0be846008cfb6e6227f0f81bf6ae21565aaa5391e4a77f10a41d39feba3241d -->
+<!-- source-sha256: a54d65827f805b67a8df005886e99c84729580c5f20cfc9eeac79bbee76f9afb -->
