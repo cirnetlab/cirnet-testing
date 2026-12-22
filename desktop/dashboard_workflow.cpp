@@ -1468,6 +1468,7 @@ private:
         connect(details, &QToolButton::toggled, this, [this, details](bool expanded) {
             setDashboardDisclosureIcon(details, expanded);
             syncDetails_->setVisible(expanded);
+            syncDialog_->layout()->activate();
         });
         connect(syncCommit_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
         connect(syncPush_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
@@ -2412,6 +2413,7 @@ QString kindName(const QString &kind) const {
             syncState_->setText(heading);
             syncDetails_->setPlainText(result.isEmpty() ? heading : synchronizationDetails(result));
             syncDetails_->setFixedHeight(qBound(88, (syncDetails_->blockCount() + 1) * syncDetails_->fontMetrics().lineSpacing(), 230));
+            syncDialog_->layout()->activate();
             if (action == "Publish" && observed) {
                 if (changed_) changed_();
                 basis_.clear();
