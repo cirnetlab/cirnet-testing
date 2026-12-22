@@ -2304,10 +2304,10 @@ QString kindName(const QString &kind) const {
             if (recovery_ && record.value("lifecycle") == "archived")
                 connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete"), &QAction::triggered, &menu,
                         [this, id] { previewLifecycle(id, "Delete"); });
-            if (recovery_ && record.value("lifecycle") == "deleted")
-                connect(addAction(copy_("Permanently delete…", "Xóa vĩnh viễn…"), "roadmapPermanentDelete"),
-                        &QAction::triggered, &menu, [this, id] { previewPermanentDelete({id}); });
         }
+        menu.addSeparator();
+        connect(addAction(copy_("Permanently delete…", "Xóa vĩnh viễn…"), "roadmapPermanentDelete"),
+                &QAction::triggered, &menu, [this, id] { previewPermanentDelete({id}); });
         menu.exec(globalPosition);
     }
 
@@ -2398,15 +2398,15 @@ QString kindName(const QString &kind) const {
             QStringList details;
             for (const auto &entry : records) {
                 const auto record = entry.toObject();
-                details.append(copy_("%1 (%2) · %3 revisions", "%1 (%2) · %3 phiên bản")
+                details.append(copy_("%1 (%2) · %3 revisions · %4", "%1 (%2) · %3 phiên bản · %4")
                     .arg(record.value("title").toString(), record.value("id").toString())
-                    .arg(record.value("revisionCount").toInt()));
+                    .arg(record.value("revisionCount").toInt())
+                    .arg(lifecycleName(record.value("lifecycle").toString())));
             }
             const QMap<QString, QString> reasons{
-                {"trash-required", copy_("Move this record to Trash first.", "Hãy chuyển hồ sơ này vào Thùng rác trước.")},
-                {"commit-trash-first", copy_("Commit the move to Trash before permanent deletion.", "Hãy commit thao tác chuyển vào Thùng rác trước khi xóa vĩnh viễn.")},
+
                 {"checkpoint", copy_("A saved revision links to a checkpoint.", "Một phiên bản đã lưu liên kết với checkpoint.")},
-                {"approved-revision", copy_("A saved revision is an approved plan.", "Một phiên bản đã lưu là kế hoạch đã duyệt.")},
+                {"approved-revision", copy_("A saved revision was approved.", "Một phiên bản đã lưu từng được phê duyệt.")},
                 {"progress-evidence", copy_("Recorded progress or evidence must be preserved.", "Cần giữ tiến độ hoặc bằng chứng đã ghi nhận.")},
                 {"child", copy_("A retained child revision uses this parent.", "Phiên bản hồ sơ con còn giữ đang dùng hồ sơ cha này.")},
                 {"dependent", copy_("A retained revision depends on this record.", "Một phiên bản còn giữ phụ thuộc vào hồ sơ này.")},
@@ -2415,7 +2415,8 @@ QString kindName(const QString &kind) const {
             };
             for (const auto &entry : result.value("blockers").toArray()) {
                 const auto blocker = entry.toObject();
-                QStringList parts{blocker.value("id").toString(), reasons.value(blocker.value("relationship").toString()),
+                const auto relationship = blocker.value("relationship").toString();
+                QStringList parts{blocker.value("id").toString(), reasons.value(relationship, relationship),
                     blocker.value("sourceId").toString()};
                 if (blocker.contains("revisionNumber"))
                     parts.append(copy_("Revision %1", "Phiên bản %1").arg(blocker.value("revisionNumber").toInt()));

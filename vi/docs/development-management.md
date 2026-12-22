@@ -117,12 +117,13 @@ sơ được liệt kê trước khi thử lại. Mỗi thao tác có thể khô
 sơ đã chọn. Kế hoạch không hoạt động không thể cấp ngữ cảnh thực thi đã duyệt
 hoặc nhận tiến độ mới.
 
-Trong Thùng rác, chọn một hoặc nhiều hồ sơ rồi chọn **Xóa vĩnh viễn mục
-đã chọn**. Rà soát đúng các hồ sơ rồi xác nhận. Sổ quản lý xóa hồ sơ và
-các phiên bản trong một lần cập nhật, đồng thời giữ ID để tránh cấp lại.
-Mọi hồ sơ đã chọn phải nằm trong Thùng rác. Với hồ sơ đã commit, cần
-commit thao tác chuyển vào Thùng rác trước khi xóa vĩnh viễn. Hồ sơ con
-hoặc phụ thuộc còn giữ trong bất kỳ phiên bản nào, phiên bản kế hoạch đã
+Chọn **Xóa vĩnh viễn** trong menu của từng hồ sơ, hoặc chọn nhiều hồ sơ
+trong Thùng rác rồi chọn **Xóa vĩnh viễn mục đã chọn**. Có thể xóa trực
+tiếp hồ sơ đủ điều kiện ở cả ba trạng thái đang hoạt động, đã lưu trữ và
+trong Thùng rác, kể cả bản nháp đã commit. Rà soát từng hồ sơ, trạng thái
+và số phiên bản rồi xác nhận. Sổ quản lý xóa toàn bộ mục đã chọn trong
+một lần cập nhật nguyên tử và giữ ID để tránh cấp lại. Hồ sơ con hoặc
+phụ thuộc còn giữ trong bất kỳ phiên bản nào, phiên bản từng được phê
 duyệt, liên kết checkpoint, tiến độ hoặc bằng chứng đã ghi đều chặn toàn
 bộ lượt xóa. Lịch sử Git, hồ sơ đã nhập, tệp checkpoint và bằng chứng
 bên ngoài vẫn có thể truy cập.
@@ -826,4 +827,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 18061002737d7718792674e0a1593cdc058a50bfca73117795b70aedb9d05aa0 -->
+<!-- source-sha256: 1114578da9f9472300dccdecce96e63ab98e7da33d0632930797e23abd85c141 -->

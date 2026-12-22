@@ -260,9 +260,10 @@ try {
     Assert-True ([IO.File]::ReadAllText($ledger) -ceq $beforeDelete) 'A blocked batch changed the ledger.'
     $lifecycleBasis = (Invoke-Plan Restore @{ id = 'fixture-plan'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
     $lifecycleBasis = (Invoke-Plan Restore @{ id = 'standalone'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
-    $lifecycleBasis = (Invoke-Plan Delete @{ id = 'purge-reference'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
+    $lifecycleBasis = (Invoke-Plan Archive @{ id = 'purge-reference'; basis = $lifecycleBasis; confirmOwner = $true }).result.basis
     $preview = Preview-PermanentDelete @('purge-parent', 'purge-child', 'purge-reference')
-    Assert-True ($preview.canApply -and $preview.records.Count -eq 3) 'An independent batch with its complete reference chain was blocked.'
+    Assert-True ($preview.canApply -and $preview.records.Count -eq 3 -and
+        'archived' -cin $preview.records.lifecycle -and 'deleted' -cin $preview.records.lifecycle) 'A mixed-state batch with its complete reference chain was blocked.'
     $request = @{ recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint }
     Invoke-Plan PermanentDelete $request BLOCKED | Out-Null
     $request.confirmOwner = $true
@@ -276,8 +277,11 @@ try {
     $request.fingerprint = $preview.fingerprint
     $removed = (Invoke-Plan PermanentDelete $request).result
     Assert-True ($removed.removedRecordIds.Count -eq 3) 'The confirmed batch was not fully removed.'
-    $lifecycleBasis = (Invoke-Plan Delete @{ id = 'purge-single'; basis = $removed.basis; confirmOwner = $true }).result.basis
+    $protected = Preview-PermanentDelete @('fixture-roadmap')
+    Assert-True (!$protected.canApply -and 'approved-revision' -cin $protected.blockers.relationship) 'An approved roadmap lost retirement protection.'
     $preview = Preview-PermanentDelete @('purge-single')
+    Assert-True ($preview.canApply -and $preview.records[0].lifecycle -ceq 'active' -and
+        $preview.records[0].revisionCount -eq 1) 'An eligible active draft required a recoverable transition.'
     $removed = (Invoke-Plan PermanentDelete @{ recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint; confirmOwner = $true }).result
     Assert-True ($removed.removedRecordIds.Count -eq 1) 'The confirmed single record was not removed.'
     $remaining = (Invoke-Plan List @{ includeInactive = $true }).result

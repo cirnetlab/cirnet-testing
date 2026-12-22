@@ -4305,6 +4305,7 @@ void DashboardTest::planningTree()
             if (!menu) return;
             opened = menu->objectName() == "roadmapContextMenu"
                 && menu->findChild<QAction *>("roadmapArchive")
+                && menu->findChild<QAction *>("roadmapPermanentDelete")
                 && !menu->findChild<QAction *>("roadmapAddChild");
             menu->close();
         });

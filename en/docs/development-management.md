@@ -118,14 +118,15 @@ Resolve the listed records before retrying. Each recoverable action appends one
 revision and has no cascade. Inactive plans cannot supply approved execution
 context or accept new progress.
 
-In Trash, select one or more records and choose **Permanently delete
-selected**. Review the exact selection and confirm. The ledger drops the
-selected records and their revisions as one update and reserves their IDs.
-All selected records must already be in Trash. A committed record's move
-to Trash must also be committed before permanent deletion. A retained
-child or dependency in any revision, an approved plan revision, a checkpoint
-link or recorded progress or evidence blocks the entire selection. Git
-history, imported records, and external checkpoint and evidence files
+Choose **Permanently delete** from an individual record's menu, or select
+multiple records in Trash and choose **Permanently delete selected**. Eligible
+active, archived and trashed records can be removed directly, including
+eligible drafts already committed to Git. Review the exact selection,
+including each record's lifecycle and revision count, then confirm.
+One atomic update removes the selected records and reserves their IDs.
+A retained child or dependency in any revision, any approved revision, a
+checkpoint link, or recorded progress or evidence blocks the entire selection.
+Git history, imported records, and external checkpoint and evidence files
 remain available.
 
 CLI callers can use **PreviewLifecycle** with an ID and operation, then

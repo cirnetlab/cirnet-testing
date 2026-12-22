@@ -188,16 +188,9 @@ try {
     Invoke-Plan $author PreviewPublication @{ operation = 'push' } BLOCKED | Out-Null
 
     Invoke-FixtureGit $author @('remote', 'remove', 'origin')
-    $basis = (Invoke-Plan $author List).result.basis
-    Invoke-Plan $author Delete @{ id = 'local-draft'; basis = $basis; confirmOwner = $true } | Out-Null
+    $prior = (Invoke-Plan $author SyncStatus).result.committedRevision
     $preview = (Invoke-Plan $author PreviewLifecycle @{ operation = 'PermanentDelete'; recordIds = @('local-draft') }).result
-    Assert-True (!$preview.canApply -and 'commit-trash-first' -cin $preview.blockers.relationship) 'Committed active history was removable before the Trash revision was committed.'
-    $commit = (Invoke-Plan $author PreviewPublication @{ operation = 'commit'; recordIds = @('local-draft') }).result
-    $trashCommit = (Invoke-Plan $author Publish @{
-        operation = 'commit'; recordIds = @('local-draft'); fingerprint = $commit.fingerprint; confirmOwner = $true
-    }).result.committedRevision
-    $preview = (Invoke-Plan $author PreviewLifecycle @{ operation = 'PermanentDelete'; recordIds = @('local-draft') }).result
-    Assert-True $preview.canApply 'The committed draft in Trash could not be permanently deleted.'
+    Assert-True ($preview.canApply -and $preview.records[0].lifecycle -ceq 'active') 'A committed draft required a Trash commit before direct retirement.'
     Invoke-Plan $author PermanentDelete @{
         recordIds = $preview.recordIds; basis = $preview.basis; fingerprint = $preview.fingerprint; confirmOwner = $true
     } | Out-Null
@@ -207,7 +200,7 @@ try {
         operation = 'commit'; recordIds = @('local-draft'); fingerprint = $commit.fingerprint; confirmOwner = $true
     }).result.committedRevision
     Invoke-Plan $author ValidateHistory @{ baseRevision = $draftCommit; revision = $retirement } | Out-Null
-    $beforePurge = (Invoke-FixtureGit $author @('show', "$($trashCommit):$ledgerPath")) -join "`n" | ConvertFrom-Json -AsHashtable
+    $beforePurge = (Invoke-FixtureGit $author @('show', "$($prior):$ledgerPath")) -join "`n" | ConvertFrom-Json -AsHashtable
     $afterPurge = (Invoke-FixtureGit $author @('show', "$($retirement):$ledgerPath")) -join "`n" | ConvertFrom-Json -AsHashtable
     Assert-True ($beforePurge.records.Count -eq 2 -and $afterPurge.records.Count -eq 1 -and
         'local-draft' -cin $afterPurge.retiredIds -and $afterPurge.progress.Count -eq 1) 'Permanent deletion rewrote history or dropped retained evidence.'
