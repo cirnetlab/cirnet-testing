@@ -11,9 +11,21 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QTimer>
+#include <QJsonDocument>
+#include <QTimeZone>
 #include <QMenu>
+#include <QPointer>
 #include <QList>
 #include <QLocale>
 #include <QPainter>
@@ -1198,196 +1210,540 @@ void roadmap(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy,
         copy("No staged plans.", "Chưa có kế hoạch trong bản đã ghim."));
 }
 
-void checkRow(QVBoxLayout *layout, const Copy &copy, const QJsonObject &check)
+QString checkpointIdentity(const QJsonObject &row)
 {
-    statusLine(layout, copy, text(check, "Id"), text(check, "Status"));
-    note(layout, text(check, "Reason"));
+    const auto family = text(row, "AgentFamily");
+    const auto task = text(row, "TaskId");
+    const auto checkpoint = text(row, "CheckpointId");
+    if ((family != "codex" && family != "claude-code") || task.isEmpty() || checkpoint.isEmpty()) return {};
+    return family + '@' + task + '@' + checkpoint;
 }
 
-void checkpointDetails(QVBoxLayout *layout, const Copy &copy, const QJsonObject &verification)
+QString checkpointFamily(const QJsonObject &row)
 {
-    auto *checkpoint = panel(layout, copy("Selected checkpoint", "Checkpoint đã chọn"));
-    statusLine(checkpoint, copy, text(verification, "TaskId"), text(verification, "Status"));
-    field(checkpoint, copy("Agent family", "Nhóm tác nhân"), text(verification, "AgentFamily"));
-    field(checkpoint, copy("Checkpoint ID", "Mã checkpoint"), text(verification, "CheckpointId"));
-    field(checkpoint, copy("Saved at", "Thời điểm lưu"), savedTime(verification.value("SavedAtUnixMs"), copy));
-    field(checkpoint, copy("Lifecycle", "Vòng đời"), text(verification, "Lifecycle"));
-    statusLine(checkpoint, copy, copy("Integrity", "Tính toàn vẹn"), text(verification, "IntegrityStatus"));
-    statusLine(checkpoint, copy, copy("Evidence", "Bằng chứng"), text(verification, "EvidenceStatus"));
-    statusLine(checkpoint, copy, copy("Completion review", "Rà soát hoàn thành"), text(verification, "CompletionStatus"));
-    if (verification.value("RecoveryOnly").toBool())
-        note(checkpoint, copy("Recovery only", "Chỉ khôi phục"));
-    if (verification.value("CanContinue").isBool()) {
-        note(checkpoint, verification.value("CanContinue").toBool()
-            ? copy("Continuation authorized by this observation.", "Quan sát này xác nhận quyền tiếp tục.")
-            : copy("Continuation unavailable from this checkpoint.", "Checkpoint này chưa cho phép tiếp tục."));
+    return text(row, "AgentFamily") == "codex" ? QStringLiteral("Codex") : QStringLiteral("Claude Code");
+}
+
+QString checkpointTime(const QJsonValue &time, const Copy &copy)
+{
+    if (!time.isDouble() || time.toInteger() <= 0) return {};
+    const QLocale locale(copy.vietnamese ? QLocale::Vietnamese : QLocale::English);
+    return locale.toString(QDateTime::fromMSecsSinceEpoch(time.toInteger(), QTimeZone::systemTimeZone()),
+                           QStringLiteral("dd MMM yyyy · HH:mm t"));
+}
+
+class CheckpointWorkspace final : public QWidget {
+public:
+    CheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
+                        std::function<void()> refresh, std::function<void(const QString &)> verify,
+                        std::function<void()> settings)
+        : QWidget(parent), repository_(repository), preferences_(preferences), verify_(std::move(verify))
+    {
+        setObjectName("checkpointWorkspace");
+        auto *layout = stack(this, 8);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto *toolbar = new DashboardControlRow;
+        search_ = new QLineEdit;
+        search_->setObjectName("checkpointSearch");
+        search_->setClearButtonEnabled(true);
+        search_->setMinimumWidth(170);
+        search_->setMaximumWidth(280);
+        searchIcon_ = search_->addAction(QIcon{}, QLineEdit::LeadingPosition);
+        toolbar->addWidget(search_, 1);
+        context_ = new QPushButton;
+        context_->setObjectName("checkpointContext");
+        context_->setToolTip(QDir::toNativeSeparators(repository));
+        context_->setFocusPolicy(Qt::NoFocus);
+        context_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        toolbar->addWidget(context_);
+        family_ = new DashboardComboBox;
+        family_->setObjectName("checkpointAgentFamily");
+        family_->addItem({}, QString{});
+        family_->addItem("Codex", "codex");
+        family_->addItem("Claude Code", "claude-code");
+        toolbar->addWidget(family_);
+        toolbar->addStretch();
+        refresh_ = new QPushButton;
+        refresh_->setObjectName("checkpointRefresh");
+        toolbar->addWidget(refresh_);
+        layout->addLayout(toolbar);
+        connect(refresh_, &QPushButton::clicked, this, [refresh] { refresh(); });
+
+        auto *source = new QHBoxLayout;
+        status_ = label({}, "meta");
+        count_ = new QLabel;
+        count_->setObjectName("checkpointCount");
+        source->addWidget(status_, 1);
+        source->addWidget(count_, 0, Qt::AlignTop);
+        layout->addLayout(source);
+        settings_ = action(layout, {}, settings);
+        settings_->setObjectName("checkpointSettings");
+
+        split_ = new QSplitter(Qt::Horizontal);
+        split_->setObjectName("checkpointSplitter");
+        split_->setChildrenCollapsible(false);
+        split_->setHandleWidth(9);
+        list_ = new QListWidget;
+        list_->setObjectName("checkpointList");
+        list_->setWordWrap(true);
+        list_->setTextElideMode(Qt::ElideRight);
+        list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        split_->addWidget(list_);
+        detail_ = new QScrollArea;
+        detail_->setObjectName("checkpointDetail");
+        detail_->setWidgetResizable(true);
+        detail_->setFrameShape(QFrame::NoFrame);
+        detail_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        split_->addWidget(detail_);
+        layout->addWidget(split_, 1);
+        fitSplit();
+        connect(split_, &QSplitter::splitterMoved, this, [this] {
+            const auto sizes = split_->sizes();
+            const int total = sizes.value(0) + sizes.value(1);
+            if (total > 0) preferences_.setValue(splitKey(), qRound(100.0 * sizes[0] / total));
+        });
+        connect(list_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
+            const auto id = item ? item->data(Qt::UserRole).toString() : QString{};
+            if (!id.isEmpty()) preferred_ = id;
+            selected_ = id;
+            renderDetail();
+        });
+        searchDelay_.setSingleShot(true);
+        searchDelay_.setInterval(130);
+        connect(search_, &QLineEdit::textChanged, this, [this] { searchDelay_.start(); });
+        connect(&searchDelay_, &QTimer::timeout, this, &CheckpointWorkspace::renderList);
+        connect(family_, &QComboBox::currentIndexChanged, this, &CheckpointWorkspace::renderList);
+        freshness_.setSingleShot(true);
+        freshness_.setInterval(60000);
+        connect(&freshness_, &QTimer::timeout, this, [this] {
+            markStale();
+            renderList();
+        });
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive && isVisible() && !observations_.isEmpty()) {
+                markStale();
+                renderList();
+            }
+        });
+        updateText();
+        renderList();
     }
 
-    auto *health = new ResponsivePair(layout);
-    auto *blockers = panel(health->left(), copy("Blockers", "Trở ngại"));
-    const auto blocked = verification.value("Blockers");
-    if (blocked.isArray() && blocked.toArray().isEmpty())
-        note(blockers, copy("No blockers reported.", "Không có trở ngại được báo cáo."));
-    for (const auto &blocker : blocked.toArray())
-        note(blockers, blocker.toString());
-
-    auto *checks = panel(health->right(), copy("Recorded checks", "Kiểm tra đã ghi"));
-    const auto entries = verification.value("Checks").toArray();
-    if (entries.isEmpty())
-        note(checks, copy("No check observations available.", "Chưa có quan sát kiểm tra."));
-    for (const auto &entry : entries)
-        checkRow(checks, copy, entry.toObject());
-
-    const auto acceptance = verification.value("Acceptance").toArray();
-    if (!acceptance.isEmpty()) {
-        auto *criteria = panel(layout, copy("Acceptance criteria", "Tiêu chí nghiệm thu"));
-        for (const auto &entry : acceptance) {
-            const auto item = entry.toObject();
-            statusLine(criteria, copy, text(item, "Criterion"), text(item, "Status"));
-            note(criteria, text(item, "Reason"));
+    void update(const QJsonObject &response, const QString &error, bool busy, bool vietnamese)
+    {
+        if (response == source_ && error == error_ && busy == busy_ && copy_.vietnamese == vietnamese) return;
+        const auto old = source_;
+        if ((busy && !busy_) || response != old || error != error_) markStale();
+        source_ = response;
+        error_ = error;
+        busy_ = busy;
+        copy_.vietnamese = vietnamese;
+        const auto payload = read(section(response, "Task Continuity")).toObject();
+        discovery_ = payload.value("discovery").toObject();
+        checkpointRoot_ = text(payload, "checkpointRoot");
+        updateText();
+        candidates_.clear();
+        order_.clear();
+        for (const auto &value : discovery_.value("Candidates").toArray()) {
+            auto row = value.toObject();
+            const auto identity = checkpointIdentity(row);
+            if (identity.isEmpty()) continue;
+            if (candidates_.contains(identity)) row.insert("Ambiguous", true);
+            else order_.append(identity);
+            candidates_.insert(identity, row);
         }
-    }
-
-    const auto git = verification.value("Git").toObject();
-    if (!git.isEmpty()) {
-        auto *gitPanel = panel(layout, copy("Checkpoint Git state", "Trạng thái Git của checkpoint"));
-        if (git.value("Matches").isBool())
-            badge(gitPanel, copy, git.value("Matches").toBool() ? "matched" : "binding-mismatch");
-        field(gitPanel, copy("Recorded HEAD", "HEAD đã ghi"), text(git.value("Recorded").toObject(), "head"));
-        field(gitPanel, copy("Observed HEAD", "HEAD quan sát"), text(git.value("Current").toObject(), "head"));
-        const auto files = git.value("Changes").toObject().value("Files").toObject();
-        for (auto it = files.constBegin(); it != files.constEnd(); ++it)
-            statusLine(gitPanel, copy, it.key(), it.value().toString());
-    }
-
-    const auto progress = text(verification, "Progress");
-    if (!progress.isEmpty()) {
-        auto *notes = panel(layout, copy("Saved progress notes", "Ghi chú tiến độ đã lưu"));
-        auto *content = label(progress);
-        content->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        notes->addWidget(content);
-    }
-}
-
-void checkpointSelector(QVBoxLayout *layout, const Copy &copy, const QJsonObject &discovery,
-                        const QString &selected, const Details &details)
-{
-    if (discovery.isEmpty())
-        return;
-    badge(layout, copy, text(discovery, "Status"));
-    for (const auto &blocker : discovery.value("Blockers").toArray())
-        note(layout, blocker.toString());
-
-    const auto candidates = discovery.value("Candidates").toArray();
-    if (candidates.isEmpty())
-        return;
-
-    auto *familyFilter = new DashboardComboBox;
-    familyFilter->setObjectName("checkpointAgentFamily");
-    familyFilter->setAccessibleName(copy("Agent family", "Nhóm tác nhân"));
-    familyFilter->addItem(copy("All agents", "Mọi tác nhân"), QString{});
-    familyFilter->addItem("Codex", "codex");
-    familyFilter->addItem("Claude Code", "claude-code");
-    layout->addWidget(familyFilter);
-    auto *selection = new DashboardComboBox;
-    selection->setAccessibleName(copy("Eligible checkpoint task", "Nhiệm vụ có checkpoint đủ điều kiện"));
-    selection->setObjectName("checkpointCandidate");
-    selection->setPlaceholderText(copy("Select a checkpoint task", "Chọn nhiệm vụ có checkpoint"));
-    layout->addWidget(selection);
-    const auto populate = [selection, familyFilter, candidates, selected] {
-        selection->clear();
-        int selectedIndex = -1;
-        const auto filter = familyFilter->currentData().toString();
-        for (const auto &entry : candidates) {
-            const auto item = entry.toObject();
-            const auto id = text(item, "TaskId");
-            const auto checkpoint = text(item, "CheckpointId");
-            const auto family = text(item, "AgentFamily");
-            if (id.isEmpty() || checkpoint.isEmpty() || (!filter.isEmpty() && family != filter)) continue;
-            const auto identity = family.isEmpty() ? id + "@" + checkpoint : family + "@" + id + "@" + checkpoint;
-            selection->addItem(id + (family.isEmpty() ? QString{} : QStringLiteral("  ·  ") + family), identity);
-            selection->setItemData(selection->count() - 1, checkpoint, Qt::ToolTipRole);
-            selection->setItemData(selection->count() - 1, item.value("Ambiguous").toBool(), Qt::UserRole + 1);
-            if (identity == selected) selectedIndex = selection->count() - 1;
+        std::stable_sort(order_.begin(), order_.end(), [this](const QString &left, const QString &right) {
+            return candidates_.value(left).value("SavedAtUnixMs").toInteger() >
+                   candidates_.value(right).value("SavedAtUnixMs").toInteger();
+        });
+        for (auto it = observations_.begin(); it != observations_.end();) {
+            if (!candidates_.contains(it.key())) it = observations_.erase(it);
+            else ++it;
         }
-        if (selectedIndex < 0 && selection->count() == 1) selectedIndex = 0;
-        selection->setCurrentIndex(selectedIndex);
-    };
-    QObject::connect(familyFilter, &QComboBox::currentIndexChanged, selection, populate);
-    populate();
-
-    if (details) {
-        auto *verify = action(layout, copy("Verify selected checkpoint →", "Kiểm chứng checkpoint đã chọn →"),
-            [selection, details] {
-                const auto identity = selection->currentData().toString();
-                if (!identity.isEmpty() && !selection->currentData(Qt::UserRole + 1).toBool())
-                    details("Continuity", identity);
-            });
-        verify->setObjectName("verifyCheckpointCandidate");
-        const auto update = [verify, selection, copy] {
-            const bool ambiguous = selection->currentData(Qt::UserRole + 1).toBool();
-            verify->setEnabled(selection->currentIndex() >= 0 && !ambiguous);
-            verify->setToolTip(ambiguous ? copy("This checkpoint is present in multiple stores.", "Checkpoint này có ở nhiều vùng lưu trữ.") : QString{});
-        };
-        update();
-        QObject::connect(selection, &QComboBox::currentIndexChanged, verify, update);
+        renderList();
     }
-}
 
-void continuity(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy, const Navigate &navigate, const Details &details)
-{
-    if (response.value("mode") == "fixture") {
-        auto *progress = panel(layout, copy("Isolated fixture progress", "Tiến độ dữ liệu thử cô lập"));
-        const auto source = section(response, "Fixture progress");
-        const auto result = read(source).toObject();
-        if (result.isEmpty()) {
-            unavailable(progress, copy, source);
+    void focus(const QString &identity)
+    {
+        if (identity.isEmpty()) return;
+        const QSignalBlocker searchSignals(search_), familySignals(family_);
+        search_->clear();
+        family_->setCurrentIndex(0);
+        preferred_ = identity;
+        renderList();
+    }
+
+    bool begin(const QString &identity)
+    {
+        if (busy_ || !pending_.isEmpty() || !candidates_.contains(identity)
+            || discovery_.value("Status") == "BLOCKED" || candidates_.value(identity).value("Ambiguous").toBool()) return false;
+        if (selected_ != identity) focus(identity);
+        pending_ = identity;
+        errors_.remove(identity);
+        renderList();
+        return true;
+    }
+
+    void finish(const QJsonObject &response, const QString &error)
+    {
+        const auto identity = std::exchange(pending_, QString{});
+        if (identity.isEmpty()) return;
+        const auto source = section(response, "Task Continuity");
+        const auto result = read(source).toObject().value("verification").toObject();
+        if (error.isEmpty() && checkpointIdentity(result) == identity && candidates_.contains(identity)) {
+            observations_.insert(identity, {result, QDateTime::currentDateTimeUtc(), false});
+            freshness_.start();
         } else {
-            field(progress, copy("Next fixture task", "Nhiệm vụ thử tiếp theo"), text(result, "nextTask"));
-            for (const auto &item : result.value("tasks").toArray()) {
-                const auto row = item.toObject();
-                auto *task = panel(layout, text(row, "taskId"));
-                badge(task, copy, text(row, "state"));
-                note(task, text(row, "reason"));
-                field(task, copy("Checkpoint ID", "Mã checkpoint"), text(row, "checkpointId"));
-                field(task, copy("Freshness", "Độ hiện hành"), text(row, "freshness"));
-                for (const auto &checkValue : row.value("evidence").toArray()) {
-                    const auto check = checkValue.toObject();
-                    statusLine(task, copy, text(check, "id"), text(check, "status"));
-                    note(task, text(check, "reason"));
+            if (observations_.contains(identity)) observations_[identity].stale = true;
+            errors_.insert(identity, !error.isEmpty() ? error
+                : source.value("reason").toString(copy_("Checkpoint verification is unavailable. Refresh and verify again.",
+                                                        "Không thể kiểm chứng checkpoint. Hãy làm mới rồi thử lại.")));
+        }
+        renderList();
+    }
+
+    void expire()
+    {
+        pending_.clear();
+        markStale();
+        renderList();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        if (!split_) return;
+        const auto direction = event->size().width() < 690 ? Qt::Vertical : Qt::Horizontal;
+        if (split_->orientation() != direction) {
+            split_->setOrientation(direction);
+            fitSplit();
+        }
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QWidget::changeEvent(event);
+        if (!refresh_) return;
+        if (event->type() == QEvent::PaletteChange) updateIcons();
+        if (dashboardFontEvent(event->type())) updateContextCaption();
+    }
+
+private:
+    struct Observation { QJsonObject result; QDateTime at; bool stale; };
+
+    void updateIcons()
+    {
+        refresh_->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh_));
+        context_->setIcon(dashboardMenuIcon(DashboardGlyph::Repository, *context_));
+        searchIcon_->setIcon(dashboardMenuIcon(DashboardGlyph::Search, *search_));
+    }
+
+    void updateContextCaption()
+    {
+        const auto name = QFileInfo(repository_).fileName();
+        context_->setText(context_->fontMetrics().elidedText(name, Qt::ElideRight, 154));
+        context_->setAccessibleName(copy_("Checkpoint worktree: %1", "Worktree checkpoint: %1").arg(name));
+    }
+
+    void updateText()
+    {
+        search_->setPlaceholderText(copy_("Search checkpoints", "Tìm checkpoint"));
+        search_->setAccessibleName(search_->placeholderText());
+        family_->setItemText(0, copy_("All agents", "Mọi tác nhân"));
+        family_->setAccessibleName(copy_("Agent family", "Nhóm tác nhân"));
+        updateContextCaption();
+        refresh_->setText(copy_("Refresh", "Làm mới"));
+        settings_->setText(copy_("Open workspace settings", "Mở cài đặt workspace"));
+        list_->setAccessibleName(copy_("Checkpoints", "Checkpoint"));
+        updateIcons();
+    }
+
+    void markStale()
+    {
+        for (auto &observation : observations_) observation.stale = true;
+        freshness_.stop();
+    }
+
+    QString splitKey() const
+    {
+        return split_->orientation() == Qt::Horizontal ? "continuity/horizontalShare" : "continuity/verticalShare";
+    }
+
+    void fitSplit()
+    {
+        const int share = qBound(20, preferences_.value(splitKey(), 40).toInt(), 80);
+        split_->setSizes({10 * share, 10 * (100 - share)});
+    }
+
+    QString state(const QString &identity) const
+    {
+        if (candidates_.value(identity).value("Ambiguous").toBool()) return copy_("Ambiguous identity", "Định danh trùng lặp");
+        if (pending_ == identity) return copy_("Verifying…", "Đang kiểm chứng…");
+        if (errors_.contains(identity)) return copy_("Verification blocked", "Kiểm chứng bị chặn");
+        const auto found = observations_.constFind(identity);
+        if (found == observations_.cend()) return copy_("Discovered · Not inspected", "Đã tìm thấy · Chưa kiểm chứng");
+        if (found->stale || found->at.msecsTo(QDateTime::currentDateTimeUtc()) >= 60000)
+            return copy_("Inspection stale", "Kiểm chứng đã cũ");
+        if (found->result.value("Ready") != true) return copy_("Technical checks blocked", "Kiểm tra kỹ thuật bị chặn");
+        return found->result.value("CanContinue") == true
+            ? copy_("Continuation authorized", "Được phép tiếp tục") : copy_("Technically ready · Recovery only", "Kỹ thuật sẵn sàng · Chỉ khôi phục");
+    }
+
+    void renderList()
+    {
+        QStringList visible;
+        const auto query = search_->text().trimmed();
+        const auto family = family_->currentData().toString();
+        for (const auto &identity : std::as_const(order_)) {
+            const auto row = candidates_.value(identity);
+            if (!family.isEmpty() && text(row, "AgentFamily") != family) continue;
+            if (!(identity + ' ' + checkpointFamily(row) + ' ' + QFileInfo(repository_).fileName())
+                    .contains(query, Qt::CaseInsensitive)) continue;
+            visible.append(identity);
+        }
+
+        const int scroll = list_->verticalScrollBar()->value();
+        const QSignalBlocker paused(list_);
+        for (int i = list_->count() - 1; i >= 0; --i)
+            if (!visible.contains(list_->item(i)->data(Qt::UserRole).toString())) delete list_->takeItem(i);
+        QListWidgetItem *selection = nullptr;
+        for (int i = 0; i < visible.size(); ++i) {
+            const auto &identity = visible.at(i);
+            auto *item = list_->item(i);
+            if (!item || item->data(Qt::UserRole).toString() != identity) {
+                int existing = i + 1;
+                while (existing < list_->count() && list_->item(existing)->data(Qt::UserRole) != identity) ++existing;
+                item = existing < list_->count() ? list_->takeItem(existing) : new QListWidgetItem;
+                item->setData(Qt::UserRole, identity);
+                item->setIcon(dashboardMenuIcon(DashboardGlyph::Checkpoint, *list_));
+                list_->insertItem(i, item);
+            }
+            const auto row = candidates_.value(identity);
+            QStringList context{checkpointFamily(row), QFileInfo(repository_).fileName(),
+                                checkpointTime(row.value("SavedAtUnixMs"), copy_)};
+            context.removeAll({});
+            const auto caption = text(row, "TaskId") + '\n' + context.join(" · ") + '\n' + state(identity);
+            if (item->text() != caption) {
+                item->setText(caption);
+                item->setToolTip(caption);
+            }
+            if (identity == preferred_) selection = item;
+        }
+        if (!selection && !visible.isEmpty()) selection = list_->item(0);
+        list_->setCurrentItem(selection);
+        list_->verticalScrollBar()->setValue(scroll);
+        selected_ = selection ? selection->data(Qt::UserRole).toString() : QString{};
+
+        const auto envelope = section(source_, "Task Continuity");
+        QString message = copy_("Local checkpoints · Read-only", "Checkpoint cục bộ · Chỉ đọc");
+        if (busy_) message = source_.isEmpty() ? copy_("Discovering checkpoints…", "Đang tìm checkpoint…")
+                                              : copy_("Refreshing checkpoints…", "Đang làm mới checkpoint…");
+        else if (!error_.isEmpty()) message = source_.isEmpty() ? error_
+            : copy_("Showing previous discovery · %1", "Đang hiển thị kết quả trước · %1").arg(error_);
+        else if (envelope.value("status") == "BLOCKED") message = text(envelope, "reason");
+        else if (discovery_.value("Status") == "BLOCKED") message = copy_("Discovery incomplete · ", "Dò tìm chưa đầy đủ · ")
+            + list(discovery_.value("Blockers"));
+        else if (candidates_.isEmpty() && !source_.isEmpty()) message = copy_("No eligible checkpoints in this worktree.",
+                                                                             "Worktree này không có checkpoint đủ điều kiện.");
+        else if (visible.isEmpty() && !candidates_.isEmpty())
+            message = copy_("No checkpoints match the current filters.", "Không có checkpoint phù hợp với bộ lọc.");
+        status_->setText(message);
+        status_->setToolTip(text(source_, "observedUtc"));
+        count_->setText(copy_("%1 of %2 checkpoints", "%1/%2 checkpoint").arg(visible.size()).arg(candidates_.size()));
+        settings_->setVisible(!busy_ && (!error_.isEmpty() || envelope.value("status") == "BLOCKED"
+                             || discovery_.value("Status") == "BLOCKED" || (candidates_.isEmpty() && !source_.isEmpty())));
+        refresh_->setEnabled(!busy_ && pending_.isEmpty());
+        renderDetail();
+    }
+
+    void renderDetail()
+    {
+        const auto row = candidates_.value(selected_);
+        auto observed = observations_.value(selected_);
+        if (observed.at.isValid() && observed.at.msecsTo(QDateTime::currentDateTimeUtc()) >= 60000)
+            observed.stale = true;
+        const auto error = errors_.value(selected_);
+        const auto caption = state(selected_);
+        const bool canVerify = !row.isEmpty() && pending_.isEmpty() && !busy_ && error_.isEmpty()
+            && discovery_.value("Status") != "BLOCKED" && !row.value("Ambiguous").toBool();
+        const QJsonObject view{{"identity", selected_}, {"row", row}, {"data", observed.result},
+                              {"stale", observed.stale}, {"state", caption}, {"error", error},
+                              {"canVerify", canVerify}, {"vi", copy_.vietnamese}, {"storage", checkpointRoot_}};
+        if (detail_->widget() && detailView_ == view) return;
+        const bool same = detailView_.value("identity") == selected_;
+        const int scroll = same ? detail_->verticalScrollBar()->value() : 0;
+        const auto *oldToggle = detail_->findChild<QToolButton *>("checkpointTechnical");
+        const bool expanded = same && oldToggle && oldToggle->isChecked();
+        detailView_ = view;
+        auto *surface = new QWidget;
+        surface->setObjectName("checkpointDetailSurface");
+        surface->setAttribute(Qt::WA_StyledBackground);
+        auto *layout = stack(surface, 8);
+        layout->setContentsMargins(14, 12, 14, 12);
+        layout->setSizeConstraint(QLayout::SetMinimumSize);
+        if (row.isEmpty()) {
+            layout->addWidget(label(copy_("Checkpoint overview", "Tổng quan checkpoint"), "panelTitle"));
+            note(layout, copy_("Select a checkpoint to inspect its recovery context.", "Chọn checkpoint để xem ngữ cảnh khôi phục."));
+        } else {
+            layout->addWidget(label(text(row, "TaskId"), "panelTitle"));
+            QStringList subtitle{checkpointFamily(row), QFileInfo(repository_).fileName(), checkpointTime(row.value("SavedAtUnixMs"), copy_)};
+            subtitle.removeAll({});
+            note(layout, subtitle.join(" · "));
+            auto *summary = panel(layout);
+            statusLine(summary, copy_, caption, {});
+            if (observed.at.isValid()) note(summary, copy_("Inspected %1", "Kiểm chứng lúc %1")
+                                            .arg(checkpointTime(observed.at.toMSecsSinceEpoch(), copy_)));
+            if (!error.isEmpty()) note(summary, error);
+            if (observed.result.value("RecoveryOnly").toBool())
+                note(summary, copy_("Recovery only. This inspection does not authorize continuation.",
+                                    "Chỉ khôi phục. Lần kiểm chứng này không cấp quyền tiếp tục."));
+            if (observed.stale) note(summary, copy_("Saved observation. Verify again to confirm current inputs.",
+                                                    "Kết quả đã lưu. Kiểm chứng lại để đối chiếu đầu vào hiện tại."));
+            auto *verify = new QPushButton(copy_("Verify checkpoint", "Kiểm chứng checkpoint"));
+            verify->setObjectName("verifyCheckpointCandidate");
+            verify->setProperty("primary", true);
+            verify->setIcon(dashboardMenuIcon(DashboardGlyph::Shield, *verify));
+            verify->setEnabled(canVerify);
+            summary->addWidget(verify, 0, Qt::AlignRight);
+            connect(verify, &QPushButton::clicked, this, [this, identity = selected_] { verify_(identity); });
+
+            const auto verification = observed.result;
+            const auto git = verification.value("Git").toObject();
+            layout->addWidget(label(copy_("Recovery readiness", "Khả năng khôi phục"), "panelTitle"));
+            const auto unchecked = copy_("Not inspected", "Chưa kiểm chứng");
+            statusLine(layout, copy_, copy_("Checkpoint integrity", "Tính toàn vẹn"), verification.value("IntegrityStatus").toString(unchecked));
+            statusLine(layout, copy_, copy_("Worktree and revision", "Worktree và revision"), git.value("Matches").isBool()
+                       ? git.value("Matches").toBool() ? "matched" : "binding-mismatch" : unchecked);
+            statusLine(layout, copy_, copy_("References and evidence", "Tham chiếu và bằng chứng"),
+                       verification.value("ReferenceProblems").toArray().isEmpty()
+                           ? verification.value("EvidenceStatus").toString(unchecked) : QStringLiteral("blocked"));
+            statusLine(layout, copy_, copy_("Technical readiness", "Khả năng kỹ thuật"), verification.value("Ready").isBool()
+                       ? verification.value("Ready").toBool() ? "ready" : "blocked" : unchecked);
+            const bool authorized = !observed.stale && error.isEmpty() && verification.value("CanContinue") == true;
+            statusLine(layout, copy_, copy_("Continuation authorization", "Quyền tiếp tục"),
+                       authorized ? copy_("Authorized", "Đã cấp quyền") : copy_("Not authorized", "Chưa cấp quyền"));
+
+            const auto blocks = verification.value("Blockers").toArray();
+            if (!blocks.isEmpty()) {
+                divider(layout);
+                layout->addWidget(label(copy_("Blockers", "Trở ngại"), "panelTitle"));
+                for (const auto &item : blocks) note(layout, item.toString());
+            }
+            const auto progress = text(verification, "Progress");
+            if (!progress.isEmpty()) {
+                divider(layout);
+                field(layout, copy_("Saved progress", "Tiến độ đã lưu"), progress);
+            }
+            const auto checks = verification.value("Checks").toArray();
+            if (!checks.isEmpty()) {
+                divider(layout);
+                layout->addWidget(label(copy_("Recorded checks", "Kiểm tra đã ghi"), "panelTitle"));
+                for (const auto &value : checks) {
+                    const auto item = value.toObject();
+                    statusLine(layout, copy_, text(item, "Id"), text(item, "Status"));
+                    note(layout, text(item, "Reason"));
                 }
             }
+            divider(layout);
+            auto *toggle = new QToolButton;
+            toggle->setObjectName("checkpointTechnical");
+            toggle->setText(copy_("Technical metadata", "Thông tin kỹ thuật"));
+            toggle->setCheckable(true);
+            toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            toggle->setChecked(expanded);
+            setDashboardDisclosureIcon(toggle, expanded);
+            layout->addWidget(toggle, 0, Qt::AlignLeft);
+            auto *metadata = new QWidget;
+            auto *fields = stack(metadata, 6);
+            fields->setContentsMargins(0, 2, 0, 0);
+            field(fields, copy_("Checkpoint ID", "Mã checkpoint"), text(row, "CheckpointId"));
+            field(fields, copy_("Agent identity", "Định danh tác nhân"), text(row, "AgentFamily"));
+            field(fields, copy_("Worktree path", "Đường dẫn worktree"), QDir::toNativeSeparators(repository_));
+            field(fields, copy_("Discovery root", "Thư mục dò tìm"), QDir::toNativeSeparators(checkpointRoot_));
+            field(fields, copy_("Verified storage root", "Thư mục lưu đã kiểm chứng"),
+                  QDir::toNativeSeparators(text(verification, "CheckpointRoot")));
+            field(fields, copy_("Saved at (UTC)", "Thời điểm lưu (UTC)"), savedTime(row.value("SavedAtUnixMs"), copy_));
+            field(fields, copy_("Lifecycle", "Vòng đời"), text(verification, "Lifecycle"));
+            field(fields, copy_("Completion review", "Rà soát hoàn thành"), text(verification, "CompletionStatus"));
+            field(fields, copy_("Recorded HEAD", "HEAD đã ghi"), text(git.value("Recorded").toObject(), "head"));
+            field(fields, copy_("Observed HEAD", "HEAD quan sát"), text(git.value("Current").toObject(), "head"));
+            for (const auto &[name, key] : QList<QPair<QString, QString>>{
+                 {copy_("References", "Tham chiếu"), "References"}, {copy_("Reference problems", "Lỗi tham chiếu"), "ReferenceProblems"},
+                 {copy_("Git changes", "Thay đổi Git"), "Git"}, {copy_("Acceptance", "Nghiệm thu"), "Acceptance"},
+                 {copy_("Completed work", "Công việc đã hoàn tất"), "CompletedWork"},
+                 {copy_("Progress reconciliation", "Đối chiếu tiến độ"), "ProgressReconciliation"}}) {
+                const auto data = verification.value(key);
+                if (data.isObject() && !data.toObject().isEmpty())
+                    field(fields, name, QString::fromUtf8(QJsonDocument(data.toObject()).toJson(QJsonDocument::Indented)).trimmed());
+                if (data.isArray() && !data.toArray().isEmpty())
+                    field(fields, name, QString::fromUtf8(QJsonDocument(data.toArray()).toJson(QJsonDocument::Indented)).trimmed());
+            }
+            metadata->setVisible(expanded);
+            layout->addWidget(metadata);
+            connect(toggle, &QToolButton::toggled, metadata, [metadata, toggle](bool show) {
+                metadata->setVisible(show);
+                setDashboardDisclosureIcon(toggle, show);
+            });
         }
+        layout->addStretch();
+        detail_->setWidget(surface);
+        if (scroll > 0) {
+            const QPointer<QWidget> guard(surface);
+            QTimer::singleShot(0, detail_, [this, guard, scroll] {
+                if (guard && guard == detail_->widget()) detail_->verticalScrollBar()->setValue(scroll);
+            });
+        }
+    }
+
+    QString repository_;
+    QSettings &preferences_;
+    std::function<void(const QString &)> verify_;
+    Copy copy_{false};
+    QLineEdit *search_;
+    QAction *searchIcon_;
+    QPushButton *context_, *settings_, *refresh_ = nullptr;
+    QComboBox *family_;
+    QLabel *status_, *count_;
+    QSplitter *split_ = nullptr;
+    QListWidget *list_;
+    QScrollArea *detail_;
+    QTimer searchDelay_, freshness_;
+    bool busy_ = false;
+    QJsonObject source_, discovery_, detailView_;
+    QString checkpointRoot_, selected_, preferred_, pending_, error_;
+    QStringList order_;
+    QHash<QString, QJsonObject> candidates_;
+    QHash<QString, Observation> observations_;
+    QHash<QString, QString> errors_;
+};
+
+void continuityFixture(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy)
+{
+    auto *progress = panel(layout, copy("Isolated fixture progress", "Tiến độ dữ liệu thử cô lập"));
+    const auto source = section(response, "Fixture progress");
+    const auto result = read(source).toObject();
+    if (result.isEmpty()) {
+        unavailable(progress, copy, source);
         return;
     }
-    const auto source = section(response, "Task Continuity");
-    const auto data = read(source).toObject();
-    auto *discovery = panel(layout, copy("Checkpoint discovery", "Tìm checkpoint"));
-    if (data.isEmpty()) {
-        unavailable(discovery, copy, source);
-        if (source.value("status") == "BLOCKED" && navigate) {
-            auto *configure = new QPushButton(copy("Open workspace settings", "Mở cài đặt workspace"));
-            configure->setObjectName("checkpointSettings");
-            discovery->addWidget(configure, 0, Qt::AlignLeft);
-            QObject::connect(configure, &QPushButton::clicked, configure, [navigate] { navigate("Settings"); });
+    field(progress, copy("Next fixture task", "Nhiệm vụ thử tiếp theo"), text(result, "nextTask"));
+    for (const auto &item : result.value("tasks").toArray()) {
+        const auto row = item.toObject();
+        auto *task = panel(layout, text(row, "taskId"));
+        badge(task, copy, text(row, "state"));
+        note(task, text(row, "reason"));
+        field(task, copy("Checkpoint ID", "Mã checkpoint"), text(row, "checkpointId"));
+        field(task, copy("Freshness", "Độ hiện hành"), text(row, "freshness"));
+        for (const auto &checkValue : row.value("evidence").toArray()) {
+            const auto check = checkValue.toObject();
+            statusLine(task, copy, text(check, "id"), text(check, "status"));
+            note(task, text(check, "reason"));
         }
-        return;
     }
-    const auto verification = data.value("verification").toObject();
-    const auto selection = data.value("discovery").toObject();
-    field(discovery, copy("Repository", "Kho mã"), text(data, "repository"));
-    field(discovery, copy("Checkpoint storage", "Nơi lưu checkpoint"), text(data, "checkpointRoot"));
-    const auto verifiedIdentity = QStringList{text(verification, "AgentFamily"), text(verification, "TaskId"),
-        text(verification, "CheckpointId")}.join("@");
-    checkpointSelector(discovery, copy, selection, verifiedIdentity, details);
-    if (selection.value("Status") == "NONE" || selection.value("Status") == "BLOCKED") {
-        note(discovery, copy("Check local storage in Settings or select the evidence profile for this worktree.",
-                             "Kiểm tra nơi lưu cục bộ trong Cài đặt hoặc chọn hồ sơ bằng chứng cho worktree này."));
-        if (navigate) action(discovery, copy("Open workspace settings", "Mở cài đặt workspace"), [navigate] { navigate("Settings"); });
-    }
-    if (!verification.isEmpty())
-        checkpointDetails(layout, copy, verification);
 }
+
 
 void evidenceChecks(QVBoxLayout *layout, const Copy &copy, const QJsonObject &report)
 {
@@ -1748,7 +2104,7 @@ QWidget *makeDashboardPage(
     else if (key == "Roadmap")
         roadmap(layout, response, copy, details);
     else if (key == "Continuity")
-        continuity(layout, response, copy, navigate, details);
+        continuityFixture(layout, response, copy);
     else if (key == "Quality")
         quality(layout, response, copy, navigate);
     else if (key == "Benchmark")
@@ -1757,6 +2113,39 @@ QWidget *makeDashboardPage(
         evidence(layout, response, copy, navigate);
     layout->addStretch();
     return page;
+}
+
+QWidget *makeCheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
+    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings)
+{
+    return new CheckpointWorkspace(repository, preferences, parent, std::move(refresh), std::move(verify), std::move(settings));
+}
+
+void updateCheckpointWorkspace(QWidget *workspace, const QJsonObject &response, const QString &error,
+                               bool busy, bool vietnamese)
+{
+    if (auto *view = dynamic_cast<CheckpointWorkspace *>(workspace)) view->update(response, error, busy, vietnamese);
+}
+
+void focusCheckpoint(QWidget *workspace, const QString &identity)
+{
+    if (auto *view = dynamic_cast<CheckpointWorkspace *>(workspace)) view->focus(identity);
+}
+
+bool beginCheckpointInspection(QWidget *workspace, const QString &identity)
+{
+    if (auto *view = dynamic_cast<CheckpointWorkspace *>(workspace)) return view->begin(identity);
+    return false;
+}
+
+void finishCheckpointInspection(QWidget *workspace, const QJsonObject &response, const QString &error)
+{
+    if (auto *view = dynamic_cast<CheckpointWorkspace *>(workspace)) view->finish(response, error);
+}
+
+void expireCheckpointInspections(QWidget *workspace)
+{
+    if (auto *view = dynamic_cast<CheckpointWorkspace *>(workspace)) view->expire();
 }
 
 QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnamese)

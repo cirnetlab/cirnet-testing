@@ -455,7 +455,31 @@ int main(int argc, char **argv)
             {"criteriaPassed", 2}, {"criteriaTotal", 4}, {"ownerAcceptance", QJsonValue{}},
             {"planMetrics", plans}, {"roadmapProgress", roadmaps}}}});
     }
-    if (query == "Continuity" && unified) {
+    if (query == "Continuity" && QFileInfo::exists(fixtureRoot.filePath("checkpoint-workspace"))) {
+        const auto record = get("-Record");
+        QFile trace(fixtureRoot.filePath("checkpoint-requests.log"));
+        if (trace.open(QIODevice::WriteOnly | QIODevice::Append))
+            trace.write(record.isEmpty() ? QByteArray("discover\n") : record.toUtf8() + '\n');
+        const auto first = QString(32, 'a');
+        QJsonArray candidates{
+            QJsonObject{{"TaskId", "first-task"}, {"CheckpointId", first}, {"AgentFamily", "codex"},
+                        {"SavedAtUnixMs", 1780000000000LL}},
+            QJsonObject{{"TaskId", "claude-task"}, {"CheckpointId", QString(32, 'b')}, {"AgentFamily", "claude-code"},
+                        {"SavedAtUnixMs", 1770000000000LL}},
+            QJsonObject{{"TaskId", "ambiguous-task"}, {"CheckpointId", QString(32, 'c')}, {"AgentFamily", "codex"},
+                        {"SavedAtUnixMs", 1760000000000LL}, {"Ambiguous", true}}
+        };
+        QJsonObject data{{"repository", get("-Repository")}, {"discovery", QJsonObject{{"Status", "AMBIGUOUS"},
+                         {"Candidates", candidates}}}};
+        const bool blocked = !record.isEmpty() && record != "codex@first-task@" + first;
+        if (!record.isEmpty() && !blocked) {
+            QThread::msleep(180);
+            data.insert("verification", QJsonObject{{"TaskId", "first-task"}, {"CheckpointId", first},
+                {"AgentFamily", "codex"}, {"IntegrityStatus", "PASS"}, {"EvidenceStatus", "PASS"},
+                {"Ready", true}, {"RecoveryOnly", true}, {"CanContinue", false}, {"Progress", "Fixture saved progress"}});
+        }
+        entries.append(QJsonObject{{"id", "Task Continuity"}, {"status", blocked ? "BLOCKED" : "PASS"}, {"data", data}});
+    } else if (query == "Continuity" && unified) {
         const QJsonArray candidates{QJsonObject{{"TaskId", "unfinished-task"}, {"CheckpointId", QString(32, 'f')},
                                                {"AgentFamily", "codex"}}};
         entries.append(QJsonObject{{"id", "Task Continuity"}, {"status", "PASS"}, {"data", QJsonObject{

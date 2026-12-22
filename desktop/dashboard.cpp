@@ -1167,6 +1167,8 @@ void Dashboard::showPage(int index)
             workspacePreferences_.setValue(prefix + "/state", pageStates_.value(previousPage_));
         }
     }
+    if (previousPage_ == "Continuity" && pageKey() != previousPage_)
+        expireCheckpointInspections(workspaces_.value("Continuity"));
     previousPage_ = pageKey();
     if (!showsCurrentDevelopment()) {
         overviewDiscoveryQueue_.clear();
@@ -1379,13 +1381,11 @@ void Dashboard::applyConnection(const DashboardConnection &connection)
         backgroundHistory_.clear();
     }
     activeQuery_.clear();
-    activeCheckpoint_.clear();
     requests_.clear();
     foregroundRequests_.clear();
     responses_.clear();
     observations_.clear();
     queryErrors_.clear();
-    selectedCheckpoint_.clear();
     activeRuns_.clear();
     checkpointDetailPending_ = false;
     ++workspaceGeneration_;
@@ -1460,7 +1460,6 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
         if (!activeQuery_.isEmpty() && !foregroundRequests_.contains(activeQuery_)) {
             client_.cancel();
             activeQuery_.clear();
-            activeCheckpoint_.clear();
         }
         requestNext();
     }
@@ -1593,7 +1592,6 @@ void Dashboard::stopRefresh()
         if (activeQuery_ == query) {
             client_.cancel();
             activeQuery_.clear();
-            activeCheckpoint_.clear();
         }
     }
     requestNext();
@@ -1612,7 +1610,6 @@ void Dashboard::requestNext()
         // An obsolete speculative read must not block an interactive read.
         client_.cancel();
         activeQuery_.clear();
-        activeCheckpoint_.clear();
     }
     if (requests_.isEmpty()) {
         updateChrome();
@@ -1620,11 +1617,10 @@ void Dashboard::requestNext()
         return;
     }
     activeQuery_ = requests_.takeFirst();
-    activeCheckpoint_ = activeQuery_ == "Continuity" ? selectedCheckpoint_ : QString{};
     const auto loading = foregroundRequests_.contains(activeQuery_) ? DashboardLoad::Foreground : DashboardLoad::Background;
     updateChrome();
     updateTaskLoading();
-    client_.request(connection_, activeQuery_, activeCheckpoint_, loading,
+    client_.request(connection_, activeQuery_, {}, loading,
                     !connection_.fixture && activeQuery_ == "Evidence");
 }
 
@@ -1633,11 +1629,6 @@ void Dashboard::receivePage(const QJsonObject &response, const QString &error)
     const auto query = std::exchange(activeQuery_, QString{});
     if (query.isEmpty()) return;
     const bool foreground = foregroundRequests_.remove(query);
-    const auto checkpoint = std::exchange(activeCheckpoint_, QString{});
-    if (query == "Continuity" && (checkpointDetailPending_ || checkpoint != selectedCheckpoint_)) {
-        requestNext();
-        return;
-    }
     const auto previous = responses_.value(query);
     const bool support = showsCurrentDevelopment() && (query == "Continuity" || query == "Evidence");
     const auto beforeFailure = queryErrors_.value(query);
@@ -1940,7 +1931,7 @@ void Dashboard::openOverviewLink(const OverviewLink &link)
         if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))) tabs->setCurrentIndex(1);
     } else if (link.route == "Continuity" && !link.record.isEmpty()) {
         navigate(link.route);
-        requestDetail(link.route, link.record, true);
+        focusCheckpoint(workspaces_.value("Continuity"), link.record);
     } else if (link.route == "Evidence" && !link.record.isEmpty()) {
         openSearchResult(link.route, {});
         if (reports_) reports_->focusRun(link.record, link.repository);
@@ -2205,6 +2196,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             tabs->addTab(activity_, label("Run monitoring", "Theo dõi lượt chạy"));
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
+        } else if (key == "Continuity") {
+            page = makeCheckpointWorkspace(connection_.repository, workspacePreferences_, surface_,
+                [this] { refresh(true); },
+                [this](const QString &identity) { requestDetail("Continuity", identity, true); },
+                [this] { navigate("Settings"); });
         } else if (key == "Progress") {
             page = makeProgressView(connection_, vietnamese_, preferences_, surface_, [this] {
                 enqueueQuery("WorkingPlans", true, DashboardLoad::Background);
@@ -2301,6 +2297,9 @@ void Dashboard::renderPage()
         return;
     }
     if (auto *workspace = workspaceFor(key)) {
+        if (key == "Continuity")
+            updateCheckpointWorkspace(workspace, responses_.value(key), queryErrors_.value(key),
+                                      activeQuery_ == key || requests_.contains(key), vietnamese_);
         surface_->setCurrentWidget(workspace);
         if (key != "Overview" && (!snapshotPages_.contains(key) || visibleActivity())) return;
     }
@@ -2833,9 +2832,15 @@ void Dashboard::previewTaskOperation(const QString &query)
 
 void Dashboard::requestDetail(const QString &query, const QString &record, bool modal, const QString &highlight)
 {
+    if (query == "Continuity" && !connection_.fixture) {
+        if (pageKey() != "Continuity" || !beginCheckpointInspection(workspaces_.value("Continuity"), record)) return;
+        checkpointDetailPending_ = true;
+        detailClient_.request(connection_, query, record);
+        return;
+    }
     detailHighlight_ = highlight;
-    checkpointDetailPending_ = query == "Continuity" && pageKey() == "Continuity";
-    detailModal_ = modal && !checkpointDetailPending_;
+    checkpointDetailPending_ = false;
+    detailModal_ = modal;
     if (query == "TaskVerification") {
         recordHeading_->show();
         recordMeta_->setText(inspectedId_ + "  ·  " + shortened(inspectedRevision_));
@@ -2853,23 +2858,7 @@ void Dashboard::requestDetail(const QString &query, const QString &record, bool 
 void Dashboard::receiveDetail(const QJsonObject &response, const QString &error)
 {
     if (std::exchange(checkpointDetailPending_, false)) {
-        if (pageKey() != "Continuity") return;
-        if (!error.isEmpty()) {
-            showNotice(error, NoticeKind::Error);
-            return;
-        }
-        const auto sections = response.value("sections").toArray();
-        const auto section = sections.isEmpty() ? QJsonObject{} : sections.first().toObject();
-        if (section.value("status") != "PASS") {
-            showNotice(section.value("reason").toString(label("Checkpoint verification unavailable.",
-                                                              "Không thể kiểm chứng checkpoint.")), NoticeKind::Warning);
-            return;
-        }
-        selectedCheckpoint_ = response.value("record").toString();
-        responses_.insert("Continuity", response);
-        observations_.insert("Continuity", QDateTime::currentMSecsSinceEpoch());
-        queryErrors_.remove("Continuity");
-        renderPage();
+        finishCheckpointInspection(workspaces_.value("Continuity"), response, error);
         return;
     }
     if (!error.isEmpty()) {
@@ -3015,7 +3004,8 @@ void Dashboard::updateChrome()
     if (auto *historical = navigation_->item(3)) historical->setHidden(!connection_.fixture);
     search_->setPages(searchPages, vietnamese_);
     const bool scopedWorkspace = key == "Repositories" || key == "Tools" || key == "Roadmap" ||
-                                 key == "Quality" || key == "Benchmark" || key == "ArchivePlanning";
+                                 key == "Quality" || key == "Benchmark" || key == "ArchivePlanning"
+                                 || (key == "Continuity" && !connection_.fixture);
     const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace;
     const bool independent = visibleActivity();
     const bool showWorking = showsCurrentDevelopment();
@@ -3034,6 +3024,9 @@ void Dashboard::updateChrome()
     taskOperations_->setAccessibleName(label("Verification and evidence", "Kiểm chứng và bằng chứng"));
     const auto query = visibleQuery();
     const bool loading = refreshingVisibleQuery();
+    if (key == "Continuity" && !connection_.fixture)
+        updateCheckpointWorkspace(workspaces_.value(key), responses_.value(key), queryErrors_.value(key),
+                                  activeQuery_ == key || requests_.contains(key), vietnamese_);
     refresh_->setText(loading ? label("Cancel refresh", "Hủy làm mới") : label("Refresh", "Làm mới"));
     refresh_->setToolTip(loading ? label("Cancel the current refresh (F5)", "Hủy lượt làm mới hiện tại (F5)")
                                  : label("Refresh the current view (F5)", "Làm mới màn hình hiện tại (F5)"));
@@ -3285,6 +3278,13 @@ void Dashboard::applyAppearance()
         }
         QTreeWidget#planGroupedList::item { border: 0; border-bottom: 1px solid @line@; }
         QTreeWidget#planGroupedList::item:selected { background: @selection@; color: @selectionInk@; }
+        QListWidget#checkpointList, QScrollArea#checkpointDetail {
+            background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QWidget#checkpointDetailSurface { background: @panel@; }
+        QListWidget#checkpointList::item { padding: 8px 6px; border: 0; border-bottom: 1px solid @line@; }
+        QListWidget#checkpointList::item:hover { background: @soft@; }
+        QListWidget#checkpointList::item:selected { background: @selection@; color: @selectionInk@; }
         QFrame#progressDetails, QListWidget#progressUpdates {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
@@ -3310,10 +3310,11 @@ void Dashboard::applyAppearance()
         }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
-        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical {
+        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical, QToolButton#checkpointTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
-        QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus { border-color: @focus@; }
+        QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus,
+        QToolButton#checkpointTechnical:focus { border-color: @focus@; }
         QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
         QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }

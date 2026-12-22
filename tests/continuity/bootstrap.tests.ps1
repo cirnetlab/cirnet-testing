@@ -128,6 +128,25 @@ Review the latest evidence.
     }
 
     $first = & $manager save @scope @seed -TaskId first
+    $bridge = Join-Path $repo 'desktop/read-core.ps1'
+    $head = Invoke-FixtureGit $worktree @('rev-parse','HEAD')
+    $shell = (Get-Process -Id $PID).Path
+    $query = @('-NoProfile', '-NonInteractive', '-File', $bridge, '-Query', 'Continuity',
+        '-Repository', $worktree, '-Revision', $head, '-Engine', 'unused-by-continuity')
+    $read = & $shell @query | ConvertFrom-Json
+    $checkpointData = $read.sections[0].data
+    $metadata = $checkpointData.discovery.Candidates[0]
+    Assert-True ($read.sections[0].status -ceq 'PASS' -and !$checkpointData.verification -and
+        $metadata.CheckpointId -ceq $first.CheckpointId -and $metadata.AgentFamily -ceq 'codex' -and
+        $metadata.SavedAtUnixMs -gt 0) 'Dashboard discovery lost compact metadata or eagerly inspected the checkpoint.'
+    $read = & $shell @query -Record "codex@first@$($first.CheckpointId)" | ConvertFrom-Json
+    $verified = $read.sections[0].data.verification
+    Assert-True ($verified.CheckpointId -ceq $first.CheckpointId -and $verified.IntegrityStatus -ceq 'PASS' -and
+        !$verified.CanContinue -and $verified.RecoveryOnly) 'Dashboard inspection lost integrity or granted continuation.'
+    $read = & $shell @query -Record "claude-code@first@$($first.CheckpointId)" | ConvertFrom-Json
+    Assert-True ($read.sections[0].status -ceq 'BLOCKED') 'Dashboard inspection crossed the agent-family boundary.'
+    $read = & $shell @query -Record ('codex@first@' + ('0' * 32)) | ConvertFrom-Json
+    Assert-True ($read.sections[0].status -ceq 'BLOCKED') 'Dashboard inspection accepted a stale checkpoint identity.'
     $discovery = & $manager discover @scope
     Assert-True ($discovery.Status -ceq 'SELECTED' -and $discovery.TaskId -ceq 'first' -and
         -not $discovery.PSObject.Properties['Task']) 'Discovery did not return compact metadata for the unique legacy task.'

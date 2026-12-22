@@ -130,6 +130,8 @@ private slots:
     void localizedTextLayout_data();
     void localizedTextLayout();
     void progressActivity();
+    void checkpointWorkspace_data();
+    void checkpointWorkspace();
     void responsiveWhileBackendBusy();
     void loadingIndicatorTracksOperations();
     void boundedProcessQueue();
@@ -2895,6 +2897,95 @@ void DashboardTest::operationalControls()
     nav->setCurrentRow(6);
     QVERIFY(testing->isVisible());
     QCOMPARE(testing->findChild<QLineEdit *>("verificationProductProfile")->text(), root_.filePath("another-product.json"));
+}
+
+void DashboardTest::checkpointWorkspace_data()
+{
+    QTest::addColumn<bool>("vietnamese");
+    QTest::newRow("en-light") << false;
+    QTest::newRow("vi-dark-large") << true;
+}
+
+void DashboardTest::checkpointWorkspace()
+{
+    QFETCH(bool, vietnamese);
+    const QDir checkout(connection_.repository);
+    const auto marker = checkout.filePath("checkpoint-workspace");
+    const auto trace = checkout.filePath("checkpoint-requests.log");
+    const auto cleanup = qScopeGuard([&] { QFile::remove(marker); QFile::remove(trace); });
+    { QFile flag(marker); QVERIFY(flag.open(QIODevice::WriteOnly)); }
+    QSettings preferences(root_.filePath(QString("checkpoints-%1.ini").arg(QTest::currentDataTag())), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("vietnamese", vietnamese);
+    preferences.setValue("appearance/mode", vietnamese ? "dark" : "light");
+    preferences.setValue("fontSize", vietnamese ? 15 : 11);
+    Dashboard window(connection_, preferences);
+    window.resize(QSize(1220, 730).boundedTo(window.screen()->availableGeometry().size() - QSize(25, 45)));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    navigation->setCurrentRow(5);
+    auto *view = window.findChild<QWidget *>("checkpointWorkspace");
+    QVERIFY(view);
+    auto *rows = view->findChild<QListWidget *>("checkpointList");
+    auto *search = view->findChild<QLineEdit *>("checkpointSearch");
+    auto *family = view->findChild<QComboBox *>("checkpointAgentFamily");
+    auto *split = view->findChild<QSplitter *>("checkpointSplitter");
+    auto *refresh = view->findChild<QPushButton *>("checkpointRefresh");
+    QVERIFY(rows && search && family && split && refresh);
+    QTRY_COMPARE_WITH_TIMEOUT(rows->count(), 3, 10000);
+    const auto requestLog = [&] {
+        QFile file(trace);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    QCOMPARE(requestLog(), QByteArray("discover\n"));
+    const auto verify = [&] { return view->findChild<QPushButton *>("verifyCheckpointCandidate"); };
+    QVERIFY(verify() && verify()->isEnabled());
+    const auto first = rows->item(0)->data(Qt::UserRole).toString();
+    rows->setCurrentRow(2);
+    QVERIFY(rows->currentItem()->text().contains(vietnamese ? "Định danh trùng lặp" : "Ambiguous identity"));
+    QVERIFY(!verify()->isEnabled());
+    family->setCurrentIndex(family->findData("claude-code"));
+    QCOMPARE(rows->count(), 1);
+    QVERIFY(rows->currentItem()->text().contains("Claude Code"));
+    search->setText("no such task");
+    QTRY_COMPARE(rows->count(), 0);
+    search->clear();
+    family->setCurrentIndex(0);
+    QTRY_COMPARE(rows->count(), 3);
+    rows->setCurrentRow(0);
+    QCOMPARE(rows->currentItem()->data(Qt::UserRole).toString(), first);
+    QCOMPARE(requestLog(), QByteArray("discover\n"));
+
+    verify()->click();
+    QVERIFY(rows->currentItem()->text().contains(vietnamese ? "Đang kiểm chứng" : "Verifying"));
+    QTRY_VERIFY_WITH_TIMEOUT(rows->currentItem()->text().contains(vietnamese ? "Chỉ khôi phục" : "Recovery only"), 10000);
+    const auto visibleText = [&](QString message) {
+        for (const auto *label : view->findChildren<QLabel *>())
+            if (label->isVisible() && label->text().contains(message, Qt::CaseInsensitive)) return true;
+        return false;
+    };
+    QVERIFY(visibleText("Fixture saved progress"));
+    QVERIFY(visibleText(vietnamese ? "Chưa cấp quyền" : "Not authorized"));
+    auto *metadata = view->findChild<QToolButton *>("checkpointTechnical");
+    QVERIFY(metadata && !metadata->isChecked());
+    metadata->click();
+    QVERIFY(visibleText(first.section('@', -1)));
+    const auto output = qEnvironmentVariable("CIRNET_PROGRESS_SCREENSHOTS");
+    if (!output.isEmpty()) QVERIFY(window.grab().save(QDir(output).filePath(QString("checkpoint-detail-%1.png").arg(QTest::currentDataTag()))));
+
+    search->setText("first-task");
+    QTRY_COMPARE(rows->count(), 1);
+    refresh->click();
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(rows->currentItem()->data(Qt::UserRole).toString(), first);
+    QCOMPARE(search->text(), "first-task");
+    QVERIFY(rows->currentItem()->text().contains(vietnamese ? "Kiểm chứng đã cũ" : "stale"));
+    QCOMPARE(requestLog(), QByteArray("discover\n") + first.toUtf8() + "\ndiscover\n");
+    window.resize(840, 700);
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QVERIFY(rows->isVisible() && split->widget(1)->isVisible());
+    if (!output.isEmpty()) QVERIFY(window.grab().save(QDir(output).filePath(QString("checkpoint-narrow-%1.png").arg(QTest::currentDataTag()))));
 }
 
 void DashboardTest::progressActivity()

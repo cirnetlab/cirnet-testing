@@ -530,49 +530,45 @@ void DashboardSupportTest::nativePlanningProgressAndContinuity()
     QVERIFY(hasVisibleText(*progress, "No matching development updates."));
 
     navigation->setCurrentRow(5);
-    const auto selection = [&window]() -> QComboBox * {
-        for (auto *control : window.findChildren<QComboBox *>())
-            if (control->isVisible() && control->accessibleName() == "Eligible checkpoint task")
-                return control;
-        return nullptr;
-    };
+    auto *workspace = window.findChild<QWidget *>("checkpointWorkspace");
+    QVERIFY(workspace);
+    auto *selection = workspace->findChild<QListWidget *>("checkpointList");
+    auto *family = workspace->findChild<QComboBox *>("checkpointAgentFamily");
+    QVERIFY(selection && family);
     const auto claude = fixture.value("checkpointIds").toObject().value("ac08-claude").toString();
-    QTRY_VERIFY_WITH_TIMEOUT(selection() && selection()->count() == (claude.isEmpty() ? 2 : 3), 45000);
+    QTRY_COMPARE_WITH_TIMEOUT(selection->count(), claude.isEmpty() ? 2 : 3, 45000);
     const auto expected = fixture.value("checkpointIds").toObject().value("ac08-checkpoint").toString();
     QVERIFY(!expected.isEmpty());
-    const auto index = selection()->findData("codex@ac08-checkpoint@" + expected);
-    QVERIFY(index >= 0);
-    selection()->setCurrentIndex(index);
-    QPushButton *verify = nullptr;
-    for (auto *button : window.findChildren<QPushButton *>())
-        if (button->isVisible() && button->text().startsWith("Verify selected checkpoint"))
-            verify = button;
-    QVERIFY(verify && verify->isEnabled());
-    verify->click();
-    QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, expected), 45000);
-    QVERIFY(hasVisibleText(window, "Saved fixture progress for AC-08 checkpoint review"));
-    QVERIFY(hasVisibleText(window, "Continuation unavailable from this checkpoint"));
-    QVERIFY(hasVisibleText(window, "Current implementation authorization has not been confirmed"));
+    QListWidgetItem *candidate = nullptr;
+    for (int i = 0; i < selection->count(); ++i)
+        if (selection->item(i)->data(Qt::UserRole) == "codex@ac08-checkpoint@" + expected) candidate = selection->item(i);
+    QVERIFY(candidate);
+    selection->setCurrentItem(candidate);
+    const auto verify = [workspace] { return workspace->findChild<QPushButton *>("verifyCheckpointCandidate"); };
+    QVERIFY(verify() && verify()->isEnabled());
+    verify()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, "Saved fixture progress for AC-08 checkpoint review"), 45000);
+    QVERIFY(hasVisibleText(window, "Not authorized"));
+    auto *checkpointTechnical = workspace->findChild<QToolButton *>("checkpointTechnical");
+    QVERIFY(checkpointTechnical && !checkpointTechnical->isChecked());
+    checkpointTechnical->click();
+    QVERIFY(hasVisibleText(window, expected));
     QVERIFY(screenshot(window, output, "04-checkpoint-inspection.png"));
     if (!claude.isEmpty()) {
-        auto family = [&] {
-            for (auto *filter : window.findChildren<QComboBox *>("checkpointAgentFamily"))
-                if (filter->isVisible()) return filter;
-            return static_cast<QComboBox *>(nullptr);
-        };
-        QVERIFY(family());
-        family()->setCurrentIndex(family()->findData("claude-code"));
-        QCOMPARE(selection()->count(), 1);
-        QCOMPARE(selection()->currentData().toString(), "claude-code@ac08-claude@" + claude);
-        QPushButton *inspect = nullptr;
-        for (auto *candidate : window.findChildren<QPushButton *>("verifyCheckpointCandidate"))
-            if (candidate->isVisible()) inspect = candidate;
-        QVERIFY(inspect && inspect->isEnabled());
-        inspect->click();
-        QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, claude), 45000);
-        QVERIFY(hasVisibleText(window, "claude-code"));
+        family->setCurrentIndex(family->findData("claude-code"));
+        QCOMPARE(selection->count(), 1);
+        QCOMPARE(selection->currentItem()->data(Qt::UserRole).toString(), "claude-code@ac08-claude@" + claude);
+        QVERIFY(verify() && verify()->isEnabled());
+        verify()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, "Not authorized")
+                                && !selection->currentItem()->text().contains("Verifying"), 45000);
+        checkpointTechnical = workspace->findChild<QToolButton *>("checkpointTechnical");
+        QVERIFY(checkpointTechnical);
+        checkpointTechnical->click();
+        QVERIFY(hasVisibleText(window, claude));
         QVERIFY(screenshot(window, output, "04-claude-checkpoint-inspection.png"));
     }
+
 
     navigation->setCurrentRow(10);
     auto *archiveTabs = window.findChild<QTabWidget *>("archiveTabs");

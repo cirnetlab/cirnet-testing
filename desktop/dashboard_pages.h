@@ -10,6 +10,7 @@
 class QWidget;
 class QColor;
 class QDateTime;
+class QSettings;
 struct DevelopmentOverview;
 struct OverviewLink;
 
@@ -24,6 +25,15 @@ QWidget *makeDashboardPage(
 QWidget *makeDevelopmentOverview(
     const DevelopmentOverview &model, bool vietnamese, const QColor &ink, const QColor &accent, bool light, bool attentionExpanded,
     const std::function<void(const OverviewLink &link)> &open);
+
+QWidget *makeCheckpointWorkspace(const QString &repository, QSettings &preferences, QWidget *parent,
+    std::function<void()> refresh, std::function<void(const QString &)> verify, std::function<void()> settings);
+void updateCheckpointWorkspace(QWidget *workspace, const QJsonObject &response, const QString &error,
+                               bool busy, bool vietnamese);
+void focusCheckpoint(QWidget *workspace, const QString &identity);
+bool beginCheckpointInspection(QWidget *workspace, const QString &identity);
+void finishCheckpointInspection(QWidget *workspace, const QJsonObject &response, const QString &error);
+void expireCheckpointInspections(QWidget *workspace);
 
 QStringList overviewCoverageLines(const DevelopmentOverview &model, bool vietnamese);
 QString overviewRefreshTime(const QDateTime &started, bool vietnamese);

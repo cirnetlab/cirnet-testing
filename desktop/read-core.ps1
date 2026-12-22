@@ -275,9 +275,9 @@ function Find-DashboardCheckpointRoot {
 function Read-Continuity {
     $root = Find-DashboardCheckpointRoot
     $entrypoint = Join-Path $scripts 'task-continuity.ps1'
-    $families = @('codex','claude-code')
+    Import-Module (Join-Path $scripts 'continuity/Discovery.psm1')
     $family = 'codex'
-    $task = $options['checkpointTask']
+    $task = ''
     $checkpointId = ''
     if ($Record) {
         if ($Record -cmatch '^(?:(codex|claude-code)@)?([a-z0-9][a-z0-9-]{0,79})@([a-f0-9]{32})\z') {
@@ -294,41 +294,42 @@ function Read-Continuity {
     }
     $selections = @(
         foreach ($storage in $roots) {
-            foreach ($agent in $families) {
-                $selection = & $entrypoint discover -Repository $Repository -CheckpointRoot $storage -AgentFamily $agent -ConfirmScope
-                if ($selection.Status -cnotin @('SELECTED','AMBIGUOUS','NONE','BLOCKED')) { throw 'Unsupported Continuity discovery status.' }
-                @{ Result=$selection; Root=$storage; Family=$agent }
-            }
+            if ($IsWindows -and $storage -match '^[\\/]{2}') { throw 'Discovery requires local checkpoint paths.' }
+            $storage = Get-ContinuityStorageRoot $worktree $storage
+            if ([IO.File]::Exists($storage)) { throw 'CheckpointRoot must be a directory.' }
+            $selection = Get-ContinuitySelection $worktree $storage -ReadCatalog
+            @{ Result=$selection.Result; Root=$storage }
         }
     )
     $located = @(foreach ($selection in $selections) {
         foreach ($entry in $selection.Result.Candidates) {
-            @{ TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$selection.Family; Root=$selection.Root }
+            @{ TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$entry.AgentFamily
+                SavedAtUnixMs=$entry.SavedAtUnixMs; Root=$selection.Root }
         }
     })
     $identities = [ordered]@{}
     foreach ($entry in $located) {
         $id = "$($entry.AgentFamily)@$($entry.TaskId)@$($entry.CheckpointId)"
         if ($identities.Contains($id)) { $identities[$id].Ambiguous = $true; continue }
-        $identities[$id] = @{TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$entry.AgentFamily; Ambiguous=$false}
+        $identities[$id] = @{TaskId=$entry.TaskId; CheckpointId=$entry.CheckpointId; AgentFamily=$entry.AgentFamily
+            SavedAtUnixMs=$entry.SavedAtUnixMs; Ambiguous=$false}
     }
     $candidates = @($identities.psbase.Values)
     $blockers = @(foreach ($selection in $selections) {
         if ($selection.Result.Status -ceq 'BLOCKED') {
-            foreach ($message in $selection.Result.Blockers) { "$($selection.Family): $message" }
+            $selection.Result.Blockers
         }
     })
     $status = if ($blockers.Count) { 'BLOCKED' }
         elseif ($located.Count -gt 1) { 'AMBIGUOUS' }
         elseif ($candidates.Count -eq 1) { 'SELECTED' } else { 'NONE' }
-    if (!$task -and $options['checkpointRoot']) {
-        $task = ($selections | Where-Object Family -CEQ $family | Select-Object -First 1).Result.TaskId
-    }
     $verification = if ($task) {
         $matching = @($located | Where-Object {
             $_.TaskId -ceq $task -and $_.AgentFamily -ceq $family -and (!$checkpointId -or $_.CheckpointId -ceq $checkpointId)
         })
-        if ($matching.Count -ne 1) { throw 'The selected checkpoint is unavailable or ambiguous. Refresh and select its exact identity.' }
+        if ($matching.Count -ne 1 -or $blockers.Count) {
+            throw 'The selected checkpoint is unavailable, ambiguous or the catalog is incomplete. Refresh and select its exact identity.'
+        }
         $candidate = $matching[0]
         $binding = @{ Repository=$Repository; CheckpointRoot=$candidate.Root; AgentFamily=$family
             TaskId=$task; ConfirmScope=$true; Compact=$true; ExpectedCheckpointId=$candidate.CheckpointId }
@@ -338,7 +339,8 @@ function Read-Continuity {
         }
         $verified | Select-Object TaskId,CheckpointId,AgentFamily,Lifecycle,SavedAtUnixMs,IntegrityStatus,Status,EvidenceStatus,
             CompletionStatus,Ready,AcceptanceReady,CorrectiveReady,CanContinue,RecoveryOnly,Blockers,Checks,Acceptance,
-            CompletedWork,Progress,ProgressReconciliation,References,Git
+            CompletedWork,Progress,ProgressReconciliation,References,ReferenceProblems,Git,
+            @{Name='CheckpointRoot'; Expression={$candidate.Root}}
     }
     @{
         discovery=@{Status=$status; Candidates=$candidates; Blockers=$blockers}

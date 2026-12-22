@@ -51,7 +51,12 @@ function New-ContinuitySelection([string]$Status, [string]$Reason, [object[]]$Ca
 }
 
 function Get-CandidateSummary($Checkpoint) {
-    [pscustomobject]@{ TaskId = $Checkpoint.State.taskId; CheckpointId = $Checkpoint.State.checkpointId }
+    [pscustomobject]@{
+        TaskId = $Checkpoint.State.taskId
+        CheckpointId = $Checkpoint.State.checkpointId
+        AgentFamily = $Checkpoint.State.agentFamily
+        SavedAtUnixMs = $Checkpoint.State.savedAtUnixMs
+    }
 }
 
 function Test-EligibleCheckpoint($Repository, $Checkpoint, [string]$AgentFamily) {
@@ -70,9 +75,13 @@ function Test-CheckpointArtifacts([string]$Store) {
     $false
 }
 
-function Get-ContinuitySelection($Repository, [string]$Root, [string]$AgentFamily, [string]$TaskId, [string]$SessionKey) {
+function Get-ContinuitySelection($Repository, [string]$Root, [string]$AgentFamily, [string]$TaskId, [string]$SessionKey,
+        [switch]$ReadCatalog) {
+    if ($ReadCatalog -and ($AgentFamily -or $TaskId -or $SessionKey)) {
+        throw 'The read-only catalog cannot select or bind a checkpoint.'
+    }
     $binding = $null
-    if (-not $TaskId) {
+    if (-not $TaskId -and -not $ReadCatalog) {
         try { $binding = Read-Binding $Root (Get-BindingId $Repository $AgentFamily $SessionKey) }
         catch {
             return @{ Result = New-ContinuitySelection BLOCKED 'Local binding is invalid. Review it or explicitly select an approved Task ID.' }
@@ -122,7 +131,8 @@ function Get-ContinuitySelection($Repository, [string]$Root, [string]$AgentFamil
         }
         catch { $rejected++; continue }
         $seals.Add($entry.Name, $candidate.Seal)
-        if (Test-EligibleCheckpoint $Repository $candidate $AgentFamily) {
+        $family = if ($ReadCatalog) { $candidate.State.agentFamily } else { $AgentFamily }
+        if ($family -cin @('codex','claude-code') -and (Test-EligibleCheckpoint $Repository $candidate $family)) {
             $candidates.Add((Get-CandidateSummary $candidate))
             $checkpoint = $candidate
             $store = $candidateStore
@@ -131,6 +141,10 @@ function Get-ContinuitySelection($Repository, [string]$Root, [string]$AgentFamil
     $summaries = @($candidates | Sort-Object -Property TaskId -CaseSensitive)
     if ($rejected) {
         return @{ Result = New-ContinuitySelection BLOCKED 'A candidate is unreadable, damaged or exceeds the 16 MiB scan payload budget. Review the store or supply an approved Task ID.' $summaries '' $rejected }
+    }
+    if ($ReadCatalog) {
+        $status = if ($summaries.Count) { 'DISCOVERED' } else { 'NONE' }
+        return @{ Result = New-ContinuitySelection $status '' $summaries }
     }
     if ($SessionKey -and $candidates.Count) {
         return @{ Result = New-ContinuitySelection AMBIGUOUS 'This session key has no binding. Select an eligible Task ID explicitly.' $summaries }

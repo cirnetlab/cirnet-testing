@@ -8,6 +8,22 @@ The system must allow a new Agent to accurately recover the original requirement
 
 Task Continuity integration preserves repository ownership and the existing recovery and verification contracts.
 
+### Dashboard checkpoint workspace
+
+**Task Continuity** lists eligible checkpoints for the connected Testing
+worktree. Search by task, repository, or Agent family. The list shows the
+saved time when available, and identifies duplicate checkpoint identities
+that cannot be inspected from the workspace.
+
+Select a record and use **Verify checkpoint** to read its current recovery
+context. The report separates integrity, technical readiness, and continuation
+authority. Verification in the Dashboard is read-only and does not grant
+continuation. Inspection results become stale after a discovery refresh,
+leaving the workspace, returning from another application, or one minute. The saved report remains available for
+reference until the checkpoint identity changes or leaves the catalog.
+**Technical metadata** includes the exact checkpoint identity, Git state,
+references, and recovery provenance.
+
 ## 2. Architecture Principles
 
 Adopt the **Centralized Engine — Decentralized Checkpoints** model.

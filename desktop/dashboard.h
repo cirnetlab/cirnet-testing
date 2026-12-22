@@ -137,7 +137,7 @@ private:
     QSet<QString> foregroundRequests_;
     QHash<QString, qint64> observations_;
     QHash<QString, QString> queryErrors_;
-    QString activeQuery_, activeCheckpoint_;
+    QString activeQuery_;
     QTimer backgroundTimer_;
     QStringList backgroundReads_;
     struct CapabilityObservation {
@@ -195,7 +195,7 @@ private:
     QList<Notification> notifications_;
     QHash<QString, QString> activeRuns_;
     int unreadNotifications_ = 0;
-    QString pendingRecordRoute_, pendingRecordId_, pendingHighlight_, detailHighlight_, selectedCheckpoint_;
+    QString pendingRecordRoute_, pendingRecordId_, pendingHighlight_, detailHighlight_;
     QTimer activityTimer_;
     QHash<QString,QString> pageFilters_, pageSelections_, pageStates_;
     QString previousPage_;

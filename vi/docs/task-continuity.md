@@ -14,6 +14,21 @@ thuộc vào lịch sử hội thoại của agent trước.
 Việc tích hợp Task Continuity giữ quyền sở hữu của repo và các contract
 khôi phục, kiểm chứng hiện có.
 
+### Không gian checkpoint trong Dashboard
+
+**Tiếp nối nhiệm vụ** liệt kê các checkpoint đủ điều kiện trong worktree
+Testing đã kết nối. Có thể tìm theo nhiệm vụ, kho mã hoặc nhóm tác nhân.
+Danh sách hiển thị thời điểm lưu khi có dữ liệu và đánh dấu checkpoint trùng
+định danh không thể kiểm chứng từ giao diện này.
+
+Chọn một bản ghi rồi bấm **Kiểm chứng checkpoint** để đọc ngữ cảnh khôi phục.
+Báo cáo phân biệt tính toàn vẹn, khả năng kỹ thuật và quyền tiếp tục. Kiểm
+chứng trên Dashboard là thao tác chỉ đọc và không cấp quyền tiếp tục. Kết
+quả được đánh dấu đã cũ sau khi làm mới danh sách, rời giao diện, quay lại
+từ ứng dụng khác hoặc sau một phút. Báo cáo đã lưu vẫn có thể dùng để đối chiếu cho đến khi checkpoint
+đổi định danh hoặc rời danh sách. **Thông tin kỹ thuật** hiển thị thông tin định
+danh chính xác, trạng thái Git, tham chiếu và nguồn gốc khôi phục.
+
 ## 2. Nguyên tắc kiến trúc
 
 Áp dụng mô hình **công cụ tập trung, checkpoint phân tán**.
@@ -322,4 +337,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: e20a853f523abc44b493f1d787f2c633c8e9bbe855ca16a22782ab67f6f69f56 -->
+<!-- source-sha256: b0be846008cfb6e6227f0f81bf6ae21565aaa5391e4a77f10a41d39feba3241d -->
