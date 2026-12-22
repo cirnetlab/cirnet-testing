@@ -3228,6 +3228,7 @@ void Dashboard::applyAppearance()
             qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
             qproperty-iconSize: 16px 16px;
         }
+        QPushButton#planBack { qproperty-iconSize: 18px 18px; }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QLabel#progressTotalCount, QLabel#progressVerifiedCount, QLabel#progressImplementedCount {
             color: @ink@; font-size: @panelTitleSize@; font-weight: 710;
@@ -3247,8 +3248,8 @@ void Dashboard::applyAppearance()
         QWidget#planDetailView QFrame#planRecordSection {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
-        QWidget#planDetailView QWidget#planRecordChild { border-bottom: 1px solid @line@; }
-        QWidget#planDetailView QLabel#planChildRepository { color: @muted@; padding-left: 6px; }
+        QWidget#planDetailView QLabel#planChildTitle { font-weight: 650; }
+        QWidget#planDetailView QLabel#planChildRepository { color: @muted@; }
         QWidget#planDetailView QLabel#planRecordBadge {
             background: @soft@; border-radius: 8px; padding: 2px 8px; font-size: @secondaryActionSize@;
         }
@@ -3258,13 +3259,14 @@ void Dashboard::applyAppearance()
         QWidget#planDetailView QLabel#planRecordBadge[tone="active"] { color: @accent@; }
         QWidget#planDetailView QPushButton#planBack, QWidget#planDetailView QPushButton#planBackToList,
         QWidget#planDetailView QPushButton#planBreadcrumbAncestor, QWidget#planDetailView QPushButton#planRelatedRecord,
-        QWidget#planDetailView QPushButton#planProgressLink {
+        QWidget#planDetailView QPushButton#planProgressLink, QWidget#planDetailView QPushButton#planViewAllChildren {
             color: @accent@; background: transparent; border: 1px solid transparent; padding: 4px 6px;
         }
         QWidget#planDetailView QPushButton#planRelatedRecord { text-align: left; color: @ink@; font-weight: 650; }
         QWidget#planDetailView QPushButton:hover { background: @soft@; }
         QWidget#planDetailView QPushButton:focus { border-color: @focus@; }
-        QWidget#planDetailView QLabel#planBreadcrumbSeparator { color: @muted@; }
+        QWidget#planDetailView QPushButton#planRelatedRecord[childRow="true"] { border-bottom: 1px solid @line@; }
+        QWidget#planDetailView QPushButton#planRelatedRecord[childRow="true"]:focus { border-color: @focus@; }
         QTabWidget#planDetailTabs::pane { border: 0; border-top: 1px solid @line@; }
         QTabWidget#planDetailTabs QTabBar::tab {
             padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; font-weight: 650;

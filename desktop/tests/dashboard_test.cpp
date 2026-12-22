@@ -4468,7 +4468,11 @@ void DashboardTest::planningTree()
 
     clickRecord(row("milestone"));
     QTRY_VERIFY(detail->isVisible() && tabs->tabText(1).contains("Development plans"));
-    tabs->setCurrentIndex(1);
+    auto *viewAll = tabs->widget(0)->findChild<QPushButton *>("planViewAllChildren");
+    QVERIFY(viewAll && viewAll->isVisible());
+    QCOMPARE(viewAll->text(), "View all 399 plans");
+    viewAll->click();
+    QCOMPARE(tabs->currentIndex(), 1);
     auto *childScroll = qobject_cast<QScrollArea *>(tabs->widget(1));
     QVERIFY(childScroll);
     auto *last = [&] () -> QPushButton * {
@@ -4482,7 +4486,10 @@ void DashboardTest::planningTree()
     last->setFocus();
     const int childOffset = childScroll->verticalScrollBar()->value();
     QVERIFY(childOffset > 0);
-    last->click();
+    const QPoint endOfRow(last->width() - 10, last->height() / 2);
+    QCOMPARE(childScroll->viewport()->childAt(last->mapTo(childScroll->viewport(), endOfRow)),
+             static_cast<QWidget *>(last));
+    QTest::mouseClick(last, Qt::LeftButton, Qt::NoModifier, endOfRow);
     QTRY_VERIFY(tabs->tabText(1).contains("Requirements"));
     back->click();
     QTRY_COMPARE(tabs->currentIndex(), 1);

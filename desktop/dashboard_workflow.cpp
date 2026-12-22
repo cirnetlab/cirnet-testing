@@ -635,19 +635,45 @@ QColor planningInk(const QWidget *widget, const char *name, const QColor &surfac
     return ink.isValid() && DashboardColorContrast::contrastRatio(surface, ink) >= 4.5 ? ink : fallback;
 }
 
+class PlanningChevron final : public QWidget {
+public:
+    PlanningChevron() {
+        setFixedSize(16, 16);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(palette().color(QPalette::WindowText), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.translate(8, 8);
+        if (layoutDirection() == Qt::RightToLeft) painter.scale(-1, 1);
+        painter.drawPolyline(QPolygonF{{-2, -4.5}, {2.5, 0}, {-2, 4.5}});
+    }
+};
+
 class PlanningRelatedButton final : public QPushButton {
+public:
+    QSize sizeHint() const override {
+        return layout() ? layout()->sizeHint() : QPushButton::sizeHint();
+    }
+
 protected:
     void paintEvent(QPaintEvent *) override {
         QStyleOptionButton option;
         initStyleOption(&option);
-        const auto area = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
-        option.text = fontMetrics().elidedText(option.text, Qt::ElideRight, area.width());
+        if (layout()) {
+            option.text.clear();
+        } else {
+            const auto area = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+            option.text = fontMetrics().elidedText(option.text, Qt::ElideRight, area.width() - iconSize().width());
+        }
         QStylePainter painter(this);
         painter.drawControl(QStyle::CE_PushButton, option);
     }
 
     QSize minimumSizeHint() const override {
-        auto size = QPushButton::minimumSizeHint();
+        auto size = layout() ? layout()->minimumSize() : QPushButton::minimumSizeHint();
         size.setWidth(qMin(100, size.width()));
         return size;
     }
@@ -1871,7 +1897,7 @@ QString kindName(const QString &kind) const {
         const auto record = detailMatchesCatalog(detailResult_) ? planningRecords_.value(id) : QJsonObject{};
         const auto title = record.value("title").toString(id);
         auto *link = new PlanningRelatedButton;
-        link->setText(QString(title).replace("&", "&&") + "  ›");
+        link->setText(QString(title).replace("&", "&&"));
         link->setObjectName("planRelatedRecord");
         link->setAccessibleName(title);
         link->setToolTip(title + "\n" + id);
@@ -1880,20 +1906,27 @@ QString kindName(const QString &kind) const {
         if (metadata.isEmpty()) {
             layout->addWidget(link);
         } else {
-            auto *group = new QWidget;
-            group->setObjectName("planRecordChild");
-            auto *row = new QHBoxLayout(group);
-            row->setContentsMargins(0, 4, 0, 4);
+            link->setProperty("childRow", true);
+            link->setAccessibleDescription(metadata + " · " + status);
+            auto *row = new QHBoxLayout(link);
+            row->setContentsMargins(4, 7, 6, 7);
             auto *icon = new PlanningDetailIcon(28);
             icon->setKind(record.value("kind").toString());
             row->addWidget(icon);
             auto *titleColumn = new QVBoxLayout;
             titleColumn->setSpacing(0);
-            titleColumn->addWidget(link);
+            auto *heading = caption(title, "planChildTitle");
+            heading->setMinimumWidth(0);
+            titleColumn->addWidget(heading);
             titleColumn->addWidget(caption(metadata, "planChildRepository"));
             row->addLayout(titleColumn, 1);
             row->addWidget(detailBadge(status, state));
-            layout->addWidget(group);
+            row->addWidget(new PlanningChevron);
+            for (auto *part : link->findChildren<QWidget *>()) {
+                part->setAttribute(Qt::WA_TransparentForMouseEvents);
+                part->setFocusPolicy(Qt::NoFocus);
+            }
+            layout->addWidget(link);
         }
         connect(link, &QPushButton::clicked, this, [this, link, id] {
             detailFocus_ = link->property("planFocusKey").toString();
@@ -1927,7 +1960,7 @@ QString kindName(const QString &kind) const {
         }
 
         for (const auto &[id, title] : std::as_const(ancestors)) {
-            breadcrumbs_->addWidget(caption(QStringLiteral("›"), "planBreadcrumbSeparator"));
+            breadcrumbs_->addWidget(new PlanningChevron);
             if (id.isEmpty()) {
                 auto *missing = caption(fontMetrics().elidedText(title, Qt::ElideRight, 210), "planBreadcrumbCurrent");
                 missing->setWordWrap(false);
@@ -1942,7 +1975,7 @@ QString kindName(const QString &kind) const {
             part->setProperty("recordId", id);
             connect(part, &QPushButton::clicked, this, [this, id] { navigateRelated(id); });
         }
-        breadcrumbs_->addWidget(caption(QStringLiteral("›"), "planBreadcrumbSeparator"));
+        breadcrumbs_->addWidget(new PlanningChevron);
         const auto id = record.value("id").toString();
         const auto title = record.value("title").toString(id);
         auto *current = caption(fontMetrics().elidedText(title, Qt::ElideRight, 230), "planBreadcrumbCurrent");
@@ -2047,11 +2080,18 @@ QString kindName(const QString &kind) const {
             replaceChildren(content[i]);
         }
 
-        auto *overview = detailCard(content[0], {});
+        if (plan && openProgress_) {
+            auto *progress = button(content[0], copy_("Open Progress && Changelog", "Mở Tiến độ và nhật ký"), "planProgressLink");
+            content[0]->setAlignment(progress, Qt::AlignLeft);
+            connect(progress, &QPushButton::clicked, this, [this, id] { openProgress_(id); });
+        }
         const auto description = record.value("description").toString();
-        detailLine(overview, copy_("Description", "Mô tả"), description);
-        detailLine(overview, copy_("Development scope", "Phạm vi phát triển"), repositoryName(record));
-        detailLine(overview, copy_("Priority", "Ưu tiên"), record.value("priority").toString());
+        const auto priority = record.value("priority").toString();
+        if (!description.trimmed().isEmpty() || !priority.trimmed().isEmpty()) {
+            auto *overview = detailCard(content[0], {});
+            detailLine(overview, copy_("Description", "Mô tả"), description);
+            detailLine(overview, copy_("Priority", "Ưu tiên"), priority);
+        }
 
         const auto addChild = [this, &expectedKind](QVBoxLayout *section, const QJsonObject &child) {
             const auto state = expectedKind == "plan" ? developmentState(child) : child.value("status").toString();
@@ -2073,9 +2113,16 @@ QString kindName(const QString &kind) const {
                 for (qsizetype i = 0; i < qMin<qsizetype>(children.size(), 3); ++i) addChild(summary, children[i]);
                 if (children.isEmpty())
                     detailLine(summary, {}, copy_("No active child records.", "Không có hồ sơ con đang hoạt động."));
-                else if (children.size() > 3)
-                    detailLine(summary, {}, copy_("See all %1 in the %2 tab.", "Xem đủ %1 hồ sơ trong tab %2.")
-                        .arg(children.size()).arg(childLabel));
+                else if (children.size() > 3) {
+                    const auto label = kind == "roadmap" ? copy_("View all %1 milestones", "Xem cả %1 mốc")
+                        : copy_("View all %1 plans", "Xem cả %1 kế hoạch");
+                    auto *all = button(summary, label.arg(children.size()), "planViewAllChildren");
+                    summary->setAlignment(all, Qt::AlignLeft);
+                    connect(all, &QPushButton::clicked, detailTabs_, [this] {
+                        detailTabs_->setCurrentIndex(1);
+                        detailSections_[1]->verticalScrollBar()->setValue(0);
+                    });
+                }
             }
         }
 
@@ -2134,11 +2181,6 @@ QString kindName(const QString &kind) const {
             copyableDetail(technical, copy_("Checkpoint key", "Khóa checkpoint"), checkpoint);
         }
 
-        if (plan && openProgress_) {
-            auto *progress = button(content[0], copy_("Open Progress && Changelog", "Mở Tiến độ và nhật ký"), "planProgressLink");
-            content[0]->setAlignment(progress, Qt::AlignLeft);
-            connect(progress, &QPushButton::clicked, this, [this, id] { openProgress_(id); });
-        }
         const auto requirements = record.value("requirements").toArray();
         const auto criteria = record.value("acceptanceCriteria").toArray();
         if (plan || !requirements.isEmpty() || !criteria.isEmpty()) {
