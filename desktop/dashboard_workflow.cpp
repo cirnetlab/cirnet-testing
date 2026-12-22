@@ -7063,14 +7063,10 @@ private:
         auto *dialog = new QDialog(this);
         dateDialog_ = dialog;
         dialog->setObjectName("progressDateRange");
-        dialog->setWindowTitle(copy_("Custom date range", "Khoảng ngày tùy chọn"));
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         auto *layout = new QVBoxLayout(dialog);
         layout->setContentsMargins(20, 17, 20, 16);
         layout->setSpacing(10);
-        layout->addWidget(caption(dialog->windowTitle(), "panelTitle"));
-        layout->addWidget(caption(copy_("Both dates are included in the display time zone.",
-                                        "Tính cả hai ngày theo múi giờ hiển thị.")));
         const QLocale locale(copy_.vietnamese ? QLocale::Vietnamese : QLocale::English);
         auto *from = new QDateEdit(state.from.isValid() ? state.from : today, dialog);
         auto *to = new QDateEdit(state.to.isValid() ? state.to : today, dialog);
