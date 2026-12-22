@@ -23,6 +23,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDialog>
+#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QUrl>
 #include <QDesktopServices>
@@ -2944,19 +2945,28 @@ void DashboardTest::progressActivity()
     auto connection = connection_;
     connection.storageRoot = storage.path();
     Dashboard window(connection, preferences);
-    window.resize(1440, 850);
+    const auto resizeProgress = [&window](int width, int height) {
+        auto size = QSize(width, height);
+        if (QGuiApplication::platformName() == "windows")
+            size = size.boundedTo(window.screen()->availableGeometry().size() - QSize(48, 56));
+        window.resize(size);
+    };
+    resizeProgress(1440, 850);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     window.findChild<QListWidget *>("navigation")->setCurrentRow(4);
-    auto *source = window.findChild<QPushButton *>("progressSourceMode");
-    auto *development = window.findChild<QPushButton *>("progressDevelopmentMode");
+    auto *modes = window.findChild<QTabBar *>("progressModeTabs");
     auto *olderButton = window.findChild<QPushButton *>("progressLoadOlder");
     auto *updates = window.findChild<QListWidget *>("progressUpdates");
     auto *repository = window.findChild<QComboBox *>("progressRepository");
     auto *search = window.findChild<QLineEdit *>("progressSearch");
     auto *scope = window.findChild<QLabel *>("progressStatus");
     auto *split = window.findChild<QSplitter *>("progressSplitter");
-    QVERIFY(source && development && olderButton && updates && repository && search && scope && split);
+    QVERIFY(modes && olderButton && updates && repository && search && scope && split);
+    QCOMPARE(modes->count(), 2);
+    QVERIFY(modes->tabRect(1).right() < modes->width());
+    QVERIFY(search->width() >= 280 && search->width() <= 420);
+    QVERIFY(repository->width() >= 200 && repository->width() <= 260);
     QTRY_COMPARE(updates->count(), 3);
     QCOMPARE(repository->count(), 2);
     QCOMPARE(repository->itemData(1).toString(), "cirnetlab/cirnet-testing");
@@ -2968,7 +2978,7 @@ void DashboardTest::progressActivity()
     if (!screenshotRoot.isEmpty())
         QVERIFY(window.grab().save(QDir(screenshotRoot).filePath("development-updates-timeline.png")));
 
-    source->click();
+    modes->setCurrentIndex(1);
     QVERIFY(olderButton->isVisible());
     QVERIFY(scope->text().contains("Older entries available"));
     QVERIFY(updates->isVisible() && split->widget(1)->isVisible());
@@ -2990,12 +3000,28 @@ void DashboardTest::progressActivity()
         QVERIFY(window.grab().save(QDir(screenshotRoot).filePath("source-updates-timeline.png")));
     }
 
+    QTRY_VERIFY(updates->verticalScrollBar()->maximum() > 210);
+    updates->verticalScrollBar()->setValue(210);
+    auto *scrolledItem = updates->itemAt(QPoint(12, 50));
+    QVERIFY(scrolledItem && scrolledItem->data(Qt::UserRole).isValid());
+    updates->setCurrentItem(scrolledItem);
+    const auto scrolledOffset = scrolledItem->data(Qt::UserRole).toJsonObject().value("sourceOffset");
+    const int sourceScroll = updates->verticalScrollBar()->value();
+    QVERIFY(sourceScroll > 0);
+    modes->setCurrentIndex(0);
+    modes->setCurrentIndex(1);
+    QTRY_COMPARE(updates->verticalScrollBar()->value(), sourceScroll);
+    QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("sourceOffset"), scrolledOffset);
+
     search->setText("older-task");
     QTRY_COMPARE(updates->count(), 0);
     olderButton->click();
     QTRY_COMPARE(updates->count(), 2);
     QVERIFY(!olderButton->isVisible());
     QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("task").toString(), "older-task");
+    window.findChild<QPushButton *>("progressRefresh")->click();
+    QCOMPARE(updates->currentItem()->data(Qt::UserRole).toJsonObject().value("task").toString(), "older-task");
+    QVERIFY(!olderButton->isVisible());
     search->setText("legacy log");
     QTRY_VERIFY(hasVisibleLabel("Legacy log entry without fields"));
     QVERIFY(!hasVisibleLabel("Build PASS"));
@@ -3004,15 +3030,106 @@ void DashboardTest::progressActivity()
     repository->setCurrentIndex(repository->findData("cirnetlab/cirnet-testing"));
     QCOMPARE(updates->count(), 2);
     QCOMPARE(repository->count(), 2);
-    development->click();
-    source->click();
+    modes->setCurrentIndex(0);
+    modes->setCurrentIndex(1);
     QCOMPARE(repository->currentData().toString(), "cirnetlab/cirnet-testing");
     QCOMPARE(updates->count(), 2);
-    repository->setCurrentIndex(0);
+
+    {
+        QFile log(root.filePath(scoped + "/source-update-history.log"));
+        QVERIFY(log.open(QIODevice::Append));
+        const QByteArray edges =
+            "2026-12-14T16:59:59.999Z | task=before\n"
+            "2026-12-14T17:00:00Z | task=first\n"
+            "2026-12-15T16:59:59.999Z | task=last\n"
+            "2026-12-15T17:00:00Z | task=after\n";
+        QCOMPARE(log.write(edges), edges.size());
+    }
+    auto *refresh = window.findChild<QPushButton *>("progressRefresh");
+    auto *date = window.findChild<QComboBox *>("progressPeriod");
+    auto *filters = window.findChild<QPushButton *>("progressFilterOptions");
+    auto *zone = window.findChild<QComboBox *>("progressTimeZone");
+    QVERIFY(refresh && date && filters && zone);
+    refresh->click();
+    QVERIFY(date->width() >= 140 && date->width() <= 180);
+    const int custom = date->findData(-1);
+    QVERIFY(custom > 0);
+    date->setCurrentIndex(custom);
+    auto *range = window.findChild<QDialog *>("progressDateRange");
+    QVERIFY(range && range->isVisible());
+    auto *from = range->findChild<QDateEdit *>("progressDateFrom");
+    auto *to = range->findChild<QDateEdit *>("progressDateTo");
+    auto *apply = range->findChild<QPushButton *>("progressApplyDates");
+    QVERIFY(from && to && apply);
+    const QDate day(2026, 12, 15);
+    from->setDate(day.addDays(1));
+    to->setDate(day);
+    QVERIFY(!apply->isEnabled());
+    from->setDate(day);
+    QVERIFY(apply->isEnabled());
+    apply->click();
+    const auto tasks = [updates] {
+        QStringList names;
+        for (int index = 0; index < updates->count(); ++index) {
+            const auto payload = updates->item(index)->data(Qt::UserRole).toJsonObject();
+            if (!payload.isEmpty()) names.append(payload.value("task").toString());
+        }
+        return names;
+    };
+    QCOMPARE(tasks(), QStringList({"last", "regular-change", "first"}));
+    filters->click();
+    auto *popup = window.findChild<QMenu *>("progressFilterMenu");
+    QTRY_VERIFY(popup && popup->isVisible());
+    QVERIFY(popup->screen()->availableGeometry().contains(popup->geometry()));
+    if (!screenshotRoot.isEmpty())
+        QVERIFY(popup->grab().save(QDir(screenshotRoot).filePath("progress-adaptive-filters.png")));
+    QVERIFY(!window.findChild<QComboBox *>("progressPlan")->isVisible());
+    zone->setCurrentIndex(zone->findData(QByteArray("UTC")));
+    QCOMPARE(tasks(), QStringList({"after", "last", "regular-change"}));
+    zone->setCurrentIndex(zone->findData(QByteArray("Asia/Ho_Chi_Minh")));
+    popup->hide();
+
+    search->setText("regular");
+    QTRY_COMPARE(tasks(), QStringList({"regular-change"}));
+    modes->setCurrentIndex(0);
+    QVERIFY(search->text().isEmpty());
+    QCOMPARE(date->currentIndex(), 0);
+    date->setCurrentIndex(custom);
+    range = window.findChild<QDialog *>("progressDateRange");
+    QVERIFY(range && range->isVisible());
+    range->findChild<QDateEdit *>("progressDateFrom")->setDate(QDate(2026, 12, 16));
+    range->findChild<QDateEdit *>("progressDateTo")->setDate(QDate(2026, 12, 16));
+    range->findChild<QPushButton *>("progressApplyDates")->click();
+    QCOMPARE(updates->count(), 3);
+    modes->setCurrentIndex(1);
+    QCOMPARE(search->text(), "regular");
+    QCOMPARE(date->currentIndex(), custom);
+    QCOMPARE(tasks(), QStringList({"regular-change"}));
+    QCOMPARE(filters->text(), "Filters (3)");
+    filters->click();
+    window.findChild<QPushButton *>("progressClearFilters")->click();
+    QCOMPARE(date->currentIndex(), 0);
+    QCOMPARE(repository->currentIndex(), 0);
+    QVERIFY(search->text().isEmpty());
+    // Closing the popup leaves the toolbar ready for keyboard navigation.
+    window.findChild<QPushButton *>("progressFiltersDone")->click();
+    QVERIFY(!popup->isVisible());
+
     QVERIFY(olderButton->isVisible());
-    window.resize(850, 720);
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    const auto selected = updates->currentItem();
+    navigation->setCurrentRow(0);
+    navigation->setCurrentRow(4);
+    QCOMPARE(updates->currentItem(), selected);
+    preferences.setValue("progress/horizontalTimelineShare", 35);
+    resizeProgress(850, 720);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(split->widget(0)->isVisible() && split->widget(1)->isVisible());
+    resizeProgress(1440, 850);
+    QTRY_COMPARE(split->orientation(), Qt::Horizontal);
+    const auto panes = split->sizes();
+    const int ratio = panes[0] * 100 / (panes[0] + panes[1]);
+    QVERIFY2(qAbs(ratio - 35) <= 2, qPrintable(QString("Timeline share was %1%").arg(ratio)));
     QVERIFY(QFile::remove(sharedPath));
     window.findChild<QPushButton *>("progressRefresh")->click();
     QVERIFY(scope->text().contains("unavailable"));

@@ -76,7 +76,10 @@ title recorded for that revision and identifies archived plans and plans in
 Trash. **Source updates** reads the existing Storage history and also covers
 routine changes without a Development Plan. All repositories reads the shared
 history. A repository selection reads its own log. Search and date filters
-apply to the loaded range. Use **Load older updates** to extend it. Entries in
+apply to the loaded range. **Custom date range** includes both selected dates
+in the display time zone. **Clear filters** resets the filters for the active
+mode and keeps the display time zone. Use **Load older updates** to extend the
+loaded range. Entries in
 older formats remain readable, with unavailable metadata left blank.
 
 For rehearsal, pass `-Isolated` with a disposable Git worktree that has a

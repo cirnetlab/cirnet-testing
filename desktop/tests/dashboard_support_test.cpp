@@ -17,6 +17,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QScrollBar>
+#include <QScreen>
 #include <QStyleOptionComboBox>
 #include <QDialog>
 #include <QJsonArray>
@@ -1041,7 +1042,10 @@ void DashboardSupportTest::nativeProgressTimeline()
             preferences.setValue("appearance/mode", light ? "light" : "dark");
             preferences.setValue("fontSize", 12);
             Dashboard window(connection, preferences);
-            window.resize(1080, 720);
+            const auto resizeProgress = [&window](int width, int height) {
+                window.resize(QSize(width, height).boundedTo(window.screen()->availableGeometry().size() - QSize(48, 56)));
+            };
+            resizeProgress(1080, 720);
             window.findChild<QListWidget *>("navigation")->setCurrentRow(4);
             window.show();
             QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -1071,6 +1075,10 @@ void DashboardSupportTest::nativeProgressTimeline()
             QVERIFY(!zone->isVisible());
             options->click();
             QVERIFY(zone->isVisible());
+            auto *filters = view->findChild<QMenu *>("progressFilterMenu");
+            QVERIFY(filters && filters->isVisible());
+            QVERIFY(filters->screen()->availableGeometry().contains(filters->geometry()));
+            QVERIFY(filters->grab().save(output.filePath("progress-adaptive-" + tag + "-filters.png")));
             for (const auto *id : {"UTC", "Asia/Ho_Chi_Minh"}) {
                 zone->setCurrentIndex(zone->findData(QByteArray(id)));
                 const QTimeZone selected(id);
@@ -1102,7 +1110,7 @@ void DashboardSupportTest::nativeProgressTimeline()
             QCOMPARE(updates->verticalScrollBar()->value(), oldScroll);
             QVERIFY(hasVisibleText(*view, record.value("entry").toObject().value("summary").toString()));
 
-            window.resize(1680, 850);
+            resizeProgress(1680, 850);
             for (int i = 0; i < updates->count(); ++i) {
                 auto *item = updates->item(i);
                 if (!item->data(Qt::UserRole).toJsonObject().value("evidence").toArray().isEmpty()) {
@@ -1120,7 +1128,18 @@ void DashboardSupportTest::nativeProgressTimeline()
                 return true;
             };
             QTRY_VERIFY(fieldsFit());
-            QVERIFY(screenshot(window, output, "timeline-" + tag + "-wide.png"));
+            QVERIFY(screenshot(window, output, "progress-adaptive-" + tag + "-wide.png"));
+
+            scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum() / 2);
+            const int detailPosition = scroll->verticalScrollBar()->value();
+            QVERIFY(detailPosition > 0);
+            auto *modes = window.findChild<QTabBar *>("progressModeTabs");
+            QVERIFY(modes);
+            modes->setCurrentIndex(1);
+            modes->setCurrentIndex(0);
+            auto *restored = view->findChild<QToolButton *>("progressEvidenceToggle");
+            QVERIFY(restored && restored->isChecked());
+            QTRY_COMPARE(scroll->verticalScrollBar()->value(), detailPosition);
             QVERIFY(window.close());
         }
     }

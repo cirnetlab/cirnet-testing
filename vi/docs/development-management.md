@@ -74,8 +74,10 @@ theo tên kế hoạch ở phiên bản đã ghi nhận, đồng thời đánh d
 lưu trữ hoặc nằm trong Thùng rác. **Cập nhật mã nguồn** đọc nhật ký hiện có
 trong Storage, bao gồm cả thay đổi thường ngày không có Kế hoạch phát triển.
 Phạm vi mọi kho mã đọc nhật ký chung. Chọn một kho mã để đọc nhật ký riêng.
-Tìm kiếm và bộ lọc ngày áp dụng cho phần dữ liệu đã tải. Chọn **Tải cập nhật
-cũ hơn** để mở rộng phạm vi. Các dòng định dạng cũ vẫn đọc được, còn thông
+Tìm kiếm và bộ lọc ngày áp dụng cho phần dữ liệu đã tải. **Khoảng ngày tùy
+chọn** bao gồm cả ngày bắt đầu và ngày kết thúc theo múi giờ hiển thị.
+**Xóa bộ lọc** đặt lại bộ lọc của chế độ đang xem và giữ múi giờ hiển thị.
+Chọn **Tải cập nhật cũ hơn** để mở rộng phạm vi. Các dòng định dạng cũ vẫn đọc được, còn thông
 tin không có trong nhật ký được để trống.
 
 Để diễn tập, truyền `-Isolated` với worktree Git dùng riêng, có commit cục bộ
@@ -845,4 +847,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: be7b3ff48bfc4dbc9a9b31977233b96b995d07b1016e5c6e9eb6b56fc22f3181 -->
+<!-- source-sha256: 1a7841086f882d313c4f0596790e6f9e5eb55e0cd1f3d03a4b438310ab908e3b -->
