@@ -7241,8 +7241,10 @@ private:
             field->setLocale(locale);
             field->setDisplayFormat(copy_("MMM d, yyyy", "dd/MM/yyyy"));
             field->setCalendarPopup(true);
+            field->setProperty("dashboardRangeDate", true);
             auto *calendar = field->calendarWidget();
             calendar->setObjectName("progressRangeCalendar");
+            calendar->setProperty("dashboardRangeCalendar", true);
             calendar->setLocale(locale);
             calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
             calendar->setHorizontalHeaderFormat(QCalendarWidget::ShortDayNames);

@@ -13,7 +13,8 @@
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
+#include <QCalendarWidget>
+#include <QFrame>
 #include <QHeaderView>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -79,7 +80,7 @@ public:
         QStyleOptionComboBox option;
         initStyleOption(&option);
         size.setWidth(qMax(QComboBox::sizeHint().width(), style()->sizeFromContents(
-            QStyle::CT_ComboBox, &option, QSize(widest + 4, size.height()), this).width()));
+            QStyle::CT_ComboBox, &option, QSize(widest + 4 + (option.currentIcon.isNull() ? 0 : iconSize().width() + 6), size.height()), this).width()));
         return size;
     }
 
@@ -344,19 +345,32 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     period_->setObjectName("activityPeriod");
     repositoryFilter_ = new ReportFilterCombo(true);
     repositoryFilter_->setObjectName("activityRepositoryFilter");
-    customDates_ = new QWidget;
-    auto *dates = new QHBoxLayout(customDates_);
-    dates->setContentsMargins(0, 0, 0, 0);
+    customDates_ = new QFrame;
+    customDates_->setObjectName("activityDateRange");
+    customDates_->setMaximumWidth(440);
+    auto *range = new QVBoxLayout(customDates_);
+    range->setContentsMargins(12, 9, 12, 11);
+    range->setSpacing(6);
+    auto *rangeTitle = new QLabel;
+    rangeTitle->setObjectName("activityDateRangeTitle");
+    range->addWidget(rangeTitle);
+    auto *dates = new DashboardControlRow;
+    range->addLayout(dates);
     from_ = new QDateEdit(QDateTime::currentDateTimeUtc().date());
     from_->setObjectName("activityDateFrom");
     to_ = new QDateEdit(QDateTime::currentDateTimeUtc().date());
     to_->setObjectName("activityDateTo");
     for (auto *field : {from_, to_}) {
         field->setCalendarPopup(true);
-        field->setDisplayFormat("yyyy-MM-dd");
-        dates->addWidget(field);
+        field->setProperty("dashboardRangeDate", true);
+        auto *calendar = field->calendarWidget();
+        calendar->setProperty("dashboardRangeCalendar", true);
+        calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+        calendar->setHorizontalHeaderFormat(QCalendarWidget::ShortDayNames);
+        calendar->setMinimumWidth(312);
     }
     rangeError_ = new QLabel;
+    rangeError_->setObjectName("activityDateRangeError");
     rangeError_->setWordWrap(true);
     rangeError_->hide();
     customDates_->hide();
@@ -364,10 +378,18 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     auto *toLabel = new QLabel;
     fromLabel->setObjectName("activityDateFromLabel");
     toLabel->setObjectName("activityDateToLabel");
-    fromLabel->setBuddy(from_);
-    toLabel->setBuddy(to_);
-    dates->insertWidget(0, fromLabel);
-    dates->insertWidget(2, toLabel);
+    const auto addDate = [dates](QLabel *label, QDateEdit *field) {
+        auto *group = new QWidget;
+        auto *column = new QVBoxLayout(group);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(3);
+        label->setBuddy(field);
+        column->addWidget(label);
+        column->addWidget(field);
+        dates->addWidget(group, 1);
+    };
+    addDate(fromLabel, from_);
+    addDate(toLabel, to_);
     refresh_ = new QPushButton;
     refresh_->setObjectName("activityRefresh");
     if (!monitor_) {
@@ -386,11 +408,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     filters->addWidget(repositoryFilter_);
     filters->addWidget(kind_);
     filters->addWidget(verdict_);
-    if (!monitor_) filters->addWidget(period_);
-    else {
-        period_->setParent(body);
-        period_->hide();
-    }
+    filters->addWidget(period_);
     views_ = new QPushButton;
     views_->setObjectName("activitySavedFilters");
     filters->addStretch();
@@ -529,7 +547,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     for (auto *option : {kind_, verdict_, period_, repositoryFilter_})
         connect(option, &QComboBox::currentIndexChanged, this, [this, option] {
             if (monitor_ && option == verdict_) legacyMonitorVerdict_.clear();
-            customDates_->setVisible(!monitor_ && period_->currentData() == "custom");
+            customDates_->setVisible(period_->currentData() == "custom");
             filtersChanged();
             refresh();
         });
@@ -810,7 +828,7 @@ void DashboardActivity::fitToolbar()
     if (overview_) return;
     const bool compact = width() < 690;
     const auto caption = compact ? QString{} : refresh_->accessibleName();
-    const int active = monitor_ ? int(!period_->currentData().toString().isEmpty()) + int(!legacyMonitorVerdict_.isEmpty())
+    const int active = monitor_ ? int(!legacyMonitorVerdict_.isEmpty())
                                 : int(!workload_.isEmpty());
     const auto name = text("Filters", "Bộ lọc");
     views_->setAccessibleName(active ? text("Filters (%1 active)", "Bộ lọc (%1 đang dùng)").arg(active) : name);
@@ -825,14 +843,11 @@ void DashboardActivity::fitToolbar()
     const int repositoryWidth = qMin(repositoryLimit, repositoryFilter_->sizeHint().width());
     repositoryFilter_->setMaximumWidth(repositoryLimit);
     const int room = available - repositoryWidth;
-    QList<QComboBox *> facets{kind_, verdict_};
-    if (!monitor_) facets.append(period_);
+    const QList<QComboBox *> facets{kind_, verdict_, period_};
     const int facetCount = int(facets.size());
     int optional = 6 * facetCount;
     for (const auto *filter : facets) optional += filter->sizeHint().width();
     const bool wrap = room - optional < 180;
-    const int facetLimit = wrap ? qMax(145, (width() - 62) / facetCount) : QWIDGETSIZE_MAX;
-    for (auto *filter : facets) filter->setMaximumWidth(facetLimit);
     if (wrap != filtersWrapped_) {
         filtersWrapped_ = wrap;
         for (auto *filter : facets) {
@@ -914,7 +929,14 @@ void DashboardActivity::retranslate(bool vietnamese)
     replace(period_, {{text("Any date", "Mọi ngày"), {}}, {text("Today", "Hôm nay"), "1"},
         {text("Last 7 days", "7 ngày qua"), "7"}, {text("Last 30 days", "30 ngày qua"), "30"},
         {text("Custom dates", "Khoảng ngày"), "custom"}});
-    period_->setItemData(period_->findData("custom"), text("Custom", "Tùy chỉnh"), Qt::UserRole + 1);
+    const auto dateIcon = dashboardMenuIcon(DashboardGlyph::Calendar, *period_);
+    for (int i = 0; i < period_->count(); ++i) period_->setItemIcon(i, dateIcon);
+    const QLocale dateLocale(vietnamese_ ? QLocale::Vietnamese : QLocale::English);
+    for (auto *field : {from_, to_}) {
+        field->setLocale(dateLocale);
+        field->setDisplayFormat(text("MMM d, yyyy", "dd/MM/yyyy"));
+        field->calendarWidget()->setLocale(dateLocale);
+    }
     repositoryFilter_->setAccessibleName(text("Repository filter", "Lọc kho mã"));
     from_->setAccessibleName(text("From date (UTC)", "Từ ngày (UTC)"));
     to_->setAccessibleName(text("Through date (UTC)", "Đến ngày (UTC)"));
@@ -930,8 +952,9 @@ void DashboardActivity::retranslate(bool vietnamese)
     next_->setAccessibleName(text("Next page", "Trang sau"));
     next_->setToolTip(next_->accessibleName());
     rangeError_->setText(text("From must be on or before To (UTC).", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc (UTC)."));
+    customDates_->findChild<QLabel *>("activityDateRangeTitle")->setText(text("Custom date range · UTC", "Khoảng ngày tùy chỉnh · UTC"));
     customDates_->findChild<QLabel *>("activityDateFromLabel")->setText(text("From", "Từ ngày"));
-    customDates_->findChild<QLabel *>("activityDateToLabel")->setText(text("Through (UTC)", "Đến hết ngày (UTC)"));
+    customDates_->findChild<QLabel *>("activityDateToLabel")->setText(text("Through", "Đến hết ngày"));
     columns_->setText(text("Columns", "Cột"));
     columns_->setToolTip(text("Show or hide columns (Alt+C)", "Hiện hoặc ẩn cột (Alt+C)"));
     views_->setIcon(dashboardMenuIcon(DashboardGlyph::Filter, *views_));
@@ -1006,46 +1029,8 @@ void DashboardActivity::applySavedFilters()
         entry->setDefaultWidget(field);
         menu.addAction(entry);
         menu.addSeparator();
-    } else {
-        auto *entry = new QWidgetAction(&menu);
-        auto *fields = new QWidget;
-        auto *form = new QFormLayout(fields);
-        form->setContentsMargins(12, 8, 12, 8);
-        auto *date = new ReportFilterCombo;
-        date->setObjectName("activityAdvancedDate");
-        for (int i = 0; i < period_->count(); ++i) date->addItem(period_->itemText(i), period_->itemData(i));
-        date->setCurrentIndex(period_->currentIndex());
-        form->addRow(text("Date range (UTC)", "Khoảng ngày (UTC)"), date);
-        auto *from = new QDateEdit(from_->date());
-        auto *to = new QDateEdit(to_->date());
-        from->setObjectName("activityAdvancedFrom");
-        to->setObjectName("activityAdvancedTo");
-        for (auto *field : {from, to}) {
-            field->setCalendarPopup(true);
-            field->setDisplayFormat("yyyy-MM-dd");
-        }
-        form->addRow(text("From", "Từ ngày"), from);
-        form->addRow(text("Through", "Đến hết ngày"), to);
-        const auto showDates = [form, date, from, to] {
-            const bool custom = date->currentData() == "custom";
-            form->setRowVisible(from, custom);
-            form->setRowVisible(to, custom);
-        };
-        showDates();
-        connect(date, &QComboBox::currentIndexChanged, fields, [this, showDates](int index) {
-            showDates();
-            period_->setCurrentIndex(index);
-        });
-        connect(from, &QDateEdit::dateChanged, from_, &QDateEdit::setDate);
-        connect(to, &QDateEdit::dateChanged, to_, &QDateEdit::setDate);
-        if (!legacyMonitorVerdict_.isEmpty()) {
-            auto *legacy = new QLabel(text("Saved result filter · %1", "Bộ lọc kết quả đã lưu · %1").arg(legacyMonitorVerdict_));
-            legacy->setTextFormat(Qt::PlainText);
-            form->addRow(legacy);
-        }
-        entry->setDefaultWidget(fields);
-        menu.addAction(entry);
-        menu.addSeparator();
+    } else if (!legacyMonitorVerdict_.isEmpty()) {
+        menu.addSection(text("Saved result filter · %1", "Bộ lọc kết quả đã lưu · %1").arg(legacyMonitorVerdict_));
     }
     auto *save = menu.addAction(dashboardMenuIcon(DashboardGlyph::Save, menu), text("Save current filters", "Lưu bộ lọc hiện tại"));
     auto *apply = menu.addAction(dashboardMenuIcon(DashboardGlyph::Filter, menu), text("Apply saved filters", "Áp dụng bộ lọc đã lưu"));
@@ -1101,7 +1086,7 @@ void DashboardActivity::applyFilters(const QVariantMap &filters)
     repositoryFilter_->setCurrentIndex(qMax(0, repositoryFilter_->findData(filters.value("repository"))));
     if (filters.value("from").toDate().isValid()) from_->setDate(filters.value("from").toDate());
     if (filters.value("to").toDate().isValid()) to_->setDate(filters.value("to").toDate());
-    customDates_->setVisible(!monitor_ && period_->currentData() == "custom");
+    customDates_->setVisible(period_->currentData() == "custom");
     filtersChanged();
     refresh();
 }

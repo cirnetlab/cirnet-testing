@@ -3732,8 +3732,7 @@ void DashboardTest::localizedTextLayout()
         window.resize(width, width == 1600 ? 900 : 660);
         QCoreApplication::processEvents();
         QCOMPARE(window.width(), width);
-        QVERIFY(!activity->findChild<QComboBox *>("activityPeriod")->isVisible());
-        for (const auto *name : {"activityKind", "activityLifecycle", "activityRepositoryFilter"}) {
+        for (const auto *name : {"activityKind", "activityLifecycle", "activityRepositoryFilter", "activityPeriod"}) {
             const auto *choice = activity->findChild<QComboBox *>(name);
             QVERIFY(choice && choice->isVisible());
             QVERIFY2(fits(choice), qPrintable(QStringLiteral("%1: %2").arg(choice->objectName(), choice->currentText())));

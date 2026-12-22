@@ -326,8 +326,9 @@ gián đoạn. Theo dõi lượt chạy hiển thị trạng thái thực thi, t
 gian đã chạy khi có dữ liệu và cho phép mở chi tiết lượt chạy. Chọn Đang chạy,
 Đang hủy hoặc Bị gián đoạn để lọc trước khi phân trang. Số đếm theo vòng đời
 phản ánh phạm vi kho mã, phép kiểm, tìm kiếm và ngày. Khi chỉ quét một phần,
-giao diện hiển thị số đếm của các trạng thái đã quan sát được. Dùng **Bộ lọc**
-để chọn ngày theo UTC. Bộ lọc kết quả đã lưu tiếp tục áp dụng khi được tải.
+giao diện hiển thị số đếm của các trạng thái đã quan sát được. Dùng bộ chọn
+ngày trên thanh công cụ để chọn mốc có sẵn hoặc khoảng ngày tùy chỉnh bao gồm
+hai đầu mút theo UTC. Bộ lọc kết quả đã lưu vẫn được áp dụng khi tải.
 Khi chọn trạng thái vòng đời, trạng thái đó thay bộ lọc kết quả trong lượt xem
 hiện tại. Ô tìm kiếm và các bộ lọc luôn khả dụng, kể cả khi không có lượt
 cần theo dõi.
@@ -892,4 +893,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 6d2365e29ff8fb82fdc97138d1fee4d4b03795a8b9281a7efa197776efe7f3c8 -->
+<!-- source-sha256: d262affed30ce9a1ce2848bbbaeceb6236c183be257c425e3b456cb4659d82cb -->

@@ -330,7 +330,8 @@ shows execution state, progress and elapsed time when available, and opens the
 related run details. Choose Running, Cancelling, or Interrupted to filter
 before pagination. Lifecycle counts reflect the repository, workload, search,
 and date scope. Partial scans show counts for states actually observed.
-Use **Filters** for dates in UTC. Previously saved result filters continue to
+Use the date selector on the toolbar for presets or an inclusive custom UTC
+range. Previously saved result filters continue to
 apply when loaded, and choosing a lifecycle state replaces the saved result
 filter for the current view. Search and filters remain available when there are
 no runs to monitor.
@@ -345,8 +346,8 @@ expand the recorded evidence to inspect results, applicability, and provenance.
 In Run reports, **Filters** contains Exact workload ID and actions to save,
 apply or clear filters. The toolbar indicates when an advanced filter is active.
 Copy the full Run ID from the row menu. The report detail shows both the
-recorded result and execution state. Run dates and
-inclusive custom ranges use UTC. Sorting and filters apply before pagination
+recorded result and execution state. Both run tabs use the same toolbar date
+selector and inclusive UTC custom range. Sorting and filters apply before pagination
 within the scanned records. A partial scan labels the totals as provisional.
 
 Open a report to see its overview, results, provenance, artifacts and logs, or

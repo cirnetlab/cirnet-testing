@@ -1602,7 +1602,7 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(repositoryFilter->currentText().contains(QDir(repository).dirName()));
     const auto bounds = [reports](QWidget *widget) { return QRect(widget->mapTo(reports, QPoint{}), widget->size()); };
     QTRY_VERIFY(!bounds(search).intersects(bounds(repositoryFilter)) && !bounds(verdict).intersects(bounds(period)));
-    QTRY_COMPARE(bounds(kind).center().y(), bounds(period).center().y());
+    QTRY_VERIFY(!bounds(kind).intersects(bounds(verdict)) && !bounds(kind).intersects(bounds(period)));
     auto *refresh = reports->findChild<QPushButton *>("activityRefresh");
     QVERIFY(refresh);
     QTRY_VERIFY(qAbs(bounds(search).center().y() - bounds(refresh).center().y()) <= 2);
@@ -1713,7 +1713,8 @@ void DashboardSupportTest::nativeReports()
     QVERIFY(!monitor->isColumnHidden(2));
     QVERIFY(!monitorPage->findChild<QLabel *>("activityPageCount")->isVisible());
     QVERIFY(!monitorPage->findChild<QLabel *>("activitySelectionCount")->isVisible());
-    QVERIFY(!monitorPage->findChild<QComboBox *>("activityPeriod")->isVisible());
+    auto *monitorPeriod = monitorPage->findChild<QComboBox *>("activityPeriod");
+    QVERIFY(monitorPeriod && monitorPeriod->isVisible() && !monitorPeriod->itemIcon(0).isNull());
     QVERIFY(monitorSearch->width() >= 180 && monitorSearch->width() <= 280);
     QVERIFY(hasVisibleText(*monitorPage, vi ? QString::fromUtf8("Chỉ quét một phần") : QStringLiteral("Partial scan")));
     const auto lifecycleSummary = monitorPage->findChild<QLabel *>("activitySummary");
@@ -1727,23 +1728,16 @@ void DashboardSupportTest::nativeReports()
     lifecycle->setCurrentIndex(lifecycle->findData("Interrupted"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
 
-    bool dateEdited = false;
-    QTimer::singleShot(0, &window, [&] {
-        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-            if (auto *date = menu->findChild<QComboBox *>("activityAdvancedDate")) {
-                date->setCurrentIndex(date->findData("custom"));
-                auto *first = menu->findChild<QDateEdit *>("activityAdvancedFrom");
-                auto *last = menu->findChild<QDateEdit *>("activityAdvancedTo");
-                first->setDate(QDate(2025, 4, 3));
-                last->setDate(QDate(2025, 4, 3));
-                dateEdited = first->isVisible() && last->isVisible();
-            }
-            menu->close();
-        }
-    });
-    monitorFilters->click();
-    QVERIFY(dateEdited && monitorFilters->accessibleName().contains("1"));
+    auto *first = monitorPage->findChild<QDateEdit *>("activityDateFrom");
+    auto *last = monitorPage->findChild<QDateEdit *>("activityDateTo");
+    QVERIFY(first && last && !first->isVisible() && !last->isVisible());
+    first->setDate(QDate(2025, 4, 3));
+    last->setDate(QDate(2025, 4, 3));
+    monitorPeriod->setCurrentIndex(monitorPeriod->findData("custom"));
+    QVERIFY(first->isVisible() && last->isVisible());
+    QVERIFY(!monitorFilters->accessibleName().contains("1"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 0, 45000);
+    QVERIFY(screenshot(window, output, "run-monitoring-date-range.png"));
 
     preferences.setValue("runWorkspace/activity/savedFilters", QVariantMap{{"verdict", "BLOCKED"}, {"period", "any"}});
     QTimer::singleShot(0, &window, [&] {
@@ -1801,6 +1795,8 @@ void DashboardSupportTest::nativeReports()
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 45000);
     QCOMPARE(runIdAt(0), candidate);
     QVERIFY(!pagination->isVisible());
+    QVERIFY(from->isVisible() && to->isVisible() && !period->itemIcon(0).isNull());
+    QVERIFY(screenshot(window, output, "run-reports-date-range.png"));
     from->setDate(QDate(2025, 4, 2));
     QTRY_VERIFY(hasVisibleText(window, vi ? QString::fromUtf8("Ngày bắt đầu phải") : QStringLiteral("From must be")));
     from->setDate(QDate(2025, 4, 1));
