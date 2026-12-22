@@ -1577,7 +1577,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     });
     connect(new QShortcut(QKeySequence("Ctrl+B"), this), &QShortcut::activated, collapse_, &QPushButton::click);
     connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated, this, [this] {
-        if (refresh_->isVisible())
+        if (refresh_->isVisible() || (pageKey() == "Evidence" && workspaces_.contains("Evidence") && !visibleActivity()))
             refresh_->click();
         else if (pageKey() == "Rules") {
             if (auto *reload = surface_->currentWidget()->findChild<QPushButton *>("referenceRefresh"); reload && reload->isEnabled())
@@ -2775,18 +2775,15 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             };
             QWidget *container = nullptr;
             if (recovery) {
-                archiveTabs_ = new QTabWidget(surface_);
-                archiveTabs_->setObjectName("archiveTabs");
-                archiveTabs_->tabBar()->setObjectName("archiveTabBar");
-                archiveTabs_->tabBar()->setDrawBase(false);
-                archiveTabs_->setUsesScrollButtons(true);
-                archiveTabs_->setElideMode(Qt::ElideNone);
-                archiveTabs_->setIconSize(QSize(16, 16));
+                auto *tabs = new DashboardTabWidget(surface_);
+                archiveTabs_ = tabs;
+                tabs->setObjectName("archiveTabs");
+                constexpr std::array glyphs{DashboardGlyph::Archive, DashboardGlyph::Trash, DashboardGlyph::History, DashboardGlyph::Evidence};
                 for (int i = ArchivedRecords; i <= ImportedDocuments; ++i) {
                     auto *tab = new QWidget;
                     auto *layout = new QVBoxLayout(tab);
-                    layout->setContentsMargins(0, 9, 0, 0);
-                    archiveTabs_->addTab(tab, QString{});
+                    layout->setContentsMargins(0, 11, 0, 0);
+                    tabs->addNavigationTab(tab, QString{}, glyphs[i]);
                 }
                 retranslateArchiveTabs();
                 page = archiveTabs_;
@@ -2846,12 +2843,8 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 verification->selectRepository(target_.path, target_.revision, target_.profile);
             page = verification;
         } else if (key == "Evidence") {
-            auto *tabs = new QTabWidget(surface_);
+            auto *tabs = new DashboardTabWidget(surface_);
             tabs->setObjectName("reportTabs");
-            tabs->tabBar()->setObjectName("reportTabBar");
-            tabs->tabBar()->setDrawBase(false);
-            tabs->setUsesScrollButtons(true);
-            tabs->setIconSize(QSize(16, 16));
             reports_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, DashboardActivity::Mode::Reports, tabs);
             reports_->returnToDashboard = [this] {
                 qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))->setCurrentWidget(activity_);
@@ -2897,9 +2890,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 if (item.toObject().value("id") == "Working plans") activity_->setPlanObservation(item.toObject());
             auto *snapshot = scrollingPage();
             snapshotPages_.insert(key, snapshot);
-            tabs->addTab(reports_, dashboardMenuIcon(DashboardGlyph::Evidence, *tabs), label("Run reports", "Báo cáo lượt chạy"));
-            tabs->addTab(snapshot, dashboardMenuIcon(DashboardGlyph::Shield, *tabs), label("Quality evidence", "Bằng chứng chất lượng"));
-            tabs->addTab(activity_, dashboardMenuIcon(DashboardGlyph::Pulse, *tabs), label("Run monitoring", "Theo dõi lượt chạy"));
+            tabs->addNavigationTab(reports_, label("Run reports", "Báo cáo lượt chạy"), DashboardGlyph::Evidence);
+            tabs->addNavigationTab(snapshot, label("Quality evidence", "Bằng chứng chất lượng"), DashboardGlyph::Shield);
+            tabs->addNavigationTab(activity_, label("Run monitoring", "Theo dõi lượt chạy"), DashboardGlyph::Pulse);
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
         } else if (key == "Rules") {
@@ -3201,6 +3194,29 @@ void Dashboard::renderPage()
         previous->hide();
         previous->deleteLater();
     }
+    if (key == "Evidence" && scroller == snapshotPages_.value(key)) {
+        auto *header = new DashboardControlRow;
+        auto *provenance = new QWidget;
+        auto *metadata = new QVBoxLayout(provenance);
+        metadata->setContentsMargins(0, 0, 0, 0);
+        auto *source = plainLabel("meta");
+        source->setObjectName("qualityEvidenceSource");
+        source->setWordWrap(true);
+        source->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        metadata->addWidget(source);
+        auto *status = plainLabel("meta");
+        status->setObjectName("qualityEvidenceStatus");
+        status->setWordWrap(true);
+        metadata->addWidget(status);
+        auto *refresh = new QPushButton;
+        refresh->setObjectName("qualityEvidenceRefresh");
+        refresh->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh));
+        connect(refresh, &QPushButton::clicked, refresh_, &QPushButton::click);
+        header->addWidget(provenance, 1);
+        header->addWidget(refresh);
+        static_cast<QVBoxLayout *>(content->layout())->insertLayout(0, header);
+        updateQualityEvidenceHeader(content);
+    }
     content->setObjectName("dashboardContent");
     content->setAttribute(Qt::WA_StyledBackground);
     if (key == "Overview") content->setFont(font());
@@ -3217,15 +3233,26 @@ void Dashboard::renderPage()
     }
 }
 
+void Dashboard::updateQualityEvidenceHeader(QWidget *content)
+{
+    if (!content) return;
+    if (auto *source = content->findChild<QLabel *>("qualityEvidenceSource")) {
+        source->setText(source_->text());
+        source->setToolTip(source_->toolTip());
+    }
+    if (auto *status = content->findChild<QLabel *>("qualityEvidenceStatus")) status->setText(status_->text());
+    if (auto *refresh = content->findChild<QPushButton *>("qualityEvidenceRefresh")) {
+        refresh->setText(refresh_->text());
+        refresh->setToolTip(refresh_->toolTip());
+    }
+}
+
 void Dashboard::retranslateArchiveTabs()
 {
     const QStringList labels{label("Archived records", "Hồ sơ đã lưu trữ"), label("Trash", "Thùng rác"),
         label("Historical tasks", "Nhiệm vụ lịch sử"), label("Imported documents", "Tài liệu đã nhập")};
-    constexpr std::array glyphs{DashboardGlyph::Archive, DashboardGlyph::Trash, DashboardGlyph::History, DashboardGlyph::Evidence};
-    for (int i = ArchivedRecords; i <= ImportedDocuments; ++i) {
+    for (int i = ArchivedRecords; i <= ImportedDocuments; ++i)
         archiveTabs_->setTabText(i, labels.at(i));
-        archiveTabs_->setTabIcon(i, dashboardMenuIcon(glyphs[i], *archiveTabs_));
-    }
 }
 
 bool Dashboard::pinnedArchiveReader() const
@@ -3793,14 +3820,14 @@ void Dashboard::updateChrome()
     const bool scopedWorkspace = key == "Repositories" || key == "Tools" || key == "Roadmap" ||
                                  key == "Quality" || key == "Benchmark" || key == "ArchivePlanning"
                                  || ((key == "Continuity" || key == "Rules") && !connection_.fixture);
-    const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace;
-    const bool independent = visibleActivity();
+    const bool reports = key == "Evidence" && workspaces_.contains(key);
+    const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace && !reports;
     const bool showWorking = showsCurrentDevelopment();
     if (key == "Overview") heading_->setText(label("Development Overview", "Tổng quan phát triển"));
     const bool archive = key == "ArchivePlanning" || pinnedArchiveReader();
-    refresh_->setVisible(archive || (showCore && key != "Progress" && !independent));
-    source_->setVisible(!archive && showCore && key != "Progress" && !independent && !showWorking);
-    status_->setVisible(!archive && showCore && key != "Progress" && !independent && !showWorking);
+    refresh_->setVisible(archive || (showCore && key != "Progress"));
+    source_->setVisible(!archive && showCore && key != "Progress" && !showWorking);
+    status_->setVisible(!archive && showCore && key != "Progress" && !showWorking);
     overviewToolbar_->setVisible(showWorking);
     overviewSource_->setText(label("Working state", "Trạng thái hiện hành"));
     overviewHistory_->setText(label("History", "Lịch sử"));
@@ -3867,6 +3894,9 @@ void Dashboard::updateChrome()
         }
     }
     status_->setText(message);
+    if (reports && !visibleActivity()) {
+        if (auto *page = snapshotPages_.value(key)) updateQualityEvidenceHeader(page->widget());
+    }
     if (showWorking) {
         QStringList provenance{label("Working plan ledger", "Sổ kế hoạch đang làm") + " · " + message};
         const auto runTime = overviewActivity_->observation().value("observedAt").toString();
@@ -4004,6 +4034,8 @@ void Dashboard::applyAppearance()
     refresh_->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, QColor(theme["ink"])));
     overviewHistory_->setIcon(dashboardOutlineIcon(DashboardGlyph::Clock, QColor(theme["accent"])));
     const auto density = appearance_.density;
+    theme["navigationTabHeight"] = density == DashboardAppearance::Density::Compact ? "38"
+        : density == DashboardAppearance::Density::Comfortable ? "46" : "42";
     theme["controlPadding"] = density == DashboardAppearance::Density::Compact ? "3px 7px"
         : density == DashboardAppearance::Density::Comfortable ? "9px 12px" : "6px 9px";
     const auto relativeText = [this](double scale) {
@@ -4098,14 +4130,6 @@ void Dashboard::applyAppearance()
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
         QWidget#progressDetailSurface, QScrollArea#progressDetailScroll { background: @panel@; }
-        QTabBar#progressModeTabs::tab {
-            background: transparent; color: @muted@; border: 0;
-            border-bottom: 2px solid transparent; padding: 7px 10px;
-        }
-        QTabBar#progressModeTabs::tab:hover { color: @ink@; background: @soft@; }
-        QTabBar#progressModeTabs::tab:selected {
-            color: @accent@; border-bottom-color: @accent@; font-weight: 650;
-        }
         QFrame#progressDivider { background: @line@; border: 0; }
         QLabel#progressReportedStatus {
             background: @selection@; color: @selectionInk@; border-radius: 6px; padding: 3px 7px;
@@ -4375,7 +4399,7 @@ void Dashboard::applyAppearance()
         QPushButton#settingsColorApply:enabled:focus { border-color: @focus@; }
         QPushButton#settingsColorApply:disabled { background: @soft@; color: @muted@; border-color: @line@; }
         QPlainTextEdit, QTabWidget::pane { background: @panel@; border: 1px solid @line@; border-radius: 7px; }
-        QTabWidget#reportTabs::pane, QTabWidget#archiveTabs::pane { background: @canvas@; border: 0; }
+        DashboardTabWidget::pane { background: @canvas@; border: 0; }
         QMessageBox QPushButton[destructive="true"]:enabled { color: @bad@; border-color: @bad@; }
         QProgressBar { background: @soft@; border: 1px solid @line@; border-radius: 5px;
             text-align: center; min-height: 18px; }
@@ -4389,12 +4413,23 @@ void Dashboard::applyAppearance()
         QTabBar::tab:selected { color: @ink@; border-bottom-color: @accent@; font-weight: 650; }
         QTabWidget#storageTabs QTabBar::tab { font-weight: 600; }
         QTabBar::tab:focus { background: @selection@; }
-        QTabBar#archiveTabBar, QTabBar#reportTabBar { background: @panel@; border-radius: 6px; }
-        QTabBar#archiveTabBar::tab, QTabBar#reportTabBar::tab { background: @panel@; }
-        QTabBar#archiveTabBar::tab:hover, QTabBar#reportTabBar::tab:hover { background: @soft@; }
-        QTabBar#archiveTabBar::tab:focus, QTabBar#reportTabBar::tab:focus { background: @selection@; }
-        QTabBar#archiveTabBar QToolButton, QTabBar#reportTabBar QToolButton { background: @panel@; border: 0; }
-        QTabBar#archiveTabBar QToolButton:hover, QTabBar#reportTabBar QToolButton:hover { background: @selection@; }
+        DashboardTabBar {
+            qproperty-densityHeight: @navigationTabHeight@;
+            qproperty-surfaceFill: @soft@;
+            qproperty-dividerInk: @line@;
+            qproperty-accentInk: @accent@;
+            qproperty-mutedInk: @muted@;
+            qproperty-hoverFill: @selection@;
+        }
+        DashboardTabBar QToolButton { background: transparent; border: 1px solid transparent; }
+        DashboardTabBar QToolButton:hover:enabled { background: @selection@; border-radius: 5px; }
+        DashboardTabBar QToolButton:focus { border-color: @focus@; }
+        DashboardTabBar QToolButton::left-arrow {
+            image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 12px; height: 12px;
+        }
+        DashboardTabBar QToolButton::right-arrow {
+            image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 12px; height: 12px;
+        }
         QWidget#activityReportViewer QLabel#activityReportTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QTabWidget#activityReportSections QTabBar::tab { background: @panel@; }
         QTabWidget#activityReportSections QTabBar::tab:hover { background: @soft@; }

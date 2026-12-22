@@ -6,6 +6,10 @@
 #include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextDocument>
+#include <QTabBar>
+#include <QTabWidget>
+
+#include "dashboard_icons.h"
 
 inline bool dashboardFontEvent(QEvent::Type type)
 {
@@ -63,6 +67,48 @@ private:
     int arrange(const QRect &bounds, bool place) const;
 
     QList<Entry> entries_;
+};
+
+class DashboardTabBar final : public QTabBar {
+    Q_OBJECT
+    Q_PROPERTY(int densityHeight READ densityHeight WRITE setDensityHeight)
+    Q_PROPERTY(QColor surfaceFill MEMBER surfaceFill_)
+    Q_PROPERTY(QColor dividerInk MEMBER dividerInk_)
+    Q_PROPERTY(QColor accentInk MEMBER accentInk_)
+    Q_PROPERTY(QColor mutedInk MEMBER mutedInk_)
+    Q_PROPERTY(QColor hoverFill MEMBER hoverFill_)
+
+public:
+    explicit DashboardTabBar(QWidget *parent = nullptr);
+    void setTabGlyph(int index, DashboardGlyph glyph);
+
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    QSize tabSizeHint(int index) const override;
+    QSize minimumTabSizeHint(int index) const override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    int densityHeight() const { return densityHeight_; }
+    void setDensityHeight(int height);
+    int barHeight() const;
+
+    int densityHeight_ = 42;
+    QColor surfaceFill_, dividerInk_, accentInk_, mutedInk_, hoverFill_;
+};
+
+class DashboardTabWidget final : public QTabWidget {
+    Q_OBJECT
+
+public:
+    explicit DashboardTabWidget(QWidget *parent = nullptr);
+    DashboardTabBar *navigationBar() const;
+    int addNavigationTab(QWidget *page, const QString &label, DashboardGlyph glyph);
+
+protected:
+    void initStyleOption(QStyleOptionTabWidgetFrame *option) const override;
 };
 
 class DashboardCodeView final : public QPlainTextEdit {

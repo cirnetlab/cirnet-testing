@@ -2,6 +2,9 @@
 
 #include <QAbstractItemView>
 #include <QHelpEvent>
+#include <QPainterPath>
+#include <QStyleOptionTab>
+#include <QToolButton>
 #include <QScreen>
 #include <QStylePainter>
 #include <QToolTip>
@@ -120,6 +123,151 @@ bool DashboardComboBox::event(QEvent *event)
     const bool handled = QComboBox::event(event);
     if (dashboardFontEvent(event->type())) updateGeometry();
     return handled;
+}
+
+DashboardTabBar::DashboardTabBar(QWidget *parent) : QTabBar(parent)
+{
+    setDrawBase(false);
+    setExpanding(false);
+    setUsesScrollButtons(true);
+    setElideMode(Qt::ElideNone);
+    setIconSize(QSize(16, 16));
+    setFocusPolicy(Qt::StrongFocus);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setAttribute(Qt::WA_Hover);
+}
+
+void DashboardTabBar::setTabGlyph(int index, DashboardGlyph glyph)
+{
+    setTabData(index, static_cast<int>(glyph));
+    setTabIcon(index, dashboardMenuIcon(glyph, *this));
+}
+
+void DashboardTabBar::setDensityHeight(int height)
+{
+    if (densityHeight_ == height) return;
+    densityHeight_ = height;
+    updateGeometry();
+    update();
+}
+
+int DashboardTabBar::barHeight() const
+{
+    return qMax(densityHeight_, fontMetrics().height() + 12);
+}
+
+QSize DashboardTabBar::sizeHint() const
+{
+    return {QTabBar::sizeHint().width(), barHeight()};
+}
+
+QSize DashboardTabBar::minimumSizeHint() const
+{
+    return {QTabBar::minimumSizeHint().width(), barHeight()};
+}
+
+QSize DashboardTabBar::tabSizeHint(int index) const
+{
+    const auto label = tabText(index);
+    auto selectedFont = font();
+    selectedFont.setWeight(QFont::DemiBold);
+    constexpr int textFlags = Qt::TextSingleLine | Qt::TextShowMnemonic;
+    const int labelWidth = qMax(fontMetrics().size(textFlags, label).width(),
+                                 QFontMetrics(selectedFont).size(textFlags, label).width());
+    const int iconWidth = tabIcon(index).isNull() ? 0 : iconSize().width() + 8;
+    return {labelWidth + iconWidth + 28, barHeight()};
+}
+
+QSize DashboardTabBar::minimumTabSizeHint(int index) const
+{
+    return tabSizeHint(index);
+}
+
+void DashboardTabBar::paintEvent(QPaintEvent *)
+{
+    const auto colors = palette();
+    const auto surface = surfaceFill_.isValid() ? surfaceFill_ : colors.color(QPalette::AlternateBase);
+    const auto divider = dividerInk_.isValid() ? dividerInk_ : colors.color(QPalette::Mid);
+    const auto accent = accentInk_.isValid() ? accentInk_ : colors.color(QPalette::Highlight);
+    const auto muted = mutedInk_.isValid() ? mutedInk_ : colors.color(QPalette::WindowText);
+    const auto hover = hoverFill_.isValid() ? hoverFill_ : surface;
+    QPainter painter(this);
+    QPainterPath background;
+    background.addRoundedRect(QRectF(rect()), 6, 6);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillPath(background, surface);
+    painter.setClipPath(background);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.fillRect(QRect(0, height() - 1, width(), 1), divider);
+
+    // Qt owns overflow geometry and hit testing. Keep tab content clear of its scroll controls.
+    QRegion tabRegion(rect());
+    for (auto *button : findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+        if (button->isVisible()) tabRegion -= button->geometry();
+    painter.setClipRegion(tabRegion, Qt::IntersectClip);
+
+    for (int index = 0; index < count(); ++index) {
+        const auto tab = tabRect(index);
+        if (tab.isEmpty() || !tabRegion.intersects(tab)) continue;
+        QStyleOptionTab option;
+        initStyleOption(&option, index);
+        const bool selected = index == currentIndex();
+        const bool enabled = option.state.testFlag(QStyle::State_Enabled);
+        const auto ink = !enabled ? colors.color(QPalette::Disabled, QPalette::WindowText) : selected ? accent : muted;
+        if (enabled && option.state.testFlag(QStyle::State_MouseOver))
+            painter.fillRect(tab.adjusted(0, 0, 0, -1), hover);
+        if (selected) {
+            painter.fillRect(QRect(tab.left(), height() - 2, tab.width(), 2), accent);
+            if (hasFocus()) {
+                painter.setPen(QPen(accent, 1));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRect(QRectF(tab).adjusted(2.5, 2.5, -2.5, -4.5));
+            }
+        }
+        auto labelArea = tab.adjusted(14, 0, -14, -2);
+        if (!option.icon.isNull()) {
+            const auto iconArea = QStyle::alignedRect(layoutDirection(), Qt::AlignLeading | Qt::AlignVCenter,
+                                                       iconSize(), labelArea);
+            const auto glyph = tabData(index);
+            const auto icon = glyph.isValid() ? dashboardOutlineIcon(static_cast<DashboardGlyph>(glyph.toInt()), ink)
+                                               : option.icon;
+            icon.paint(&painter, iconArea, Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
+            const int inset = iconSize().width() + 8;
+            labelArea = layoutDirection() == Qt::RightToLeft ? labelArea.adjusted(0, 0, -inset, 0)
+                                                               : labelArea.adjusted(inset, 0, 0, 0);
+        }
+        auto labelFont = font();
+        if (selected) labelFont.setWeight(QFont::DemiBold);
+        painter.setFont(labelFont);
+        painter.setPen(ink);
+        painter.drawText(labelArea, int(QStyle::visualAlignment(layoutDirection(), Qt::AlignLeading | Qt::AlignVCenter))
+                                    | Qt::TextSingleLine | Qt::TextShowMnemonic, tabText(index));
+    }
+}
+
+DashboardTabWidget::DashboardTabWidget(QWidget *parent) : QTabWidget(parent)
+{
+    setTabBar(new DashboardTabBar(this));
+    setDocumentMode(true);
+}
+
+DashboardTabBar *DashboardTabWidget::navigationBar() const
+{
+    return static_cast<DashboardTabBar *>(tabBar());
+}
+
+int DashboardTabWidget::addNavigationTab(QWidget *page, const QString &label, DashboardGlyph glyph)
+{
+    const int index = addTab(page, label);
+    navigationBar()->setTabGlyph(index, glyph);
+    return index;
+}
+
+void DashboardTabWidget::initStyleOption(QStyleOptionTabWidgetFrame *option) const
+{
+    QTabWidget::initStyleOption(option);
+    option->tabBarSize.setWidth(qMax(0, contentsRect().width() - qMax(0, option->leftCornerWidgetSize.width())
+                                    - qMax(0, option->rightCornerWidgetSize.width())));
 }
 
 DashboardControlRow::DashboardControlRow(QWidget *parent) : QLayout(parent)

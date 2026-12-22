@@ -1,6 +1,8 @@
 #include "dashboard.h"
 #include "dashboard_activity.h"
 #include "dashboard_workflow.h"
+#include "dashboard_typography.h"
+#include "dashboard_settings.h"
 #include "dashboard_pages.h"
 
 #include <QClipboard>
@@ -14,6 +16,7 @@
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QDateEdit>
+#include <QCursor>
 #include <QFrame>
 #include <QHeaderView>
 #include <QScrollArea>
@@ -138,6 +141,7 @@ private slots:
     void nativeProgressTimeline();
     void nativeProductReportInspection();
     void nativeReports();
+    void nativeUnifiedTabBar();
 };
 
 void DashboardSupportTest::nativePlanningProgressAndContinuity()
@@ -1708,6 +1712,143 @@ void DashboardSupportTest::nativeReports()
     for (auto *button : evidence->findChildren<QPushButton *>())
         if (button->text().contains(vi ? QString::fromUtf8("Tiến độ") : QStringLiteral("Changelog"))) button->click();
     QCOMPARE(route, "Progress");
+}
+
+void DashboardSupportTest::nativeUnifiedTabBar()
+{
+    const auto repository = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
+    if (repository.isEmpty()) QSKIP("No local Dashboard connection selected.");
+    QCOMPARE(QGuiApplication::platformName(), QStringLiteral("windows"));
+    const QDir output(qEnvironmentVariable("CIRNET_DASHBOARD_SUPPORT_OUTPUT"));
+    QVERIFY(output.exists());
+    const DashboardConnection connection{repository, qEnvironmentVariable("CIRNET_DASHBOARD_REVISION"),
+        qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), qEnvironmentVariable("CIRNET_DASHBOARD_SHELL")};
+    struct Appearance {
+        const char *mode;
+        const char *density;
+        int height, textSize;
+        bool vietnamese;
+        QString accent;
+    };
+    const QList<Appearance> cases{
+        {"light", "standard", 42, 12, false, {}},
+        {"dark", "comfortable", 46, 16, true, "#e2a5fb"},
+        {"system", "compact", 38, 10, false, {}}
+    };
+    for (const auto &appearance : cases) {
+        QSettings preferences(output.filePath(QStringLiteral("tabs-%1.ini").arg(appearance.mode)), QSettings::IniFormat);
+        preferences.setValue("appearance/mode", appearance.mode);
+        preferences.setValue("appearance/density", appearance.density);
+        preferences.setValue("appearance/accent", appearance.accent);
+        preferences.setValue("autoRefresh", false);
+        preferences.setValue("vietnamese", appearance.vietnamese);
+        preferences.setValue("fontSize", appearance.textSize);
+        Dashboard window(connection, preferences);
+        window.resize(QSize(1300, 760).boundedTo(window.screen()->availableGeometry().size() - QSize(28, 52)));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *nav = window.findChild<QListWidget *>("navigation");
+        qInfo() << "Tab configuration" << appearance.mode << appearance.density << "DPR" << window.devicePixelRatio();
+        const auto colorAt = [](const QImage &image, const QPoint &point) {
+            return image.pixelColor(QPointF(point.x() * image.devicePixelRatio(), point.y() * image.devicePixelRatio()).toPoint());
+        };
+        const auto fullWidth = [](const DashboardTabBar *bar) {
+            return bar->pos().x() == bar->parentWidget()->contentsRect().left()
+                && bar->width() == bar->parentWidget()->contentsRect().width();
+        };
+        for (const int page : {4, 8, 10}) {
+            nav->setCurrentRow(page);
+            auto *workspace = page == 4 ? window.findChild<QWidget *>("progressView")
+                : window.findChild<QWidget *>(page == 8 ? "reportTabs" : "archiveTabs");
+            QVERIFY(workspace);
+            auto *bar = workspace->findChild<DashboardTabBar *>();
+            QVERIFY(bar && bar->isVisible());
+            QTRY_VERIFY(fullWidth(bar));
+            QTRY_COMPARE(bar->height(), qMax(appearance.height, bar->fontMetrics().height() + 12));
+            QCOMPARE(bar->font().pointSize(), appearance.textSize);
+            QCOMPARE(bar->count(), page == 4 ? 2 : page == 8 ? 3 : 4);
+            QCOMPARE(bar->iconSize(), QSize(16, 16));
+            QVERIFY(!bar->expanding() && bar->usesScrollButtons() && bar->elideMode() == Qt::ElideNone);
+            for (int i = 0; i < bar->count(); ++i)
+                QVERIFY(!bar->tabIcon(i).isNull() && !bar->tabText(i).isEmpty());
+
+            const auto palette = window.palette();
+            const bool hasRoom = bar->tabRect(bar->count() - 1).right() + 12 < bar->width();
+            if (hasRoom) {
+                const auto capture = bar->grab().toImage();
+                const int spare = bar->width() - 9;
+                QCOMPARE(colorAt(capture, QPoint(spare, bar->height() / 2)), palette.color(QPalette::AlternateBase));
+                QCOMPARE(colorAt(capture, QPoint(spare, bar->height() - 1)), palette.color(QPalette::Mid));
+                QVERIFY(colorAt(capture, QPoint(spare, bar->height() / 2)) != palette.color(QPalette::Window));
+            }
+            const auto &selected = bar->tabRect(bar->currentIndex());
+            QCOMPARE(colorAt(bar->grab().toImage(), QPoint(selected.center().x(), bar->height() - 1)),
+                     palette.color(QPalette::Highlight));
+            if (!appearance.accent.isEmpty()) QCOMPARE(palette.color(QPalette::Highlight), QColor(appearance.accent));
+
+            auto *search = workspace->findChild<QLineEdit *>(page == 4 ? "progressSearch" : page == 8 ? "activitySearch" : "planSearch");
+            QVERIFY(search);
+            search->setText("tab-retained-filter");
+            const int initial = bar->currentIndex();
+            const auto second = bar->tabRect(1).size();
+            const auto anchor = bar->mapTo(&window, QPoint{});
+            QCursor::setPos(bar->mapToGlobal(QPoint(8, bar->height() + 12)));
+            QTRY_VERIFY(!bar->underMouse());
+            bar->setFocus(Qt::TabFocusReason);
+            QTRY_VERIFY(bar->hasFocus());
+            const auto focusTab = bar->tabRect(initial);
+            const auto focusedImage = bar->grab().toImage();
+            QVERIFY(colorAt(focusedImage, QPoint(focusTab.center().x(), 2)) != palette.color(QPalette::AlternateBase));
+            QTest::keyClick(bar, Qt::Key_Right);
+            QTRY_COMPARE(bar->currentIndex(), initial + 1);
+            QCOMPARE(bar->tabRect(1).size(), second);
+            QCOMPARE(bar->mapTo(&window, QPoint{}), anchor);
+            QTest::keyClick(bar, Qt::Key_Left);
+            QTRY_COMPARE(bar->currentIndex(), initial);
+            QCOMPARE(search->text(), "tab-retained-filter");
+            const int barHeight = bar->height();
+            window.resize(QSize(800, 600).boundedTo(window.screen()->availableGeometry().size() - QSize(28, 52)));
+            QTRY_VERIFY(fullWidth(bar));
+            QCOMPARE(bar->height(), barHeight);
+            QCOMPARE(bar->tabRect(1).size(), second);
+            QVERIFY(screenshot(window, output, QStringLiteral("tabs-%1-%2.png").arg(appearance.mode).arg(page)));
+            window.resize(QSize(1300, 760).boundedTo(window.screen()->availableGeometry().size() - QSize(28, 52)));
+        }
+
+        auto *archive = window.findChild<DashboardTabWidget *>("archiveTabs");
+        auto *bar = archive->navigationBar();
+        nav->setCurrentRow(11);
+        auto *density = window.findChild<QComboBox *>("settingsDensity");
+        auto *size = window.findChild<QComboBox *>("settingsTextSize");
+        QVERIFY(density && size);
+        density->setCurrentIndex(density->findData(static_cast<int>(DashboardAppearance::Density::Standard)));
+        size->setCurrentIndex(size->findData(12));
+        nav->setCurrentRow(10);
+        QTRY_COMPARE(bar->height(), 42);
+        QCOMPARE(bar->font().pointSize(), 12);
+
+        DashboardTabWidget overflow;
+        overflow.setPalette(window.palette());
+        overflow.setStyleSheet(window.styleSheet());
+        overflow.resize(340, 130);
+        for (int i = 0; i < 4; ++i)
+            overflow.addNavigationTab(new QWidget, QString::fromUtf8("Tài liệu và báo cáo đã lưu trữ %1").arg(i), DashboardGlyph::Evidence);
+        overflow.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&overflow));
+        auto *overflowBar = overflow.navigationBar();
+        QTRY_COMPARE(overflowBar->width(), overflow.contentsRect().width());
+        const auto arrows = overflowBar->findChildren<QToolButton *>();
+        QVERIFY(std::any_of(arrows.begin(), arrows.end(), [](const auto *arrow) { return arrow->isVisible() && arrow->isEnabled(); }));
+        overflowBar->setFocus();
+        for (int i = 1; i <= 3; ++i) {
+            QTest::keyClick(overflowBar, Qt::Key_Right);
+            QCOMPARE(overflow.currentIndex(), i);
+        }
+        QRegion visibleTabs(overflowBar->rect());
+        for (const auto *arrow : arrows)
+            if (arrow->isVisible()) visibleTabs -= arrow->geometry();
+        QVERIFY(QRegion(overflowBar->tabRect(3)).subtracted(visibleTabs).isEmpty());
+    }
 }
 
 QTEST_MAIN(DashboardSupportTest)

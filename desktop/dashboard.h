@@ -106,6 +106,7 @@ private:
     void renderPage();
     void readRecords();
     void retranslateArchiveTabs();
+    void updateQualityEvidenceHeader(QWidget *content);
     bool pinnedArchiveReader() const;
     void fillRecords();
     void queueRecordFilter();

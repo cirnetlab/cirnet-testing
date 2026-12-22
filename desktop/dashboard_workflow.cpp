@@ -7064,16 +7064,13 @@ private:
     {
         auto *layout = static_cast<QVBoxLayout *>(this->layout());
         layout->setSpacing(8);
-        modes_ = new QTabBar;
+        modes_ = new DashboardTabBar;
         modes_->setObjectName("progressModeTabs");
-        modes_->setDrawBase(false);
-        modes_->setExpanding(false);
-        modes_->setUsesScrollButtons(false);
-        modes_->setElideMode(Qt::ElideRight);
-        modes_->addTab(QString{});
-        modes_->addTab(QString{});
+        modes_->setTabGlyph(modes_->addTab(QString{}), DashboardGlyph::History);
+        modes_->setTabGlyph(modes_->addTab(QString{}), DashboardGlyph::Evidence);
         updateModeCaptions();
         layout->addWidget(modes_);
+        layout->addSpacing(3);
 
         auto *toolbar = new QHBoxLayout;
         auto *controls = new DashboardControlRow;
@@ -7206,10 +7203,6 @@ private:
     {
         const auto colors = window()->palette();
         const auto ink = colors.color(QPalette::ButtonText);
-        const auto accent = colors.color(QPalette::Highlight);
-        modes_->setIconSize({16, 16});
-        modes_->setTabIcon(0, dashboardOutlineIcon(DashboardGlyph::History, sourceMode() ? ink : accent));
-        modes_->setTabIcon(1, dashboardOutlineIcon(DashboardGlyph::Evidence, sourceMode() ? accent : ink));
         refresh_->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, ink));
         searchIcon_->setIcon(dashboardOutlineIcon(DashboardGlyph::Search, ink));
     }
@@ -7395,7 +7388,6 @@ private:
         restorePeriod();
         plan_->setVisible(!source);
         verdict_->setVisible(!source);
-        updateActivityIcons();
         restoreMode_ = true;
         refresh_->setEnabled(source || !reading_ || !foregroundRead_);
         if (source && !sourceLoaded_) loadSource(false);
@@ -8049,7 +8041,7 @@ private:
     QSplitter *split_ = nullptr;
     QLineEdit *search_;
     QPushButton *refresh_, *older_;
-    QTabBar *modes_ = nullptr;
+    DashboardTabBar *modes_ = nullptr;
     QAction *searchIcon_ = nullptr;
     QPointer<QDialog> dateDialog_;
     QComboBox *repository_, *plan_, *period_, *verdict_, *zone_;

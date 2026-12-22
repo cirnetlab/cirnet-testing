@@ -748,6 +748,11 @@ thanh bên, Ctrl+F để tìm nhiệm vụ hoặc tài liệu và F5 để làm 
 nhiệm vụ hoặc tài liệu để đọc nguồn đã ghim. Dùng Hủy làm mới để dừng yêu cầu
 đang chạy. Khi làm mới màn hình thất bại, quan sát trước đó được đánh dấu đã cũ.
 
+**Tiến độ và nhật ký**, **Báo cáo và bằng chứng** và **Lưu trữ** dùng chung
+thanh tab rộng bằng vùng nội dung. Nhãn tab giữ chiều rộng theo nội dung và
+có thể cuộn khi thiếu chỗ. Dùng phím Trái và Phải khi thanh tab có tiêu điểm.
+Chiều cao thanh tab theo Mật độ hiển thị, còn nhãn theo Cỡ chữ giao diện.
+
 Các cột tự động trong bảng Dashboard điều chỉnh theo nội dung và chia nhau
 chiều rộng cửa sổ khả dụng. Kéo đường phân cách ở tiêu đề hoặc thân bảng để
 đặt và lưu độ rộng cột. Khi mọi cột đang hiện đều có độ rộng đã lưu, một cột
@@ -864,4 +869,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: d2d912dce0cdd79cdb09ce4ad1fc3cd90de99bf4661d8c336e391649f06ddafb -->
+<!-- source-sha256: c0f9285d693eda34541aac8dc0ec4803286873ba1a026e5fbf2a66f300038d60 -->

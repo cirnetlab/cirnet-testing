@@ -754,6 +754,11 @@ Tasks or documents, and F5 to refresh. Double-click a task or document to read
 its pinned source. Cancel refresh to stop a request. A failed page refresh
 marks the retained observation as stale.
 
+**Progress & Changelog**, **Reports & Evidence**, and **Archive** share a
+full-width tab bar. Tab captions stay at their natural width and scroll when
+space is limited. Use Left and Right when the bar has keyboard focus. Tab
+height follows Density, and captions follow Interface text size.
+
 Dashboard tables size automatic columns to their contents and share the
 available window width. Drag a divider in the header or table body to set and
 save a column width. When every visible column has a saved width, a trailing
