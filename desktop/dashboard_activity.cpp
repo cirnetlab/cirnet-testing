@@ -1347,11 +1347,6 @@ void DashboardActivity::updateActions()
         auto filters = requestFilters();
         filters.remove("repository");
         const bool narrowed = !filters.isEmpty();
-        const bool compactEmpty = available && !partial && !hasRuns && !narrowed;
-        search_->setVisible(!compactEmpty);
-        kind_->setVisible(!compactEmpty);
-        verdict_->setVisible(!compactEmpty);
-        views_->setVisible(!compactEmpty);
         emptyTitle_->parentWidget()->setVisible(available && !hasRuns && !readingActivity_);
         emptyTitle_->setText(partial ? text("No matching runs in the scanned data", "Không có lượt phù hợp trong phần đã quét")
             : narrowed ? text("No runs match these filters", "Không có lượt chạy khớp bộ lọc")

@@ -1684,13 +1684,13 @@ void DashboardSupportTest::nativeReports()
         vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")), 45000);
     QVERIFY(!quality->findChild<QComboBox *>("qualityEvidenceSourceSelector"));
     QTRY_VERIFY_WITH_TIMEOUT(quality->findChild<QPushButton *>("qualityProgressUpdates"), 15000);
-    auto *sourceToggle = quality->findChild<QToolButton *>("qualityEvidenceSourceToggle");
-    auto *sourceInfo = quality->findChild<QLabel *>("qualityEvidenceSource");
-    QVERIFY(sourceToggle && sourceInfo && !sourceInfo->isVisible());
-    sourceToggle->click();
-    QVERIFY(sourceInfo->isVisible() && sourceInfo->text().contains(revision));
-    sourceToggle->click();
-    QVERIFY(!sourceInfo->isVisible());
+    QVERIFY(!quality->findChild<QToolButton *>("qualityEvidenceSourceToggle"));
+    const auto *sourceInfo = quality->findChild<QLabel *>("qualityEvidenceSource");
+    const auto *observed = quality->findChild<QLabel *>("qualityEvidenceStatus");
+    QVERIFY(sourceInfo && sourceInfo->isVisible() && sourceInfo->text().contains(revision));
+    QVERIFY(sourceInfo->textInteractionFlags().testFlag(Qt::TextSelectableByMouse));
+    QVERIFY(observed && observed->isVisible() && !observed->text().isEmpty());
+    QVERIFY(screenshot(window, output, "quality-evidence-source.png"));
 
     const auto brokenRun = storage + '/' + QString(32, 'f');
     QVERIFY(QDir().mkpath(brokenRun));
@@ -1704,8 +1704,9 @@ void DashboardSupportTest::nativeReports()
     auto *lifecycle = monitorPage->findChild<QComboBox *>("activityLifecycle");
     auto *monitorFilters = monitorPage->findChild<QPushButton *>("activitySavedFilters");
     auto *monitorSearch = monitorPage->findChild<QLineEdit *>("activitySearch");
+    auto *monitorKind = monitorPage->findChild<QComboBox *>("activityKind");
     auto *monitorColumns = monitorPage->findChild<QPushButton *>("activityColumns");
-    QVERIFY(monitor && lifecycle && monitorFilters && monitorSearch && monitorColumns);
+    QVERIFY(monitor && lifecycle && monitorFilters && monitorSearch && monitorKind && monitorColumns);
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
     QCOMPARE(monitor->model()->index(0, 2).data().toString(),
         vi ? QString::fromUtf8("Bị gián đoạn") : QStringLiteral("Interrupted"));
@@ -1780,11 +1781,13 @@ void DashboardSupportTest::nativeReports()
         }
     });
     monitorFilters->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!monitorSearch->isVisible() && !monitorFilters->isVisible()
-        && !lifecycle->isVisible() && monitor->model()->rowCount() == 0, 45000);
+    const auto emptyMonitor = vi ? QString::fromUtf8("Không có lượt chạy cần theo dõi") : QStringLiteral("No runs to monitor");
+    QTRY_VERIFY_WITH_TIMEOUT(monitor->model()->rowCount() == 0 && hasVisibleText(*monitorPage, emptyMonitor), 45000);
+    QVERIFY(monitorSearch->isVisible() && monitorFilters->isVisible() && lifecycle->isVisible() && monitorKind->isVisible());
     QVERIFY(monitorPage->findChild<QComboBox *>("activityRepositoryFilter")->isVisible());
     auto *monitorRefresh = monitorPage->findChild<QPushButton *>("activityRefresh");
     QVERIFY(monitorRefresh->isVisible());
+    QVERIFY(screenshot(window, output, "run-monitoring-empty.png"));
     QVERIFY(makeRun(interrupted, "interrupted", "2025-04-02T00:00:00Z", {}, false));
     monitorRefresh->click();
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);

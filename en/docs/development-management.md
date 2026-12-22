@@ -332,12 +332,12 @@ before pagination. Lifecycle counts reflect the repository, workload, search,
 and date scope. Partial scans show counts for states actually observed.
 Use **Filters** for dates in UTC. Previously saved result filters continue to
 apply when loaded, and choosing a lifecycle state replaces the saved result
-filter for the current view. With a complete, unfiltered observation and no
-runs to monitor, the toolbar shows the repository scope and Refresh.
+filter for the current view. Search and filters remain available when there are
+no runs to monitor.
 
 **Quality evidence** displays the comparison report from the local evidence
-profile. Expand **Source information** to see the pinned revision and observation
-time. If the report is **Not configured**, open evidence profile settings and supply
+profile. The header shows the full pinned commit and observation time.
+If the report is **Not configured**, open evidence profile settings and supply
 an exact baseline commit. Use **Open progress update** to jump to a recent
 ledger update that contains recorded evidence. In **Progress & Changelog**,
 expand the recorded evidence to inspect results, applicability, and provenance.

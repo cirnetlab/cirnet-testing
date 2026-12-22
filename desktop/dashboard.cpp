@@ -3185,13 +3185,8 @@ void Dashboard::renderPage()
         rail->addStretch(1);
     }
     const bool evidencePage = key == "Evidence" && scroller == snapshotPages_.value(key);
-    bool sourceExpanded = false;
     if (auto *previous = scroller->takeWidget()) {
-        if (evidencePage) {
-            restoreQualityEvidenceSelection(previous, content);
-            if (const auto *toggle = previous->findChild<QToolButton *>("qualityEvidenceSourceToggle"))
-                sourceExpanded = toggle->isChecked();
-        }
+        if (evidencePage) restoreQualityEvidenceSelection(previous, content);
         previous->hide();
         previous->deleteLater();
     }
@@ -3199,15 +3194,8 @@ void Dashboard::renderPage()
         auto *header = new DashboardControlRow;
         auto *provenance = new QWidget;
         auto *metadata = new QVBoxLayout(provenance);
-        metadata->setContentsMargins(0, 0, 0, 0);
-        auto *sourceToggle = new QToolButton;
-        sourceToggle->setObjectName("qualityEvidenceSourceToggle");
-        sourceToggle->setText(label("Source information", "Thông tin nguồn"));
-        sourceToggle->setCheckable(true);
-        sourceToggle->setChecked(sourceExpanded);
-        sourceToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        setDashboardDisclosureIcon(sourceToggle, sourceExpanded);
-        metadata->addWidget(sourceToggle, 0, Qt::AlignLeft);
+        metadata->setContentsMargins(0, 6, 0, 2);
+        metadata->setSpacing(3);
         auto *source = plainLabel("meta");
         source->setObjectName("qualityEvidenceSource");
         source->setWordWrap(true);
@@ -3217,13 +3205,6 @@ void Dashboard::renderPage()
         status->setObjectName("qualityEvidenceStatus");
         status->setWordWrap(true);
         metadata->addWidget(status);
-        source->setVisible(sourceExpanded);
-        status->setVisible(sourceExpanded);
-        connect(sourceToggle, &QToolButton::toggled, provenance, [sourceToggle, source, status](bool expanded) {
-            setDashboardDisclosureIcon(sourceToggle, expanded);
-            source->setVisible(expanded);
-            status->setVisible(expanded);
-        });
         auto *refresh = new QPushButton;
         refresh->setObjectName("qualityEvidenceRefresh");
         refresh->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh));
@@ -4164,13 +4145,13 @@ void Dashboard::applyAppearance()
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
         QToolButton#progressEvidenceToggle, QToolButton#progressTechnical, QToolButton#checkpointTechnical,
-        QToolButton#qualityEvidenceTechnical, QToolButton#qualityEvidenceSourceToggle,
+        QToolButton#qualityEvidenceTechnical,
         QToolButton#referenceTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus,
         QToolButton#checkpointTechnical:focus, QToolButton#referenceTechnical:focus,
-        QToolButton#qualityEvidenceTechnical:focus, QToolButton#qualityEvidenceSourceToggle:focus { border-color: @focus@; }
+        QToolButton#qualityEvidenceTechnical:focus { border-color: @focus@; }
         QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
         QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }
