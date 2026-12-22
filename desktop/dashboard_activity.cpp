@@ -20,6 +20,7 @@
 #include <QLineEdit>
 #include <QMap>
 #include <QMenu>
+#include "dashboard_icons.h"
 #include <QMouseEvent>
 #include <QPageSize>
 #include <QPainter>
@@ -590,9 +591,9 @@ void DashboardActivity::showColumnsMenu(const QPoint &position)
 void DashboardActivity::applySavedFilters()
 {
     QMenu menu(this);
-    auto *save = menu.addAction(text("Save current filters", "Lưu bộ lọc hiện tại"));
-    auto *apply = menu.addAction(text("Apply saved filters", "Áp dụng bộ lọc đã lưu"));
-    auto *clear = menu.addAction(text("Clear filters", "Xóa bộ lọc"));
+    auto *save = menu.addAction(dashboardMenuIcon(DashboardGlyph::Save, menu), text("Save current filters", "Lưu bộ lọc hiện tại"));
+    auto *apply = menu.addAction(dashboardMenuIcon(DashboardGlyph::Filter, menu), text("Apply saved filters", "Áp dụng bộ lọc đã lưu"));
+    auto *clear = menu.addAction(dashboardMenuIcon(DashboardGlyph::Remove, menu), text("Clear filters", "Xóa bộ lọc"));
     const auto key = preferencesKey("savedFilters");
     const auto saved = preferences_.value(key).toMap();
     apply->setEnabled(!saved.isEmpty());
@@ -1207,15 +1208,15 @@ void DashboardActivity::exportSelection()
     const auto run = runs.size() == 1 ? runs.first().toObject() : QJsonObject{};
     const auto id = run.value("runId").toString();
     QMenu menu(this);
-    auto *full = menu.addAction(text("Full run report (JSON)", "Báo cáo đầy đủ (JSON)"));
+    auto *full = menu.addAction(dashboardMenuIcon(DashboardGlyph::Evidence, menu), text("Full run report (JSON)", "Báo cáo đầy đủ (JSON)"));
     full->setEnabled(!run.value("reportPath").toString().isEmpty());
     full->setToolTip(text("Select one run with a completed report.", "Chọn một lượt chạy có báo cáo hoàn chỉnh."));
     menu.setToolTipsVisible(true);
     menu.addSeparator();
-    auto *json = menu.addAction(text("Run summaries (JSON)", "Tóm tắt lượt chạy (JSON)"));
-    auto *csv = menu.addAction(text("Run summaries (CSV)", "Tóm tắt lượt chạy (CSV)"));
-    auto *spreadsheet = menu.addAction(text("Run summaries (Excel XML)", "Tóm tắt lượt chạy (Excel XML)"));
-    auto *pdf = menu.addAction(text("Run summaries (PDF)", "Tóm tắt lượt chạy (PDF)"));
+    auto *json = menu.addAction(dashboardMenuIcon(DashboardGlyph::List, menu), text("Run summaries (JSON)", "Tóm tắt lượt chạy (JSON)"));
+    auto *csv = menu.addAction(dashboardMenuIcon(DashboardGlyph::Columns, menu), text("Run summaries (CSV)", "Tóm tắt lượt chạy (CSV)"));
+    auto *spreadsheet = menu.addAction(dashboardMenuIcon(DashboardGlyph::Columns, menu), text("Run summaries (Excel XML)", "Tóm tắt lượt chạy (Excel XML)"));
+    auto *pdf = menu.addAction(dashboardMenuIcon(DashboardGlyph::Book, menu), text("Run summaries (PDF)", "Tóm tắt lượt chạy (PDF)"));
     const auto *action = menu.exec(export_->mapToGlobal(QPoint(0, export_->height())));
     if (!action) return;
     const auto suffix = action == csv ? QStringLiteral("csv") : action == spreadsheet ? QStringLiteral("xml")

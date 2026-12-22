@@ -2279,34 +2279,34 @@ QString kindName(const QString &kind) const {
         const auto active = record.value("lifecycle").toString("active") == "active";
         QMenu menu(this);
         menu.setObjectName("roadmapContextMenu");
-        const auto addAction = [&menu](const QString &label, const char *name) {
-            auto *action = menu.addAction(label);
+        const auto addAction = [&menu](const QString &label, const char *name, DashboardGlyph glyph) {
+            auto *action = menu.addAction(dashboardMenuIcon(glyph, menu), label);
             action->setObjectName(name);
             return action;
         };
-        connect(addAction(copy_("Open", "Mở"), "roadmapOpen"), &QAction::triggered, &menu,
+        connect(addAction(copy_("Open", "Mở"), "roadmapOpen", DashboardGlyph::Open), &QAction::triggered, &menu,
                 [this, id] { focusRecord(id); });
         if (active) {
-            connect(addAction(copy_("Edit", "Chỉnh sửa"), "roadmapEdit"), &QAction::triggered, &menu,
+            connect(addAction(copy_("Edit", "Chỉnh sửa"), "roadmapEdit", DashboardGlyph::Edit), &QAction::triggered, &menu,
                     [this, id] { focusRecord(id, true); });
             if (kind != "plan") {
-                connect(addAction(copy_("Add child", "Thêm hồ sơ con"), "roadmapAddChild"), &QAction::triggered, &menu,
+                connect(addAction(copy_("Add child", "Thêm hồ sơ con"), "roadmapAddChild", DashboardGlyph::Add), &QAction::triggered, &menu,
                         [this, id, kind] { newRecord(id, kind == "roadmap" ? "milestone" : "plan"); });
             }
             menu.addSeparator();
-            connect(addAction(copy_("Archive", "Lưu trữ"), "roadmapArchive"), &QAction::triggered, &menu,
+            connect(addAction(copy_("Archive", "Lưu trữ"), "roadmapArchive", DashboardGlyph::Archive), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Archive"); });
-            connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete"), &QAction::triggered, &menu,
+            connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete", DashboardGlyph::Trash), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Delete"); });
         } else {
-            connect(addAction(copy_("Restore", "Khôi phục"), "roadmapRestore"), &QAction::triggered, &menu,
+            connect(addAction(copy_("Restore", "Khôi phục"), "roadmapRestore", DashboardGlyph::Restore), &QAction::triggered, &menu,
                     [this, id] { previewLifecycle(id, "Restore"); });
             if (recovery_ && record.value("lifecycle") == "archived")
-                connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete"), &QAction::triggered, &menu,
+                connect(addAction(copy_("Move to Trash", "Chuyển vào Thùng rác"), "roadmapDelete", DashboardGlyph::Trash), &QAction::triggered, &menu,
                         [this, id] { previewLifecycle(id, "Delete"); });
         }
         menu.addSeparator();
-        connect(addAction(copy_("Permanently delete…", "Xóa vĩnh viễn…"), "roadmapPermanentDelete"),
+        connect(addAction(copy_("Permanently delete…", "Xóa vĩnh viễn…"), "roadmapPermanentDelete", DashboardGlyph::Remove),
                 &QAction::triggered, &menu, [this, id] { previewPermanentDelete({id}); });
         menu.exec(globalPosition);
     }

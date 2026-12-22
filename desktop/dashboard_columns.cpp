@@ -3,6 +3,7 @@
 #include <QEvent>
 #include <QHeaderView>
 #include <QMenu>
+#include "dashboard_icons.h"
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
@@ -414,8 +415,8 @@ void DashboardColumns::useHostMenu()
 void DashboardColumns::addSizingActions(QMenu &menu)
 {
     const bool vi = settings_.value("vietnamese", false).toBool();
-    menu.addAction(QString::fromUtf8(vi ? "Vừa với nội dung" : "Fit to Contents"), this, &DashboardColumns::fitContents);
-    menu.addAction(QString::fromUtf8(vi ? "Đặt lại độ rộng cột" : "Reset Column Widths"), this, &DashboardColumns::resetWidths);
+    menu.addAction(dashboardMenuIcon(DashboardGlyph::Fit, menu), QString::fromUtf8(vi ? "Vừa với nội dung" : "Fit to Contents"), this, &DashboardColumns::fitContents);
+    menu.addAction(dashboardMenuIcon(DashboardGlyph::Restore, menu), QString::fromUtf8(vi ? "Đặt lại độ rộng cột" : "Reset Column Widths"), this, &DashboardColumns::resetWidths);
 }
 
 void DashboardColumns::saveWidths()

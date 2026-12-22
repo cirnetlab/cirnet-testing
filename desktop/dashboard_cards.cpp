@@ -182,6 +182,7 @@ void DashboardCards::customize(QMenu &menu)
     for (const auto &id : std::as_const(order_)) {
         auto *card = menu.addMenu(cardTitle(id));
         card->setObjectName("dashboardCardOptions");
+        card->setIcon(dashboardMenuIcon(DashboardGlyph::Layers, menu));
         auto *visible = card->addAction(text("Show card", "Hiện thẻ"));
         visible->setCheckable(true);
         visible->setChecked(!hidden_.contains(id));
@@ -192,7 +193,8 @@ void DashboardCards::customize(QMenu &menu)
         });
         const int index = order_.indexOf(id);
         for (const int offset : {-1, 1}) {
-            auto *move = card->addAction(offset < 0 ? text("Move earlier", "Đưa lên trước") : text("Move later", "Đưa ra sau"));
+            auto *move = card->addAction(dashboardMenuIcon(offset < 0 ? DashboardGlyph::MoveUp : DashboardGlyph::MoveDown, *card),
+                offset < 0 ? text("Move earlier", "Đưa lên trước") : text("Move later", "Đưa ra sau"));
             const int next = index + offset;
             move->setEnabled(next >= 0 && next < order_.size());
             connect(move, &QAction::triggered, this, [this, index, next] {
@@ -203,7 +205,7 @@ void DashboardCards::customize(QMenu &menu)
         }
     }
     menu.addSeparator();
-    auto *reset = menu.addAction(text("Reset cards", "Khôi phục thẻ"));
+    auto *reset = menu.addAction(dashboardMenuIcon(DashboardGlyph::Restore, menu), text("Reset cards", "Khôi phục thẻ"));
     connect(reset, &QAction::triggered, this, [this] {
         order_ = defaultOrder;
         hidden_.clear();

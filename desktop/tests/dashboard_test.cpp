@@ -4303,7 +4303,20 @@ void DashboardTest::planningTree()
         connect(&observer, &QTimer::timeout, &window, [&] {
             auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
             if (!menu) return;
-            opened = menu->objectName() == "roadmapContextMenu"
+            const auto capture = qEnvironmentVariable("CIRNET_PLANNING_MENU_CAPTURE");
+            if (!capture.isEmpty()) menu->grab().save(capture);
+            const auto actions = menu->actions();
+            const bool iconsReady = std::all_of(actions.cbegin(), actions.cend(), [](const QAction *action) {
+                if (action->isSeparator()) return true;
+                const auto icon = action->icon().pixmap(QSize(16, 16), 2.0);
+                if (icon.isNull() || icon.size() != QSize(32, 32)) return false;
+                const auto image = icon.toImage();
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (image.pixelColor(x, y).alpha() > 0) return true;
+                return false;
+            });
+            opened = menu->objectName() == "roadmapContextMenu" && iconsReady
                 && menu->findChild<QAction *>("roadmapArchive")
                 && menu->findChild<QAction *>("roadmapPermanentDelete")
                 && !menu->findChild<QAction *>("roadmapAddChild");

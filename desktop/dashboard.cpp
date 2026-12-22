@@ -464,6 +464,61 @@ void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
         painter.drawRoundedRect(QRectF(2.5, 3.5, 15, 4), 1, 1);
         line(8, 11, 12, 11);
         break;
+    case int(DashboardGlyph::Open):
+        painter.drawPolyline(QPolygonF{{2.5, 15.5}, {2.5, 4.5}, {7.8, 4.5}, {10, 7}, {17, 7}, {17, 9}});
+        painter.drawPolygon(QPolygonF{{2.5, 15.5}, {5.5, 9}, {18, 9}, {15, 15.5}});
+        break;
+    case int(DashboardGlyph::Edit):
+        painter.drawPolygon(QPolygonF{{3, 17}, {4, 12}, {13.5, 2.5}, {17.5, 6.5}, {8, 16}});
+        line(11.8, 4.2, 15.8, 8.2);
+        break;
+    case int(DashboardGlyph::Add):
+        painter.drawRoundedRect(QRectF(3, 3, 14, 14), 2, 2);
+        line(6.5, 10, 13.5, 10); line(10, 6.5, 10, 13.5);
+        break;
+    case int(DashboardGlyph::Trash):
+        line(3, 5.5, 17, 5.5);
+        painter.drawPolyline(QPolygonF{{7, 5.5}, {8, 3}, {12, 3}, {13, 5.5}});
+        painter.drawPolyline(QPolygonF{{4.5, 5.5}, {6, 17}, {14, 17}, {15.5, 5.5}});
+        line(8.3, 8.6, 8.6, 14); line(11.7, 8.6, 11.4, 14);
+        break;
+    case int(DashboardGlyph::Remove):
+        painter.drawEllipse(QRectF(2.8, 2.8, 14.4, 14.4));
+        line(7.5, 7.5, 12.5, 12.5); line(12.5, 7.5, 7.5, 12.5);
+        break;
+    case int(DashboardGlyph::Restore): {
+        QPainterPath path;
+        path.moveTo(3, 9); path.lineTo(11, 9);
+        path.cubicTo(18, 9, 18, 16.5, 11, 16.5);
+        painter.drawPath(path);
+        painter.drawPolyline(QPolygonF{{7, 5}, {3, 9}, {7, 13}});
+        break;
+    }
+    case int(DashboardGlyph::Save):
+        painter.drawPolygon(QPolygonF{{3, 3}, {14, 3}, {17, 6}, {17, 17}, {3, 17}});
+        painter.drawPolyline(QPolygonF{{6, 3}, {6, 8}, {13, 8}, {13, 3}});
+        painter.drawPolyline(QPolygonF{{6, 17}, {6, 11}, {14, 11}, {14, 17}});
+        break;
+    case int(DashboardGlyph::Filter):
+        painter.drawPolygon(QPolygonF{{3, 4}, {17, 4}, {12, 10}, {12, 15}, {8, 17}, {8, 10}});
+        break;
+    case int(DashboardGlyph::Columns):
+        painter.drawRoundedRect(QRectF(3, 4, 14, 12), 1.2, 1.2);
+        line(8, 4, 8, 16); line(12, 4, 12, 16);
+        break;
+    case int(DashboardGlyph::Fit):
+        line(3, 5, 3, 15); line(17, 5, 17, 15); line(5, 10, 15, 10);
+        painter.drawPolyline(QPolygonF{{8, 7}, {5, 10}, {8, 13}});
+        painter.drawPolyline(QPolygonF{{12, 7}, {15, 10}, {12, 13}});
+        break;
+    case int(DashboardGlyph::MoveUp):
+    case int(DashboardGlyph::MoveDown): {
+        const bool up = index == int(DashboardGlyph::MoveUp);
+        line(10, 4, 10, 16);
+        if (up) painter.drawPolyline(QPolygonF{{5, 9}, {10, 4}, {15, 9}});
+        else painter.drawPolyline(QPolygonF{{5, 11}, {10, 16}, {15, 11}});
+        break;
+    }
     case 11: {
         QPolygonF teeth;
         for (int i = 0; i < 32; ++i) {
@@ -585,13 +640,13 @@ public:
 
     QIconEngine *clone() const override { return new NavigationIconEngine(index_, ink_, widget_, role_); }
 
-    void paint(QPainter *painter, const QRect &rect, QIcon::Mode, QIcon::State) override
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State) override
     {
         const auto size = qMin(rect.width(), rect.height());
         painter->save();
         painter->translate(rect.x() + (rect.width() - size) / 2.0, rect.y() + (rect.height() - size) / 2.0);
         painter->scale(size / 20.0, size / 20.0);
-        const auto color = widget_ ? widget_->palette().color(role_) : ink_;
+        const auto color = widget_ ? widget_->palette().color(mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active, role_) : ink_;
         paintNavigationGlyph(*painter, index_, color);
         painter->restore();
     }
@@ -632,6 +687,11 @@ QIcon navigationIcon(int index, const QColor &ink)
 QIcon dashboardOutlineIcon(DashboardGlyph glyph, const QColor &color)
 {
     return navigationIcon(int(glyph), color);
+}
+
+QIcon dashboardMenuIcon(DashboardGlyph glyph, const QWidget &menu)
+{
+    return QIcon(new NavigationIconEngine(int(glyph), {}, &menu, QPalette::WindowText));
 }
 
 QIcon dashboardFeatureIcon(QStyle::StandardPixmap symbol, const QWidget *widget)
@@ -764,7 +824,8 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     overviewHistory_->setProperty("textAction", true);
     auto *history = new QMenu(overviewHistory_);
     for (const auto *route : {"CommittedEvidence", "ArchiveHub"}) {
-        auto *entry = history->addAction(QString{});
+        auto *entry = history->addAction(dashboardMenuIcon(QLatin1StringView(route) == QLatin1StringView("ArchiveHub")
+            ? DashboardGlyph::Archive : DashboardGlyph::History, *history), QString{});
         entry->setObjectName(route);
         connect(entry, &QAction::triggered, this, [this, route] { openOverviewLink({route, {}, {}}); });
     }
@@ -1227,15 +1288,15 @@ void Dashboard::openNotifications()
     unreadNotifications_ = 0;
     notificationButton_->setText(label("Notices", "Thông báo"));
     if (notifications_.isEmpty()) {
-        menu.addAction(label("No new workspace notifications", "Chưa có thông báo trong không gian làm việc"))->setEnabled(false);
+        menu.addAction(dashboardMenuIcon(DashboardGlyph::Information, menu), label("No new workspace notifications", "Chưa có thông báo trong không gian làm việc"))->setEnabled(false);
     } else {
         for (const auto &notice : std::as_const(notifications_)) {
-            auto *entry = menu.addAction(notice.time + "  ·  " + notice.message.simplified().left(110).replace('&', "&&"));
+            auto *entry = menu.addAction(dashboardMenuIcon(DashboardGlyph::Bell, menu), notice.time + "  ·  " + notice.message.simplified().left(110).replace('&', "&&"));
             entry->setToolTip(notice.message);
             connect(entry, &QAction::triggered, this, [this, notice] { openSearchResult(notice.route, notice.detail); });
         }
         menu.addSeparator();
-        connect(menu.addAction(label("Clear notifications", "Xóa thông báo")), &QAction::triggered,
+        connect(menu.addAction(dashboardMenuIcon(DashboardGlyph::Trash, menu), label("Clear notifications", "Xóa thông báo")), &QAction::triggered,
                 this, [this] { notifications_.clear(); });
     }
     menu.exec(notificationButton_->mapToGlobal(QPoint(0, notificationButton_->height())));
@@ -3356,6 +3417,7 @@ void Dashboard::applyAppearance()
             width: 12px; height: 8px;
         }
         QHeaderView::up-arrow { image: url(:/cirnet/icons/chevron-up-@chevron@.svg); }
+        QMenu { icon-size: 16px; }
         QMenu::item { padding: 6px 26px 6px 25px; border-radius: 5px; }
         QMenu#dashboardCardOptions::indicator { width: 16px; height: 16px; left: 5px; }
         QMenu#dashboardCardOptions::indicator:unchecked { image: none; }

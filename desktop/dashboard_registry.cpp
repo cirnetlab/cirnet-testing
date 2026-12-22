@@ -581,9 +581,9 @@ struct RepositoryWorkspace::State : QObject {
             if (!index.isValid()) return;
             table->setCurrentIndex(index);
             QMenu menu(table);
-            menu.addAction(edit->text(), this, [this] { editBinding(); });
+            menu.addAction(dashboardMenuIcon(DashboardGlyph::Edit, menu), edit->text(), this, [this] { editBinding(); });
             const auto path = viewedPath;
-            auto *remove = menu.addAction(txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"),
+            auto *remove = menu.addAction(dashboardMenuIcon(DashboardGlyph::Remove, menu), txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"),
                                           this, [this, path] { removeBinding(path); });
             remove->setEnabled(canRemove(path));
             menu.exec(table->viewport()->mapToGlobal(at));

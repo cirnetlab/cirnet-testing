@@ -700,7 +700,7 @@ void renderDevelopmentOverview(QVBoxLayout *layout, const DevelopmentOverview &m
             affected->setProperty("textAction", true);
             auto *menu = new QMenu(affected);
             for (const auto &[name, link] : issue.related) {
-                auto *action = menu->addAction(name + " · " + commandFor(link, copy));
+                auto *action = menu->addAction(dashboardMenuIcon(DashboardGlyph::Chevron, *menu), name + " · " + commandFor(link, copy));
                 QObject::connect(action, &QAction::triggered, affected, [open, link] { open(link); });
             }
             affected->setMenu(menu);
