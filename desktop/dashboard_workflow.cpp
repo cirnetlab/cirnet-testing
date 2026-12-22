@@ -13,6 +13,7 @@
 #include <QResizeEvent>
 
 #include <QCheckBox>
+#include <QCalendarWidget>
 #include <QClipboard>
 #include <QAbstractButton>
 #include <QApplication>
@@ -20,7 +21,6 @@
 #include <QCoreApplication>
 #include <QDateEdit>
 #include <QDateTime>
-#include <QDialogButtonBox>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
@@ -7065,29 +7065,59 @@ private:
         dialog->setObjectName("progressDateRange");
         dialog->setWindowTitle(copy_("Custom date range", "Khoảng ngày tùy chọn"));
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        auto *layout = new QFormLayout(dialog);
+        auto *layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(20, 17, 20, 16);
+        layout->setSpacing(10);
+        layout->addWidget(caption(dialog->windowTitle(), "panelTitle"));
+        layout->addWidget(caption(copy_("Both dates are included in the display time zone.",
+                                        "Tính cả hai ngày theo múi giờ hiển thị.")));
         const QLocale locale(copy_.vietnamese ? QLocale::Vietnamese : QLocale::English);
         auto *from = new QDateEdit(state.from.isValid() ? state.from : today, dialog);
         auto *to = new QDateEdit(state.to.isValid() ? state.to : today, dialog);
         from->setObjectName("progressDateFrom");
         to->setObjectName("progressDateTo");
-        for (auto *field : {from, to}) {
+        auto *dates = new QHBoxLayout;
+        dates->setSpacing(10);
+        const auto addDate = [&](QDateEdit *field, const QString &name) {
             field->setLocale(locale);
-            field->setDisplayFormat(locale.dateFormat(QLocale::ShortFormat)
-                .replace(QRegularExpression("\\byy\\b"), "yyyy"));
+            field->setDisplayFormat(copy_("MMM d, yyyy", "dd/MM/yyyy"));
             field->setCalendarPopup(true);
-        }
-        layout->addRow(copy_("&From", "&Từ ngày"), from);
-        layout->addRow(copy_("&To", "Đế&n ngày"), to);
+            auto *calendar = field->calendarWidget();
+            calendar->setObjectName("progressRangeCalendar");
+            calendar->setLocale(locale);
+            calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+            calendar->setHorizontalHeaderFormat(QCalendarWidget::ShortDayNames);
+            // Give the localized weekday headings enough room at the current interface size.
+            const QFontMetrics metrics(dialog->font());
+            int cellWidth = 36;
+            for (int day = 1; day <= 7; ++day)
+                cellWidth = qMax(cellWidth, metrics.horizontalAdvance(locale.standaloneDayName(day, QLocale::ShortFormat)) + 14);
+            calendar->setMinimumWidth(qMax(312, 7 * cellWidth + 18));
+            auto *column = new QVBoxLayout;
+            column->setSpacing(4);
+            auto *label = new QLabel(name);
+            label->setObjectName("progressDateLabel");
+            label->setBuddy(field);
+            column->addWidget(label);
+            column->addWidget(field);
+            dates->addLayout(column, 1);
+        };
+        addDate(from, copy_("&Start date", "Ngày &bắt đầu"));
+        addDate(to, copy_("&End date", "Ngày &kết thúc"));
+        layout->addLayout(dates);
         auto *error = caption(copy_("From must be on or before To.", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."));
         error->setObjectName("progressDateError");
-        layout->addRow(error);
-        auto *actions = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
-        actions->button(QDialogButtonBox::Cancel)->setText(copy_("Cancel", "Hủy"));
-        auto *apply = actions->addButton(copy_("Apply", "Áp dụng"), QDialogButtonBox::AcceptRole);
-        apply->setObjectName("progressApplyDates");
-        auto *reset = actions->addButton(copy_("Clear range", "Xóa khoảng ngày"), QDialogButtonBox::ResetRole);
-        layout->addRow(actions);
+        layout->addWidget(error);
+        detailDivider(layout);
+        auto *actions = new QHBoxLayout;
+        auto *reset = button(actions, copy_("Clear range", "Xóa khoảng ngày"), "progressClearDates");
+        reset->setProperty("textAction", true);
+        actions->addStretch();
+        auto *cancel = button(actions, copy_("Cancel", "Hủy"), "progressCancelDates");
+        auto *apply = button(actions, copy_("Apply", "Áp dụng"), "progressApplyDates", true);
+        apply->setDefault(true);
+        layout->addLayout(actions);
+        dialog->setMinimumWidth(qMax(392, layout->minimumSize().width()));
         const auto validate = [from, to, error, apply] {
             const bool valid = from->date() <= to->date();
             error->setVisible(!valid);
@@ -7095,8 +7125,8 @@ private:
         };
         connect(from, &QDateEdit::dateChanged, dialog, validate);
         connect(to, &QDateEdit::dateChanged, dialog, validate);
-        connect(actions, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-        connect(actions, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        connect(apply, &QPushButton::clicked, dialog, &QDialog::accept);
+        connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
         connect(reset, &QPushButton::clicked, dialog, [this, dialog] {
             auto &state = modesState_[sourceMode()];
             state.period = 0;

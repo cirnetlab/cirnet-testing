@@ -23,6 +23,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDialog>
+#include <QCalendarWidget>
 #include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QUrl>
@@ -3070,6 +3071,19 @@ void DashboardTest::progressActivity()
     auto *to = range->findChild<QDateEdit *>("progressDateTo");
     auto *apply = range->findChild<QPushButton *>("progressApplyDates");
     QVERIFY(from && to && apply);
+    auto *calendar = from->calendarWidget();
+    QVERIFY(calendar && calendar->objectName() == "progressRangeCalendar");
+    QCOMPARE(calendar->verticalHeaderFormat(), QCalendarWidget::NoVerticalHeader);
+    QTest::mouseClick(from, Qt::LeftButton, Qt::NoModifier, QPoint(from->width() - 15, from->height() / 2));
+    QTRY_VERIFY(calendar->isVisible());
+    QVERIFY(calendar->width() >= 312);
+    if (!screenshotRoot.isEmpty())
+        QVERIFY(calendar->grab().save(QDir(screenshotRoot).filePath("progress-date-calendar.png")));
+    QTest::keyClick(calendar, Qt::Key_Escape);
+    QTRY_VERIFY(!calendar->isVisible());
+    QVERIFY(range->isVisible());
+    if (!screenshotRoot.isEmpty())
+        QVERIFY(range->grab().save(QDir(screenshotRoot).filePath("progress-date-range.png")));
     const QDate day(2026, 12, 15);
     from->setDate(day.addDays(1));
     to->setDate(day);

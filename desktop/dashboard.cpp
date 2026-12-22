@@ -3519,6 +3519,38 @@ void Dashboard::applyAppearance()
         QWidget#dashboardColumnGuide { background-color: @accent@; }
         QTextBrowser { background: @panel@; border: 0; selection-background-color: @selection@; selection-color: @ink@; }
         QDialog { background: @panel@; }
+        QDialog#progressDateRange QLabel#progressDateLabel { color: @ink@; font-weight: 650; }
+        QDialog#progressDateRange QLabel#progressDateError { color: @bad@; }
+        QDialog#progressDateRange QDateEdit {
+            background: @soft@; color: @ink@; border: 1px solid @line@; border-radius: 7px;
+            padding: 6px 33px 6px 10px; min-height: 20px;
+            selection-background-color: @selection@; selection-color: @selectionInk@;
+        }
+        QDialog#progressDateRange QDateEdit:focus { border-color: @focus@; }
+        QDialog#progressDateRange QDateEdit::drop-down {
+            subcontrol-origin: padding; subcontrol-position: top right; width: 31px; border: 0;
+        }
+        QDialog#progressDateRange QDateEdit::down-arrow {
+            image: url(:/cirnet/icons/chevron-@chevron@.svg); width: 12px; height: 8px;
+        }
+        QCalendarWidget#progressRangeCalendar { background: @panel@; }
+        QCalendarWidget#progressRangeCalendar QWidget#qt_calendar_navigationbar { background: @soft@; }
+        QCalendarWidget#progressRangeCalendar QToolButton {
+            color: @ink@; background: transparent; border: 1px solid transparent;
+            border-radius: 5px; padding: 4px; font-weight: 650;
+        }
+        QCalendarWidget#progressRangeCalendar QToolButton:hover { background: @selection@; }
+        QCalendarWidget#progressRangeCalendar QToolButton:focus { border-color: @focus@; }
+        QCalendarWidget#progressRangeCalendar QToolButton#qt_calendar_prevmonth {
+            qproperty-icon: url(:/cirnet/icons/chevron-left-@chevron@.svg);
+        }
+        QCalendarWidget#progressRangeCalendar QToolButton#qt_calendar_nextmonth {
+            qproperty-icon: url(:/cirnet/icons/chevron-right-@chevron@.svg);
+        }
+        QCalendarWidget#progressRangeCalendar QAbstractItemView {
+            background: @panel@; alternate-background-color: @soft@; color: @ink@;
+            selection-background-color: @selection@; selection-color: @selectionInk@; border: 0;
+        }
         QDialog#settingsColorPicker QLabel[colorPickerLabel="true"] { font-weight: 600; }
         QLineEdit#settingsColorHex, QPushButton#settingsColorApply, QPushButton#settingsColorCancel {
             border-radius: 8px; padding: 6px 10px; font-weight: 600;
