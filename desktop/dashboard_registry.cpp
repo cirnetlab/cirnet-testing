@@ -104,6 +104,14 @@ bool gitMarker(const QString &path)
     return QFileInfo::exists(QDir(path).filePath(".git"));
 }
 
+bool confirmedAbsent(const QString &path)
+{
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(QFileInfo(path).filesystemFilePath(), error);
+    return status.type() == std::filesystem::file_type::not_found &&
+        (!error || error == std::errc::no_such_file_or_directory);
+}
+
 QString installed(const QString &tool)
 {
     const QString filename = tool + suffix;
@@ -579,13 +587,18 @@ struct RepositoryWorkspace::State : QObject {
         connect(table, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
             const auto index = table->indexAt(at);
             if (!index.isValid()) return;
+            const auto path = entries.at(proxy->mapToSource(index).row()).binding.path;
+            viewedPath = path;
             table->setCurrentIndex(index);
+            showDetails();
             QMenu menu(table);
+            menu.setToolTipsVisible(true);
             menu.addAction(dashboardMenuIcon(DashboardGlyph::Edit, menu), edit->text(), this, [this] { editBinding(); });
-            const auto path = viewedPath;
             auto *remove = menu.addAction(dashboardMenuIcon(DashboardGlyph::Remove, menu), txt("Remove obsolete binding…", "Gỡ liên kết không còn dùng…"),
                                           this, [this, path] { removeBinding(path); });
-            remove->setEnabled(canRemove(path));
+            const auto blocker = removalBlocker(path);
+            remove->setEnabled(blocker.isEmpty());
+            if (!blocker.isEmpty()) remove->setToolTip(blocker);
             menu.exec(table->viewport()->mapToGlobal(at));
         });
         connect(configure, &QPushButton::clicked, this, [this] { emit page->discoverySettingsRequested(); });
@@ -964,29 +977,46 @@ struct RepositoryWorkspace::State : QObject {
         dialog.exec();
     }
 
-    bool canRemove(const QString &path) const {
+    QString removalBlocker(const QString &path) const {
         const int row = find(path);
-        if (row < 0 || active(entries.at(row)) || working(path) || discovery || canonicalRoot.isEmpty()) return false;
-        if (!samePath(localDirectory(discoveryRoot()), canonicalRoot)) return false;
-        const auto info = QFileInfo(path);
-        const auto checkout = info.canonicalFilePath();
-        if (!within(canonicalRoot, path) && (checkout.isEmpty() || !within(canonicalRoot, checkout))) return true;
-        // A failed Git observation or an unreadable checkout does not prove that a binding is obsolete.
-        std::error_code error;
-        const auto status = std::filesystem::symlink_status(info.filesystemFilePath(), error);
-        return status.type() == std::filesystem::file_type::not_found &&
-            (!error || error == std::errc::no_such_file_or_directory);
+        if (row < 0)
+            return txt("This binding no longer exists.", "Liên kết này không còn tồn tại.");
+        if (active(entries.at(row)))
+            return txt("Choose another repository for verification before removing this binding.",
+                       "Hãy chọn kho mã khác để kiểm chứng trước khi gỡ liên kết này.");
+        if (working(path) || discovery)
+            return txt("Wait for repository discovery and verification to finish.",
+                       "Hãy đợi quá trình dò tìm và xác minh kho mã hoàn tất.");
+
+        // A reachable parent distinguishes a missing checkout from an unavailable volume.
+        const QFileInfo info(path);
+        if (!localDirectory(info.absolutePath()).isEmpty() && confirmedAbsent(path)) return {};
+        const auto checkout = localDirectory(path);
+        if (samePath(checkout, path) && confirmedAbsent(QDir(checkout).filePath(".git"))) return {};
+
+        if (canonicalRoot.isEmpty() || !samePath(localDirectory(discoveryRoot()), canonicalRoot))
+            return txt("Refresh after the discovery root becomes available to verify this binding's scope.",
+                       "Hãy làm mới khi thư mục dò tìm khả dụng để xác minh phạm vi của liên kết.");
+        if (!checkout.isEmpty() && !within(canonicalRoot, path) && !within(canonicalRoot, checkout)) return {};
+        if (within(canonicalRoot, path) || within(canonicalRoot, checkout))
+            return txt("Bindings for checkouts inside the discovery root are protected.",
+                       "Liên kết của checkout bên trong thư mục dò tìm được bảo vệ.");
+        return txt("The checkout location could not be verified.",
+                   "Không xác minh được vị trí checkout.");
     }
 
     void removeBinding(const QString &path) {
-        if (!canRemove(path) || QMessageBox::question(page, txt("Remove repository binding", "Gỡ liên kết kho mã"),
+        if (!removalBlocker(path).isEmpty()) return;
+        if (QMessageBox::question(page, txt("Remove repository binding", "Gỡ liên kết kho mã"),
             txt("Remove the saved binding for %1? This clears its saved revision and profile association. The checkout, profile file and evidence are preserved.",
                 "Gỡ liên kết đã lưu cho %1? Thao tác này xóa revision và liên kết hồ sơ đã lưu. Checkout, tệp hồ sơ và bằng chứng được giữ lại.")
-                .arg(QDir::toNativeSeparators(path)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes
-            || !canRemove(path)) return;
+                .arg(QDir::toNativeSeparators(path)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+        const auto blocker = removalBlocker(path);
+        if (!blocker.isEmpty()) {
+            QMessageBox::information(page, txt("Binding was kept", "Đã giữ liên kết"), blocker);
+            return;
+        }
         const int row = find(path);
-        pending.removeAll(path);
-        if (samePath(path, probing)) cancelProbe();
         entries.removeAt(row);
         if (samePath(viewedPath, path))
             viewedPath = entries.isEmpty() ? QString{} : entries.at(qMin(row, int(entries.size()) - 1)).binding.path;

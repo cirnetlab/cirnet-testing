@@ -265,10 +265,13 @@ uses in-root bindings and the Testing workspace for verification. The coverage
 details show when discovery is incomplete and why. Outside bindings remain
 available as individual selections.
 
-**Remove obsolete binding** is available for inactive bindings whose checkout
-is missing or outside the discovery root. Confirming removal clears the
-binding's saved revision and profile association. The checkout, profile file
-and verification evidence remain on disk. Use **Tools &
+Use the table's context menu to **Remove obsolete binding**. An inactive
+binding is eligible when its checkout is confirmed missing, its directory
+no longer has a Git marker, or its checkout is outside the verified discovery
+root. The menu explains why removal is unavailable, including when the binding
+is selected for verification or an in-root checkout is protected. Confirming
+removal clears the saved revision and profile association. Checkout files,
+product profiles and verification evidence remain on disk. Use **Tools &
 Environments** to review the tools and workload prerequisites for the selected
 product profile.
 

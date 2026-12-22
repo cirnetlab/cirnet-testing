@@ -260,10 +260,13 @@ triển dùng các liên kết trong thư mục dò và không gian Testing đ�
 kiểm chứng. Chi tiết phạm vi nêu rõ khi việc dò tìm chưa đầy đủ và lý do.
 Vẫn có thể chọn từng liên kết nằm ngoài thư mục dò.
 
-Chỉ có thể **Gỡ liên kết không còn dùng** với liên kết không hoạt động có
-checkout bị mất hoặc nằm ngoài thư mục dò. Khi xác nhận, revision đã lưu và
-liên kết với hồ sơ sẽ bị xóa khỏi registry. Checkout, tệp hồ sơ và bằng chứng
-kiểm chứng vẫn được giữ trên đĩa. Mở
+Chọn **Gỡ liên kết không còn dùng** trong menu chuột phải của bảng. Có thể
+gỡ liên kết không hoạt động khi xác nhận checkout đã mất, thư mục không còn
+dấu hiệu Git, hoặc checkout nằm ngoài thư mục dò đã xác minh. Menu giải
+thích lý do chưa thể gỡ, chẳng hạn khi liên kết đang được chọn để kiểm chứng
+hoặc checkout trong thư mục dò đang được bảo vệ. Khi xác nhận, revision đã
+lưu và liên kết với hồ sơ sẽ bị xóa khỏi registry. Tệp trong checkout, hồ sơ
+sản phẩm và bằng chứng kiểm chứng vẫn được giữ trên đĩa. Mở
 **Công cụ & Môi trường** để xem công cụ và điều kiện của hồ sơ đã chọn.
 
 Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩm ở khung
@@ -827,4 +830,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 1114578da9f9472300dccdecce96e63ab98e7da33d0632930797e23abd85c141 -->
+<!-- source-sha256: f3861a499c3d5ff427998dcfc112224aaaf4fd812f837cdd6fda615c6a0f7d14 -->

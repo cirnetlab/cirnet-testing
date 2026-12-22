@@ -4611,7 +4611,7 @@ void DashboardTest::repositoryRegistry()
         }
         return false;
     };
-    const auto removeEnabled = [&] {
+    const auto removeEnabled = [&](QMessageBox::StandardButton answer = QMessageBox::NoButton, QString *reason = nullptr) {
         int enabled = -1;
         table->scrollTo(table->currentIndex());
         const auto at = table->visualRect(table->currentIndex()).center();
@@ -4619,9 +4619,21 @@ void DashboardTest::repositoryRegistry()
         QTimer::singleShot(0, &window, [&] {
             auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
             if (!menu) return;
-            for (const auto *action : menu->actions())
-                if (action->text().startsWith("Remove obsolete binding")) enabled = action->isEnabled();
-            menu->close();
+            const QPointer<QMenu> popup(menu);
+            for (auto *action : menu->actions()) {
+                if (!action->text().startsWith("Remove obsolete binding")) continue;
+                enabled = action->isEnabled();
+                if (reason) *reason = action->toolTip();
+                if (enabled == 1 && answer != QMessageBox::NoButton) {
+                    QTimer::singleShot(0, &window, [answer] {
+                        if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                            if (auto *button = dialog->button(answer)) button->click();
+                    });
+                    action->trigger();
+                }
+                break;
+            }
+            if (popup) popup->close();
         });
         table->customContextMenuRequested(at);
         return enabled;
@@ -4640,7 +4652,9 @@ void DashboardTest::repositoryRegistry()
     };
     QTRY_VERIFY(allObserved());
     QVERIFY(registry->selection().path.isEmpty());
-    QCOMPARE(removeEnabled(), 0);
+    QString removalReason;
+    QCOMPARE(removeEnabled(QMessageBox::NoButton, &removalReason), 0);
+    QVERIFY(removalReason.contains("inside the discovery root"));
     QVERIFY(choose(beta));
     const auto observedBeta = head->text();
     git(beta, {"commit", "--allow-empty", "--quiet", "--no-verify", "-m", "Advance tracked HEAD"});
@@ -4712,7 +4726,8 @@ void DashboardTest::repositoryRegistry()
     QTRY_COMPARE(registry->discoveryObservation().state, RepositoryDiscovery::State::Incomplete);
     QTRY_VERIFY(allObserved());
     QTRY_COMPARE(scope->text(), "Registered outside current discovery root");
-    QCOMPARE(removeEnabled(), 0);
+    QCOMPARE(removeEnabled(QMessageBox::NoButton, &removalReason), 0);
+    QVERIFY(removalReason.contains("Choose another repository"));
     QVERIFY(choose(beta));
     QTRY_COMPARE(removeEnabled(), 1);
     QCOMPARE(registry->selection().profile, profile);
@@ -4746,6 +4761,23 @@ void DashboardTest::repositoryRegistry()
     QCOMPARE(coverage->text(), "Partial coverage");
     QVERIFY(registry->registeredPaths().contains(alpha));
     QCOMPARE(registry->selection().revision, pinned);
+
+    nav->setCurrentRow(1);
+    const auto parkedGamma = base.filePath("parked-gamma");
+    QVERIFY(QDir().rename(gamma, parkedGamma));
+    QVERIFY(choose(gamma));
+    QTRY_COMPARE(removeEnabled(), 1);
+    const auto savedBeforeCancel = preferences.value("workspace/repositories");
+    QCOMPARE(removeEnabled(QMessageBox::No), 1);
+    QCOMPARE(preferences.value("workspace/repositories"), savedBeforeCancel);
+    QCOMPARE(removeEnabled(QMessageBox::Yes), 1);
+    QVERIFY(!registry->registeredPaths().contains(gamma));
+    const auto savedAfterRemoval = QJsonDocument::fromJson(preferences.value("workspace/repositories").toByteArray()).array();
+    QCOMPARE(savedAfterRemoval.size(), 2);
+    QVERIFY(QFile::exists(parkedGamma + "/package.json"));
+    QVERIFY(QFile::exists(profile));
+    QCOMPARE(registry->selection().path, alpha);
+    QVERIFY(QDir().rename(parkedGamma, gamma));
     QVERIFY(setDiscoveryRoot(discovery));
     nav->setCurrentRow(1);
     QVERIFY(choose(alpha));
