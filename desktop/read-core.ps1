@@ -140,6 +140,7 @@ function Read-WorkingPlans($Checkout) {
     $metrics['progress'] = @($snapshot.progress | Select-Object -First 6 | ForEach-Object {
         @{
             planId = $_.planId
+            planRevision = $_.revisionNumber
             recordedAt = $_.recordedAt
             summary = $_.entry.summary
             status = $_.entry.status

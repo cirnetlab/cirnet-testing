@@ -1000,41 +1000,7 @@ void showComparison(QVBoxLayout *layout, const BenchmarkSample &sample, const Co
             .arg(decimal(copy, sample.speedup, 2)));
 }
 
-void workingPlans(QVBoxLayout *layout, const QJsonObject &source, const Copy &copy)
-{
-    const auto data = read(source).toObject();
-    if (data.isEmpty()) {
-        unavailable(layout, copy, source);
-        return;
-    }
-    note(layout, copy("Staged working records · %1 approved plans", "Hồ sơ đang chuẩn bị · %1 kế hoạch đã duyệt")
-        .arg(number(copy, data.value("approvedPlans"))));
-    const auto progress = data.value("progress").toArray();
-    if (progress.isEmpty()) {
-        note(layout, copy("No development updates recorded.", "Chưa ghi nhận cập nhật phát triển."));
-        return;
-    }
-    for (const auto &entry : progress) {
-        const auto row = entry.toObject();
-        divider(layout);
-        statusLine(layout, copy, text(row, "planId"), text(row, "status"));
-        note(layout, text(row, "summary"));
-        note(layout, text(row, "recordedAt"));
-        field(layout, copy("Recorded blockers", "Vướng mắc đã ghi"), list(row.value("blockers")));
-        for (const auto &observation : row.value("evidence").toArray()) {
-            const auto item = observation.toObject();
-            statusLine(layout, copy, text(item, "criterionId"), text(item, "result"));
-            note(layout, text(item, "observation"));
-            field(layout, copy("Recorded artifact", "Tệp bằng chứng đã ghi"), text(item, "artifact"));
-            field(layout, "SHA-256", text(item, "sha256"));
-            note(layout, item.value("applicable").toBool()
-                ? copy("Contributor observation · matches the current criterion basis",
-                       "Quan sát do người thực hiện ghi · khớp cơ sở tiêu chí hiện tại")
-                : copy("Contributor observation · historical basis",
-                       "Quan sát do người thực hiện ghi · cơ sở lịch sử"));
-        }
-    }
-}
+
 
 void fixtureOverview(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy,
                      const Navigate &navigate, const Details &details)
@@ -1950,6 +1916,7 @@ void evidenceChecks(QVBoxLayout *layout, const Copy &copy, const QJsonObject &re
             note(layout, copy("Criteria · %1", "Tiêu chí · %1").arg(criteria));
         note(layout, text(check, "reason"));
         field(layout, copy("Provenance", "Nguồn gốc"), text(check, "provenance"));
+        field(layout, copy("Recorded source revision", "Revision nguồn đã ghi"), text(check, "sourceRevision"));
         statusLine(layout, copy, copy("Review status", "Trạng thái rà soát"), text(check, "reviewStatus"));
         if (check.value("required").isBool())
             note(layout, check.value("required").toBool() ? copy("Required", "Bắt buộc") : copy("Unchanged obligation", "Nghĩa vụ không đổi"));
@@ -2208,9 +2175,43 @@ void benchmark(QVBoxLayout *layout, const QJsonObject &response, const Copy &cop
 
 void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy, const Navigate &navigate)
 {
-    auto *observations = panel(layout, copy("Development evidence", "Bằng chứng phát triển"));
-    workingPlans(observations, section(response, "Working plans"), copy);
-    openPage(observations, copy("Open progress and changelog →", "Mở tiến độ và nhật ký →"), navigate, "Progress");
+    auto *observations = panel(layout, copy("Recorded criterion evidence", "Bằng chứng tiêu chí đã ghi"));
+    const auto working = section(response, "Working plans");
+    const auto progress = read(working).toObject().value("progress").toArray();
+    if (!progress.isEmpty())
+        note(observations, copy("Recent recorded observations", "Các quan sát đã ghi gần đây"));
+    bool recorded = false;
+    for (const auto &event : progress) {
+        const auto entry = event.toObject();
+        for (const auto &observation : entry.value("evidence").toArray()) {
+            if (recorded) divider(observations);
+            recorded = true;
+            const auto item = observation.toObject();
+            statusLine(observations, copy, text(item, "criterionId"), text(item, "result"));
+            field(observations, copy("Plan", "Kế hoạch"), text(entry, "planId"));
+            field(observations, copy("Recorded plan revision", "Phiên bản kế hoạch khi ghi"),
+                entry.value("planRevision").isDouble() ? QString::number(entry.value("planRevision").toInt()) : QString{});
+            field(observations, copy("Recorded at (UTC)", "Ngày ghi (UTC)"), text(entry, "recordedAt"));
+            const auto basis = text(item, "basisStatus");
+            field(observations, copy("Applicability", "Phạm vi áp dụng"),
+                item.value("applicable") == true ? copy("Matches the current criterion basis", "Khớp cơ sở tiêu chí hiện tại")
+                : basis == "stale" ? copy("Historical · basis changed", "Lịch sử · cơ sở đã đổi")
+                                   : copy("Current applicability unverified", "Chưa xác minh hiệu lực hiện tại"));
+            note(observations, text(item, "reason"));
+            field(observations, copy("Artifact", "Hiện vật"), text(item, "artifact"));
+            field(observations, "SHA-256", text(item, "sha256"));
+            const auto provenance = item.value("provenance").toObject();
+            field(observations, copy("Reported revision", "Revision đã báo cáo"), text(provenance, "reportedRevision"));
+            field(observations, copy("Artifact availability", "Khả dụng của hiện vật"), text(provenance, "artifactAvailability"));
+        }
+    }
+    if (!recorded) {
+        if (working.value("status") == "PASS")
+            note(observations, copy("No criterion evidence recorded.", "Chưa ghi bằng chứng tiêu chí."));
+        else unavailable(observations, copy, working);
+    }
+    openPage(observations, copy("Open Progress && Changelog →", "Mở Tiến độ và nhật ký →"), navigate, "Progress");
+    openPage(observations, copy("Open Roadmap && Plans →", "Mở Lộ trình và kế hoạch →"), navigate, "Roadmap");
 
     auto *summary = panel(layout, copy("Evidence coverage", "Phạm vi bằng chứng"));
     const auto source = section(response, "Evidence report");

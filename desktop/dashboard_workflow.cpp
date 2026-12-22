@@ -6688,6 +6688,7 @@ private:
 QString chooseReportExportPath(QWidget *owner, const QString &title, const QString &filter, const QString &suffix)
 {
     QFileDialog dialog(owner, title, {}, filter);
+    dialog.setObjectName("reportExportPath");
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDefaultSuffix(suffix);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
@@ -6696,8 +6697,12 @@ QString chooseReportExportPath(QWidget *owner, const QString &title, const QStri
 
 bool reportExportOverwritesSource(const QString &destination, const QString &reportPath)
 {
-    if (reportPath.isEmpty()) return false;
     const auto resolved = QFileInfo(destination).canonicalFilePath();
+    if (reportPath.isEmpty()) {
+        const QFileInfo file(resolved.isEmpty() ? destination : resolved);
+        static const QRegularExpression runId(QStringLiteral("\\A[a-fA-F0-9]{32}\\z"));
+        return file.fileName().compare("report.json", Qt::CaseInsensitive) == 0 && runId.match(file.dir().dirName()).hasMatch();
+    }
     return !resolved.isEmpty() && resolved.compare(QFileInfo(reportPath).canonicalFilePath(), Qt::CaseInsensitive) == 0;
 }
 

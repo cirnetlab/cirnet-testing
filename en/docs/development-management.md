@@ -323,12 +323,22 @@ that row, select another row before inspecting or exporting. Testing retains
 active runs when you navigate away.
 In **Benchmark**, choose a workload and preview it before authorizing the run.
 Benchmark history shows saved samples or summary measurements with millisecond
-tooltips. Open **Reports & Evidence** to filter and inspect stored results or compare
-compatible measurements. Select rows to export a summary as CSV, JSON,
-Excel-compatible XML, or PDF. A single completed run can also be exported
-as a full JSON report. Bulk selection applies to the displayed page.
-Desktop export uses local spreadsheet XML and PDF writers. **Run monitoring**
-and **Independent runs** keep their own saved views and column layouts.
+tooltips. In **Reports & Evidence**, use **Run reports** for completed reports,
+**Quality evidence** for recorded verdicts and their applicability, and
+**Run monitoring** for active and interrupted runs. Run dates and inclusive
+custom ranges use UTC. Sorting and filters apply before pagination within the
+scanned records. A partial scan labels the totals as provisional.
+
+Open a report to see its overview, results, provenance, artifacts and logs, or
+the raw JSON. In Results, **Find baselines** searches the selected run's
+repository independently of the displayed page. Comparison validates report
+compatibility and displays available paired measurements and recorded samples.
+A partial scan or a capped list of candidates is indicated.
+
+Select rows to export shared summary fields as CSV, JSON, Excel-compatible XML,
+or PDF. A single completed run can also be exported as a full JSON report.
+Bulk selection applies to the displayed page. Run monitoring and Run reports
+keep their own saved views and column layouts.
 
 Use an absolute path to a reviewed native `rustc` executable obtained with
 `rustup which rustc` when using Rustup. This example previews and runs a

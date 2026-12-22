@@ -319,12 +319,22 @@ hàng đó, hãy chọn hàng khác trước khi xem hoặc xuất. Lượt ki�
 vẫn tiếp tục khi chuyển trang.
 Trong **Benchmark**, chọn tác vụ đo và xem trước lệnh trước khi cấp
 quyền. Lịch sử benchmark hiển thị mẫu đã lưu hoặc số đo tổng hợp, với chú
-giải theo mili giây. Mở **Báo cáo &
-Bằng chứng** để lọc và xem kết quả đã lưu hoặc so sánh số đo tương thích. Chọn
-các hàng để xuất bản tóm tắt dưới dạng CSV, JSON, XML tương thích Excel hoặc
-PDF. Với một lượt đã hoàn tất, có thể xuất báo cáo JSON đầy đủ. Lựa chọn
-nhiều hàng áp dụng cho trang đang hiển thị. Ứng dụng dùng bộ xuất XML bảng
-tính và PDF cục bộ. **Theo dõi lượt chạy** và **Lượt chạy độc lập** lưu
+giải theo mili giây. Trong **Báo cáo và bằng chứng**, mở **Báo cáo lượt chạy**
+để xem báo cáo đã hoàn tất, **Bằng chứng chất lượng** để xem kết quả đã ghi và
+hiệu lực, hoặc **Theo dõi lượt chạy** để xem lượt đang chạy và bị gián đoạn.
+Ngày hiển thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo UTC. Hồ sơ
+đã quét được lọc và sắp xếp trước khi phân trang. Khi chỉ quét được một phần,
+tổng số được đánh dấu là tạm thời.
+
+Mở báo cáo để xem tổng quan, kết quả, nguồn gốc, hiện vật và nhật ký hoặc JSON
+gốc. Trong Kết quả, **Tìm mốc đối chiếu** tìm trong kho mã của lượt đã chọn
+trên phạm vi rộng hơn trang hiện tại. Đối chiếu kiểm tra tính tương thích của
+báo cáo và hiển thị các số đo có ở cả hai lượt cùng với mẫu đã ghi. Giao diện
+thông báo khi chỉ quét một phần hoặc danh sách mốc bị giới hạn.
+
+Chọn các hàng để xuất cùng bộ trường tóm tắt ra CSV, JSON, XML tương thích Excel
+hoặc PDF. Có thể xuất JSON đầy đủ cho một lượt đã hoàn tất. Lựa chọn nhiều hàng
+áp dụng cho trang đang hiển thị. Theo dõi lượt chạy và Báo cáo lượt chạy lưu
 bộ lọc và bố cục cột riêng.
 
 Dùng đường dẫn tuyệt đối tới `rustc` native đã duyệt. Khi dùng Rustup,
@@ -854,4 +864,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 1e8623f0af86d6fd418edf7fd17f1bc0f3d34fc6608d5d5b7484ce97206041d1 -->
+<!-- source-sha256: d2d912dce0cdd79cdb09ce4ad1fc3cd90de99bf4661d8c336e391649f06ddafb -->

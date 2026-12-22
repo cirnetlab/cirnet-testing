@@ -1964,7 +1964,9 @@ bool Dashboard::queueNotification(const QString &message, const QString &route, 
 
 void Dashboard::observeRuns(const QJsonObject &observation)
 {
-    for (const auto &item : observation.value("runs").toArray()) {
+    auto observed = observation.value("runs").toArray();
+    for (const auto &completed : observation.value("recentCompletions").toArray()) observed.append(completed);
+    for (const auto &item : observed) {
         const auto run = item.toObject();
         const auto id = run.value("runId").toString();
         const auto state = run.value("state").toString();
@@ -2172,8 +2174,8 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     if (reports_) reports_->retranslate(vietnamese_);
     if (showsCurrentDevelopment()) syncOverviewScope();
     if (auto *tabs = qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))) {
-        tabs->setTabText(0, label("Independent runs", "Lượt chạy độc lập"));
-        tabs->setTabText(1, label("Committed evidence", "Bằng chứng đã commit"));
+        tabs->setTabText(0, label("Run reports", "Báo cáo lượt chạy"));
+        tabs->setTabText(1, label("Quality evidence", "Bằng chứng chất lượng"));
         tabs->setTabText(2, label("Run monitoring", "Theo dõi lượt chạy"));
     }
     if (auto *progress = workspaces_.value("Progress"))
@@ -2846,6 +2848,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         } else if (key == "Evidence") {
             auto *tabs = new QTabWidget(surface_);
             tabs->setObjectName("reportTabs");
+            tabs->tabBar()->setObjectName("reportTabBar");
+            tabs->tabBar()->setDrawBase(false);
+            tabs->setUsesScrollButtons(true);
+            tabs->setIconSize(QSize(16, 16));
             reports_ = new DashboardActivity(connection_, workspacePreferences_, vietnamese_, DashboardActivity::Mode::Reports, tabs);
             reports_->returnToDashboard = [this] {
                 qobject_cast<QTabWidget *>(workspaces_.value("Evidence"))->setCurrentWidget(activity_);
@@ -2891,9 +2897,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 if (item.toObject().value("id") == "Working plans") activity_->setPlanObservation(item.toObject());
             auto *snapshot = scrollingPage();
             snapshotPages_.insert(key, snapshot);
-            tabs->addTab(reports_, label("Independent runs", "Lượt chạy độc lập"));
-            tabs->addTab(snapshot, label("Committed evidence", "Bằng chứng đã commit"));
-            tabs->addTab(activity_, label("Run monitoring", "Theo dõi lượt chạy"));
+            tabs->addTab(reports_, dashboardMenuIcon(DashboardGlyph::Evidence, *tabs), label("Run reports", "Báo cáo lượt chạy"));
+            tabs->addTab(snapshot, dashboardMenuIcon(DashboardGlyph::Shield, *tabs), label("Quality evidence", "Bằng chứng chất lượng"));
+            tabs->addTab(activity_, dashboardMenuIcon(DashboardGlyph::Pulse, *tabs), label("Run monitoring", "Theo dõi lượt chạy"));
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
         } else if (key == "Rules") {
@@ -4383,12 +4389,16 @@ void Dashboard::applyAppearance()
         QTabBar::tab:selected { color: @ink@; border-bottom-color: @accent@; font-weight: 650; }
         QTabWidget#storageTabs QTabBar::tab { font-weight: 600; }
         QTabBar::tab:focus { background: @selection@; }
-        QTabBar#archiveTabBar { background: @panel@; border-radius: 6px; }
-        QTabBar#archiveTabBar::tab { background: @panel@; }
-        QTabBar#archiveTabBar::tab:hover { background: @soft@; }
-        QTabBar#archiveTabBar::tab:focus { background: @selection@; }
-        QTabBar#archiveTabBar QToolButton { background: @panel@; border: 0; }
-        QTabBar#archiveTabBar QToolButton:hover { background: @selection@; }
+        QTabBar#archiveTabBar, QTabBar#reportTabBar { background: @panel@; border-radius: 6px; }
+        QTabBar#archiveTabBar::tab, QTabBar#reportTabBar::tab { background: @panel@; }
+        QTabBar#archiveTabBar::tab:hover, QTabBar#reportTabBar::tab:hover { background: @soft@; }
+        QTabBar#archiveTabBar::tab:focus, QTabBar#reportTabBar::tab:focus { background: @selection@; }
+        QTabBar#archiveTabBar QToolButton, QTabBar#reportTabBar QToolButton { background: @panel@; border: 0; }
+        QTabBar#archiveTabBar QToolButton:hover, QTabBar#reportTabBar QToolButton:hover { background: @selection@; }
+        QWidget#activityReportViewer QLabel#activityReportTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
+        QTabWidget#activityReportSections QTabBar::tab { background: @panel@; }
+        QTabWidget#activityReportSections QTabBar::tab:hover { background: @soft@; }
+        QTabWidget#activityReportSections QTabBar::tab:focus { background: @selection@; }
         QScrollBar:horizontal { height: 10px; background: transparent; margin: 0; }
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }

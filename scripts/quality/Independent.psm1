@@ -30,7 +30,7 @@ $script:requestKeys = @{
     Discover = @(); ConfigurationChoices = @('profilePaths'); ProfileChoices = @('profilePaths'); GenerateProfile = @(); Preview = @('checkId'); Run = @('checkId', 'fingerprint', 'authorized', 'runId')
     Status = @('runId'); Cancel = @('runId'); History = @(); Export = @('runId')
     Compare = @('runId', 'baselineRunId')
-    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories', 'workingRevisions')
+    Activity = @('limit', 'offset', 'kind', 'status', 'state', 'from', 'to', 'search', 'repositories', 'workingRevisions', 'sort', 'descending', 'baselineFor', 'workload')
 }
 $script:logLimit = 256KB
 $script:reportLimit = 256KB
@@ -468,10 +468,19 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
     $allowed = @{
         kind = @('test', 'analysis', 'software-benchmark')
         status = @('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'CANCELLED')
-        state = @('active', 'completed', 'interrupted')
+        state = @('active', 'completed', 'interrupted', 'monitoring')
+        sort = @('checkId', 'status', 'state', 'startedAt', 'durationMs', 'repository', 'runId')
     }
     foreach ($key in $allowed.Keys) {
         if ($Request.Contains($key) -and $Request[$key] -cnotin $allowed[$key]) { throw "Invalid Activity $key filter." }
+    }
+    if ($Request.Contains('descending') -and $Request['descending'] -isnot [bool]) { throw 'Activity descending requires a boolean.' }
+    $baselineFor = $Request['baselineFor']
+    if ($Request.Contains('baselineFor') -and ($baselineFor -isnot [string] -or $baselineFor -cnotmatch '^[a-f0-9]{32}\z' -or
+        $Request.Contains('repositories'))) { throw 'Activity baseline discovery requires one candidate in the selected repository.' }
+    $workloadFilter = $Request['workload']
+    if ($Request.Contains('workload') -and ($workloadFilter -isnot [string] -or $workloadFilter -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\z')) {
+        throw 'Invalid Activity workload filter.'
     }
     $search = $Request['search']
     if ($Request.Contains('search') -and ($search -isnot [string] -or $search.Length -gt 256)) {
@@ -539,7 +548,8 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             if (($Request['kind'] -and $row.kind -cne $Request['kind']) -or
                 ($Request['status'] -and $row.status -cne $Request['status'])) { continue }
             $state = if ($row.completed) { 'completed' } elseif ($row.state -ceq 'Interrupted') { 'interrupted' } else { 'active' }
-            if ($Request['state'] -and $state -cne $Request['state']) { continue }
+            if ($Request['state'] -and $Request['state'] -cne 'monitoring' -and $state -cne $Request['state']) { continue }
+            if ($workloadFilter -and $row.checkId -cne $workloadFilter) { continue }
             $started = ConvertTo-VerificationActivityTime $row.startedAt
             if (($from -and $started -lt $from) -or ($through -and $started -gt $through)) { continue }
             if ($search -and (($row.checkId, $row.runId, $row.repository, $row.revision -join ' ').IndexOf(
@@ -547,7 +557,36 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             $rows.Add($row)
         }
     }
-    $ordered = @($rows | Sort-Object @{ Expression = { $_.startedAt }; Descending = $true }, @{ Expression = { $_.runId } })
+    $ordered = @($rows | Sort-Object @{ Expression = { $_.startedAt }; Descending = $true }, @{ Expression = { $_.runId } }, @{ Expression = { $_.repository } })
+    if ($baselineFor) {
+        $candidate = $ordered | Where-Object runId -CEQ $baselineFor | Select-Object -First 1
+        $compatible = @(if ($candidate -and $candidate.completed -and $candidate.status -ceq 'PASS' -and
+            $candidate.kind -ceq 'software-benchmark' -and (Test-VerificationMeasurement $candidate.benchmark)) {
+            foreach ($row in $ordered) {
+                if ($row.runId -ceq $baselineFor -or !$row.completed -or $row.status -cne 'PASS' -or
+                    $row.kind -cne 'software-benchmark' -or !(Test-VerificationMeasurement $row.benchmark) -or
+                    $row.benchmark['compatibilityKey'] -cne $candidate.benchmark['compatibilityKey']) { continue }
+                $row
+            }
+        })
+        return @{
+            runs = @($compatible | Select-Object -Skip $offset -First $limit); total = $compatible.Count
+            nextOffset = if ($offset + $limit -lt $compatible.Count) { $offset + $limit }
+            truncated = $truncated; unreadable = $unreadable
+        }
+    }
+    $visibleRows = if ($Request['state'] -ceq 'monitoring') {
+        @($ordered | Where-Object { !$_.completed -or $_.state -ceq 'Interrupted' })
+    } else { $ordered }
+    $visibleRows = @($visibleRows)
+    $pageOrder = $visibleRows
+    $sortField = $Request['sort'] ?? 'startedAt'
+    $descending = $Request['descending'] ?? $true
+    if ($sortField -cne 'startedAt' -or !$descending) {
+        $pageOrder = @($visibleRows | Sort-Object @{ Expression = { $null -eq $_[$sortField] } },
+            @{ Expression = { if ($sortField -ceq 'repository') { Split-Path -Leaf $_.repository } else { $_[$sortField] } }; Descending = $descending },
+            @{ Expression = { $_.startedAt }; Descending = $true }, @{ Expression = { $_.runId } }, @{ Expression = { $_.repository } })
+    }
     # Resolve each workload before pagination. An interrupted or blocked retry does not clear a failed check.
     $attempts = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $decisions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -612,8 +651,7 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             if ($row.status -ceq 'PASS') { $passed++ }
         }
         $measurement = $row.benchmark
-        if ($row.status -cne 'PASS' -or !$measurement -or $measurement.measurementStatus -cne 'MEASURED' -or
-            !$measurement.compatibilityKey -or !$row.completedAt -or $measurement.medianMs -le 0) { continue }
+        if ($row.status -cne 'PASS' -or !$row.completedAt -or !(Test-VerificationMeasurement $measurement)) { continue }
         $key = $row.repository + [char]10 + $measurement.compatibilityKey
         $point = @{ completed = $row.completedAt; workload = $row.checkId; runId = $row.runId }
         foreach ($metric in @('minMs', 'maxMs', 'meanMs', 'medianMs', 'p90Ms', 'p95Ms', 'p99Ms', 'totalMs', 'standardDeviationMs', 'sampleCount', 'unit')) {
@@ -732,13 +770,18 @@ function Get-VerificationActivity([string]$Storage, [string]$Repository, $Reques
             workingIssues = @($workingIssues | Select-Object -First 24)
             workingIssueCount = $workingIssues.Count
         }
-        runs = @(foreach ($row in ($ordered | Select-Object -Skip $offset -First $limit)) {
+        runs = @(foreach ($row in ($pageOrder | Select-Object -Skip $offset -First $limit)) {
             $row.Remove('benchmarkProfile')
             $row
         })
-        offset = $offset; limit = $limit; total = $rows.Count
-        nextOffset = if ($offset + $limit -lt $rows.Count) { $offset + $limit }
+        offset = $offset; limit = $limit; total = $visibleRows.Count
+        nextOffset = if ($offset + $limit -lt $visibleRows.Count) { $offset + $limit }
         observedAt = [datetimeoffset]::UtcNow.ToString('o')
+        recentCompletions = if ($Request['state'] -ceq 'monitoring') {
+            @(foreach ($row in ($byResult | Where-Object { $_.completed -and $_.state -cne 'Interrupted' } | Select-Object -First $limit)) {
+                @{ runId = $row.runId; checkId = $row.checkId; status = $row.status; state = $row.state }
+            })
+        }
         truncated = $truncated; unreadable = $unreadable
     }
 }
@@ -1074,11 +1117,17 @@ function Test-ReproducibleBenchmarkSlowdown($Baseline, $BaselineRepeat, $Candida
     $candidateMinimum -gt $baselineMaximum
 }
 
+function Test-VerificationMeasurement($Measurement) {
+    $Measurement -is [Collections.IDictionary] -and $Measurement['measurementStatus'] -ceq 'MEASURED' -and
+        ![string]::IsNullOrEmpty($Measurement['compatibilityKey']) -and $Measurement['medianMs'] -is [ValueType] -and
+        [double]::IsFinite([double]$Measurement['medianMs']) -and $Measurement['medianMs'] -gt 0
+}
+
 function Get-VerificationComparison($Baseline, $Candidate) {
-    if (!$Baseline -or !$Candidate -or !$Baseline.benchmark -or !$Candidate.benchmark -or
+    if (!$Baseline -or !$Candidate -or $Baseline.runId -ceq $Candidate.runId -or
         $Baseline.status -ne 'PASS' -or $Candidate.status -ne 'PASS' -or
-        $Baseline.benchmark.measurementStatus -ne 'MEASURED' -or $Candidate.benchmark.measurementStatus -ne 'MEASURED' -or
-        $Baseline.benchmark.compatibilityKey -cne $Candidate.benchmark.compatibilityKey) {
+        !(Test-VerificationMeasurement $Baseline['benchmark']) -or !(Test-VerificationMeasurement $Candidate['benchmark']) -or
+        $Baseline.benchmark['compatibilityKey'] -cne $Candidate.benchmark['compatibilityKey']) {
         throw 'Comparison requires two successful measurements of the same workload, compiler, machine and methodology.'
     }
     $baselineMs = [double]$Baseline.benchmark.medianMs
@@ -1088,6 +1137,13 @@ function Get-VerificationComparison($Baseline, $Candidate) {
         compatible = $true; unit = 'ms'; baselineRunId = $Baseline.runId; runId = $Candidate.runId
         baselineRevision = $Baseline.revision; revision = $Candidate.revision
         baselineMedianMs = $baselineMs; medianMs = $candidateMs
+        metrics = @(foreach ($field in 'minMs','meanMs','medianMs','p90Ms','p95Ms','p99Ms','maxMs') {
+            $before = $Baseline.benchmark[$field]; $after = $Candidate.benchmark[$field]
+            if ($null -eq $before -or $null -eq $after -or
+                ![double]::IsFinite([double]$before) -or ![double]::IsFinite([double]$after)) { continue }
+            @{ metric = $field; baseline = $before; candidate = $after; delta = [Math]::Round($after - $before, 3) }
+        })
+        baselineSamplesMs = $Baseline.benchmark['samplesMs']; samplesMs = $Candidate.benchmark['samplesMs']
         deltaMs = [Math]::Round($candidateMs - $baselineMs, 3)
         changePercent = [Math]::Round((($candidateMs / $baselineMs) - 1) * 100, 2)
     }

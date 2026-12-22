@@ -262,6 +262,32 @@ try {
     if (@($observed.overviewIssues | Where-Object { $_.status -ceq 'BASELINE' -and $_.checkId -ceq 'candidate-only' }).Count -ne 1) {
         throw 'Repeated candidate measurements must still request a compatible baseline revision.'
     }
+    $sorted = (Activity @{ sort='checkId'; descending=$false; limit=2; offset=2; state='completed' }).result
+    $allSorted = (Activity @{ sort='checkId'; descending=$false; limit=100; state='completed' }).result
+    if ($allSorted.total -lt 4 -or $sorted.total -ne $allSorted.total -or
+        ($sorted.runs.runId -join ',') -cne ($allSorted.runs[2..3].runId -join ',')) {
+        throw 'Sorting did not precede pagination.'
+    }
+    $monitoring = (Activity @{ state='monitoring' }).result
+    if ($monitoring.total -ne 2 -or $monitoring.runs[0].state -cne 'Interrupted' -or $monitoring.runs[1].state -cne 'Running' -or
+        !$monitoring.recentCompletions.Count -or $monitoring.recentCompletions[0].state -cne 'Finished') {
+        throw 'Monitoring included finished runs or omitted an interrupted run.'
+    }
+    $sample = (Activity @{ state='completed'; workload='separated'; sort='startedAt'; descending=$true; limit=1 }).result
+    $candidate = $sample.runs[0]
+    Set-Content -LiteralPath (Join-Path $storage "$($corrupt.runId)/report.json") -Value 'not-json'
+    $baselines = (Activity @{ baselineFor=$candidate.runId; limit=80 }).result
+    if ($sample.total -lt 3 -or $sample.runs.Count -ne 1 -or $baselines.total -lt 2 -or $baselines.unreadable -lt 1 -or
+        @($baselines.runs | Where-Object { $_.runId -ceq $candidate.runId -or $_.benchmark.compatibilityKey -cne $candidate.benchmark.compatibilityKey }).Count) {
+        throw 'Bounded baseline discovery lost off-page matches, incompatible filtering, or partial coverage.'
+    }
+    $compareRequest = Join-Path $fixture.FullName 'compare-incompatible.json'
+    @{ runId=$candidate.runId; baselineRunId=($allSorted.runs | Where-Object checkId -CEQ 'overlap' | Select-Object -First 1).runId } |
+        ConvertTo-Json -Compress | Set-Content -LiteralPath $compareRequest
+    $rejected = & $hostExecutable -NoProfile -NonInteractive -File $entry -Action Compare -Repository $repo -Revision $revision -StorageRoot $storage -RequestFile $compareRequest | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 2 -or $rejected.reason -cnotmatch 'Comparison requires') { throw 'Compare accepted incompatible reports.' }
+    $null = Activity @{ sort='unknown' } 2
+    $null = Activity @{ baselineFor=$candidate.runId; repositories=@($repo) } 2
     'PASS: Activity isolates approved repositories and reports bounded, date-filtered live and historical runs.'
 }
 finally {
