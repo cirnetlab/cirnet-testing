@@ -1684,17 +1684,9 @@ void DashboardSupportTest::nativeReports()
     auto *quality = qobject_cast<QScrollArea *>(tabs->widget(1));
     QVERIFY(quality);
     QTRY_VERIFY_WITH_TIMEOUT(quality->widget() && hasVisibleText(*quality,
-        vi ? QString::fromUtf8("Phạm vi bằng chứng") : QStringLiteral("Evidence coverage")), 45000);
-    qInfo() << "Criterion evidence loaded";
-    auto *evidenceSource = quality->findChild<QComboBox *>("qualityEvidenceSourceSelector");
-    QVERIFY(evidenceSource);
-    evidenceSource->setCurrentIndex(evidenceSource->findData("comparison"));
-    QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(*quality,
         vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")), 45000);
-    qInfo() << "Missing comparison baseline displayed independently";
-    evidenceSource = quality->findChild<QComboBox *>("qualityEvidenceSourceSelector");
-    QVERIFY(evidenceSource);
-    evidenceSource->setCurrentIndex(evidenceSource->findData("criteria"));
+    QVERIFY(!quality->findChild<QComboBox *>("qualityEvidenceSourceSelector"));
+    QTRY_VERIFY_WITH_TIMEOUT(quality->findChild<QPushButton *>("qualityProgressUpdates"), 15000);
 
     const auto brokenRun = storage + '/' + QString(32, 'f');
     QVERIFY(QDir().mkpath(brokenRun));
@@ -1904,70 +1896,33 @@ void DashboardSupportTest::nativeQualityEvidence()
     window.resize(qMin(1120, area.width() - 32), qMin(650, area.height() - 60));
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto *entries = evidence->findChild<QListWidget *>("qualityEvidenceList");
-    auto *split = evidence->findChild<QSplitter *>("qualityEvidenceSplit");
-    QVERIFY(entries && split);
-    QCOMPARE(entries->count(), 2);
-    QCOMPARE(entries->currentRow(), 0);
-    QVERIFY(entries->item(0)->text().contains("ac-render") && entries->item(1)->text().contains("ac-render"));
-    QVERIFY(entries->item(0)->text().contains("2026-12-15") && entries->item(1)->text().contains("2026-11-11"));
-    QVERIFY(entries->item(0)->data(Qt::UserRole) != entries->item(1)->data(Qt::UserRole));
-    QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("Phạm vi một phần") : QStringLiteral("Partial coverage")));
-    QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("cơ sở đã đổi") : QStringLiteral("basis changed")));
+    QVERIFY(!evidence->findChild<QListWidget *>("qualityEvidenceList"));
+    QVERIFY(!evidence->findChild<QComboBox *>("qualityEvidenceSourceSelector"));
+    QVERIFY(hasVisibleText(*evidence, vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")));
     QVERIFY(!hasVisibleText(*evidence, "fixture-quality.log"));
-    auto *technical = evidence->findChild<QToolButton *>("qualityEvidenceTechnical");
-    QVERIFY(technical && !technical->isChecked());
-    technical->click();
-    QVERIFY(hasVisibleText(*evidence, "fixture-quality.log"));
-    QVERIFY(hasVisibleText(*evidence, QString(64, 'c')));
-    technical->click();
-    QVERIFY(!hasVisibleText(*evidence, "fixture-quality.log"));
-    QCOMPARE(split->orientation(), Qt::Horizontal);
-    QVERIFY(screenshot(window, output, "quality-evidence-wide.png"));
-
-    entries->setFocus();
-    QTest::keyClick(entries, Qt::Key_Down);
-    QCOMPARE(entries->currentRow(), 1);
-    QVERIFY(hasVisibleText(*evidence, "2026-11-11T11:00:00Z"));
-    QVERIFY(!evidence->findChild<QToolButton *>("qualityEvidenceTechnical"));
-    window.resize(525, qMin(610, area.height() - 60));
-    QTRY_COMPARE(split->orientation(), Qt::Vertical);
-    QCOMPARE(entries->currentRow(), 1);
-    QVERIFY(evidence->width() <= window.viewport()->width());
-    QVERIFY(entries->parentWidget()->rect().contains(entries->geometry()));
-    QVERIFY(screenshot(window, output, "quality-evidence-narrow.png"));
-    for (auto *button : evidence->findChildren<QPushButton *>("textAction"))
-        if (button->text().contains(vi ? QString::fromUtf8("Tiến độ") : QStringLiteral("Changelog"))) button->click();
+    auto *updates = evidence->findChild<QPushButton *>("qualityProgressUpdates");
+    QVERIFY(updates && updates->menu() && updates->menu()->actions().size() == 2);
+    QVERIFY(updates->menu()->actions().at(1)->text().contains("2026-11-11"));
+    updates->menu()->actions().at(1)->trigger();
     QCOMPARE(route, "Progress");
     QCOMPARE(record, "fixture-plan");
     QCOMPARE(progress, "earlier");
     for (auto *button : evidence->findChildren<QPushButton *>("textAction"))
-        if (button->text().contains(vi ? QString::fromUtf8("Lộ trình") : QStringLiteral("Roadmap"))) button->click();
-    QCOMPARE(route, "Roadmap");
-    QCOMPARE(record, "fixture-plan");
-
-    auto *replacement = makeEvidence({working({earlier, event}), missingBaseline});
-    restoreQualityEvidenceSelection(evidence, replacement);
-    window.setWidget(replacement);
-    QCOMPARE(replacement->findChild<QListWidget *>("qualityEvidenceList")->currentRow(), 0);
-    QVERIFY(hasVisibleText(*replacement, "2026-11-11T11:00:00Z"));
-    auto *selector = replacement->findChild<QComboBox *>("qualityEvidenceSourceSelector");
-    QVERIFY(selector);
-    selector->setCurrentIndex(1);
-    QVERIFY(hasVisibleText(*replacement, vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")));
-    for (auto *button : replacement->findChildren<QPushButton *>("textAction"))
         if (button->isVisible()) button->click();
     QCOMPARE(route, "Settings");
+    QVERIFY(screenshot(window, output, "quality-evidence-wide.png"));
 
     const QJsonObject bound{{"id", "bound-native-check"}, {"originalVerdict", "PASS"}, {"applicability", "applicable"},
         {"criterionIds", QJsonArray{"ac-render"}}, {"sourceRevision", QString(40, 'a')}};
     const QJsonObject report{{"id", "Evidence report"}, {"status", "PASS"},
         {"data", QJsonObject{{"checks", QJsonArray{bound}}, {"baseline", QString(40, 'a')}, {"candidate", QString(40, 'b')}}}};
     auto *comparison = makeEvidence({working({event}), report});
-    restoreQualityEvidenceSelection(replacement, comparison);
     window.setWidget(comparison);
-    QCOMPARE(comparison->findChild<QComboBox *>("qualityEvidenceSourceSelector")->currentIndex(), 1);
-    QVERIFY(!comparison->findChild<QListWidget *>("qualityEvidenceList")->isVisible());
+    window.resize(525, qMin(610, area.height() - 60));
+    auto *split = comparison->findChild<QSplitter *>("qualityComparisonSplit");
+    QVERIFY(split);
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QVERIFY(screenshot(window, output, "quality-evidence-narrow.png"));
     auto *boundList = window.findChild<QListWidget *>("qualityComparisonList");
     QVERIFY(boundList && boundList->count() == 1);
     QCOMPARE(boundList->currentRow(), 0);
@@ -1979,7 +1934,7 @@ void DashboardSupportTest::nativeQualityEvidence()
 
     window.setWidget(makeEvidence({missingBaseline}));
     QVERIFY(!window.findChild<QListWidget *>("qualityEvidenceList"));
-    QVERIFY(hasVisibleText(*window.widget(), vi ? QString::fromUtf8("Chưa có mục bằng chứng") : QStringLiteral("No evidence entries")));
+    QVERIFY(hasVisibleText(*window.widget(), vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")));
     qInfo() << "Quality evidence checked at DPR" << window.devicePixelRatio();
 }
 

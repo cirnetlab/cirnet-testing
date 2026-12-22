@@ -3151,10 +3151,7 @@ void Dashboard::renderPage()
                         }
                     }
                 },
-                [this, key](const QString &query, const QString &record) {
-                    if (key == "Evidence" && query == "Roadmap") openSearchResult(query, record);
-                    else requestDetail(query, record, true);
-                },
+                [this](const QString &query, const QString &record) { requestDetail(query, record, true); },
                 [this](const QString &plan, const QString &progress) {
                     navigate("Progress");
                     focusProgressPlan(workspaceFor("Progress"), plan, progress);
@@ -4251,16 +4248,16 @@ void Dashboard::applyAppearance()
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
         QLabel#badge[severity="critical"] { color: @bad@; }
-        QListWidget#qualityEvidenceList, QListWidget#qualityComparisonList,
+        QListWidget#qualityComparisonList,
         QScrollArea#qualityEvidenceDetail, QWidget#qualityEvidenceSurface {
             background: @panel@; border: 0;
         }
         QFrame#qualityEvidenceApplicability { background: @soft@; border: 1px solid @line@; border-radius: 7px; }
-        QListWidget#qualityEvidenceList::item, QListWidget#qualityComparisonList::item {
+        QListWidget#qualityComparisonList::item {
             border: 0; border-left: 3px solid transparent; border-bottom: 1px solid @line@;
         }
-        QListWidget#qualityEvidenceList::item:hover, QListWidget#qualityComparisonList::item:hover { background: @soft@; }
-        QListWidget#qualityEvidenceList::item:selected, QListWidget#qualityComparisonList::item:selected {
+        QListWidget#qualityComparisonList::item:hover { background: @soft@; }
+        QListWidget#qualityComparisonList::item:selected {
             background: @selection@; border-left-color: @accent@;
         }
         QSplitter::handle { background: transparent; }

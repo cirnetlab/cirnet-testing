@@ -334,14 +334,11 @@ Use **Filters** for dates in UTC. Previously saved result filters continue to
 apply when loaded, and choosing a lifecycle state replaces the saved result
 filter for the current view.
 
-In **Quality evidence**, switch between recorded criterion evidence from the
-development ledger and the comparison report from the local evidence profile.
-Recorded entries show their timestamp, plan revision, and applicability. Open
-the linked update in Progress & Changelog or the plan in Roadmap & Plans.
-Expand **Technical metadata** to see available artifacts and provenance. The
-library covers up to six recent progress records and eight observations per
-record, and identifies partial coverage. If the comparison is **Not configured**,
-open evidence profile settings and supply an exact baseline commit.
+**Quality evidence** displays the comparison report from the local evidence
+profile. If it is **Not configured**, open evidence profile settings and supply
+an exact baseline commit. Use **Open progress update** to jump to a recent
+ledger update that contains recorded evidence. In **Progress & Changelog**,
+expand the recorded evidence to inspect results, applicability, and provenance.
 
 In Run reports, **Filters** contains Exact workload ID and actions to save,
 apply or clear filters. The toolbar indicates when an advanced filter is active.

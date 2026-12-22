@@ -331,14 +331,11 @@ giao diện hiển thị số đếm của các trạng thái đã quan sát đ�
 Khi chọn trạng thái vòng đời, trạng thái đó thay bộ lọc kết quả trong lượt xem
 hiện tại.
 
-Trong **Bằng chứng chất lượng**, chọn bằng chứng tiêu chí đã ghi trong sổ quản
-lý phát triển hoặc báo cáo so sánh từ hồ sơ bằng chứng cục bộ. Mỗi quan sát
-hiển thị thời điểm, phiên bản kế hoạch đã ghi và hiệu lực. Có thể mở đúng cập
-nhật trong Tiến độ và nhật ký hoặc kế hoạch trong Lộ trình và kế hoạch. Mở
-**Thông tin kỹ thuật** để xem hiện vật và nguồn gốc khả dụng. Danh sách chứa
-tối đa sáu bản ghi tiến độ gần đây, tám quan sát mỗi bản ghi và có thông báo
-khi phạm vi chỉ bao phủ một phần. Nếu báo cáo so sánh hiển thị **Chưa cấu hình**,
-mở cài đặt hồ sơ bằng chứng và cung cấp commit cơ sở chính xác.
+**Bằng chứng chất lượng** hiển thị báo cáo so sánh từ hồ sơ bằng chứng cục bộ.
+Nếu báo cáo hiển thị **Chưa cấu hình**, mở cài đặt hồ sơ bằng chứng và cung cấp
+commit cơ sở chính xác. Dùng **Mở bản ghi tiến độ** để đến đúng bản ghi gần đây
+có bằng chứng. Trong **Tiến độ và nhật ký**, mở rộng bằng chứng đã ghi để xem
+kết quả, hiệu lực và nguồn gốc.
 
 Trong Báo cáo lượt chạy, menu **Bộ lọc** chứa ô ID phép kiểm chính xác và các
 thao tác lưu, áp dụng hoặc xóa bộ lọc. Thanh công cụ cho biết khi bộ lọc nâng
@@ -893,4 +890,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 8d6c18c281f7a7c57cc6bdc247fa99690c0884b981528b7b2c49459dee0c200b -->
+<!-- source-sha256: cce8bd451506f2d863738137f3643fcdd8657f6724a42206e91c81e092c062fb -->
