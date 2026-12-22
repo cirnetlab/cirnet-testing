@@ -132,6 +132,9 @@ private slots:
     void progressActivity();
     void checkpointWorkspace_data();
     void checkpointWorkspace();
+    void referenceLibrary_data();
+    void referenceLibrary();
+    void nativeReferenceLibrary();
     void responsiveWhileBackendBusy();
     void loadingIndicatorTracksOperations();
     void boundedProcessQueue();
@@ -1736,17 +1739,20 @@ void DashboardTest::nativeSession()
             QVERIFY(capture("04-quality-light.png"));
         } else if (page == 7) {
             QVERIFY(capture("05-benchmark-light.png"));
-        } else if (page == 9 || page == 10) {
+        } else if (page == 9) {
+            auto *tree = window.findChild<QTreeWidget *>("referenceTree");
+            auto *reader = window.findChild<QTextBrowser *>("referenceMarkdown");
+            QVERIFY(tree && reader);
+            QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(1)->childCount(), 46000);
+            tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+            QTRY_VERIFY_WITH_TIMEOUT(reader->toPlainText().contains("Architecture"), 46000);
+        } else if (page == 10) {
             QVERIFY(documents->count() > 0);
-            filter->setText(page == 9 ? "architecture" : "dec-008.md");
+            filter->setText("dec-008.md");
             QCOMPARE(documents->count(), 1);
             window.findChild<QPushButton *>("related")->click();
-            if (page == 9)
-                QTRY_VERIFY_WITH_TIMEOUT(detail->toPlainText().contains("Architecture"), 46000);
-            else {
-                QTRY_VERIFY_WITH_TIMEOUT(detail->toPlainText().contains("Explicit Context persistence gate"), 46000);
-                QVERIFY(capture("06-archive-light.png"));
-            }
+            QTRY_VERIFY_WITH_TIMEOUT(detail->toPlainText().contains("Explicit Context persistence gate"), 46000);
+            QVERIFY(capture("06-archive-light.png"));
         }
     }
 
@@ -2897,6 +2903,204 @@ void DashboardTest::operationalControls()
     nav->setCurrentRow(6);
     QVERIFY(testing->isVisible());
     QCOMPARE(testing->findChild<QLineEdit *>("verificationProductProfile")->text(), root_.filePath("another-product.json"));
+}
+
+void DashboardTest::referenceLibrary_data()
+{
+    QTest::addColumn<bool>("vietnamese");
+    QTest::newRow("en-light") << false;
+    QTest::newRow("vi-dark") << true;
+}
+
+void DashboardTest::referenceLibrary()
+{
+    QFETCH(bool, vietnamese);
+    const QDir checkout(connection_.repository);
+    const auto marker = checkout.filePath("reference-library-fixture");
+    const auto trace = checkout.filePath("reference-requests.log");
+    const auto cleanup = qScopeGuard([&] { QFile::remove(marker); QFile::remove(trace); });
+    { QFile flag(marker); QVERIFY(flag.open(QIODevice::WriteOnly)); }
+    QSettings preferences(root_.filePath(QString("references-%1.ini").arg(QTest::currentDataTag())), QSettings::IniFormat);
+    preferences.setValue("autoRefresh", false);
+    preferences.setValue("vietnamese", vietnamese);
+    preferences.setValue("appearance/mode", vietnamese ? "dark" : "light");
+    preferences.setValue("fontSize", vietnamese ? 15 : 11);
+    Dashboard window(connection_, preferences);
+    const auto space = window.screen()->availableGeometry().size() - QSize(25, 45);
+    window.resize(QSize(1320, 780).boundedTo(space).expandedTo(QSize(1050, 640)));
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *navigation = window.findChild<QListWidget *>("navigation");
+    navigation->setCurrentRow(9);
+    auto *view = window.findChild<QWidget *>("referenceLibrary");
+    QVERIFY(view);
+    auto *tree = view->findChild<QTreeWidget *>("referenceTree");
+    auto *search = view->findChild<QLineEdit *>("referenceSearch");
+    auto *browser = view->findChild<QTextBrowser *>("referenceMarkdown");
+    auto *splitter = view->findChild<QSplitter *>("referenceSplitter");
+    auto *english = view->findChild<QPushButton *>("referenceEnglish");
+    auto *translation = view->findChild<QPushButton *>("referenceVietnamese");
+    auto *technical = view->findChild<QToolButton *>("referenceTechnical");
+    QVERIFY(tree && search && browser && splitter && english && translation && technical);
+    QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains("Agent instructions"), 10000);
+    QCOMPARE(tree->topLevelItemCount(), 5);
+    for (int i = 0; i < 5; ++i) {
+        QCOMPARE(tree->topLevelItem(i)->childCount(), 1);
+        QVERIFY(!tree->topLevelItem(i)->icon(0).isNull());
+    }
+    auto *architecture = tree->topLevelItem(1)->child(0);
+    auto *verification = tree->topLevelItem(3)->child(0);
+    const auto requests = [&] {
+        QFile file(trace);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    tree->setCurrentItem(architecture);
+    QTRY_VERIFY(browser->toPlainText().contains(vietnamese ? "Chính sách kiến trúc" : "Architecture policy"));
+    if (vietnamese) QVERIFY(translation->isChecked());
+    else QVERIFY(english->isChecked());
+    QVERIFY(browser->isReadOnly() && !browser->openLinks() && !browser->openExternalLinks());
+    QVERIFY(browser->toPlainText().contains("Reference example"));
+    QVERIFY(browser->toPlainText().contains("<img src="));
+    QVERIFY(!browser->toHtml().contains("<img src="));
+    QCOMPARE(browser->document()->resource(QTextDocument::ImageResource, QUrl("file:///local.png"))
+                 .value<QImage>().size(), QSize(1, 1));
+    QVERIFY(!technical->isChecked());
+    technical->click();
+    auto *copySource = view->findChild<QPushButton *>("referenceCopySource");
+    QVERIFY(copySource && copySource->isVisible());
+    if (QGuiApplication::platformName() == "offscreen") {
+        copySource->click();
+        QVERIFY(QApplication::clipboard()->text().contains(connection_.revision));
+        QVERIFY(QApplication::clipboard()->text().contains(QString(64, 'c')));
+    }
+    technical->click();
+    browser->verticalScrollBar()->setValue(60);
+    const int readingPosition = browser->verticalScrollBar()->value();
+    QVERIFY(readingPosition > 0);
+    auto *rules = tree->topLevelItem(2);
+    rules->setExpanded(false);
+    search->setText("VERIFY");
+    QVERIFY(architecture->isHidden());
+    search->setText("verification");
+    QVERIFY(!verification->isHidden());
+    tree->setCurrentItem(verification);
+    QTRY_VERIFY(browser->toPlainText().contains("Verification"));
+    QVERIFY(!translation->isEnabled());
+    if (vietnamese)
+        QVERIFY(view->findChild<QLabel *>("referenceReaderStatus")->text().contains("bản dịch"));
+    search->clear();
+    QVERIFY(!rules->isExpanded());
+    const auto beforeCache = requests();
+    tree->setCurrentItem(architecture);
+    QCOMPARE(browser->verticalScrollBar()->value(), readingPosition);
+    QCOMPARE(requests(), beforeCache);
+
+    auto *refresh = view->findChild<QPushButton *>("referenceRefresh");
+    QVERIFY(refresh);
+    refresh->click();
+    QTRY_VERIFY_WITH_TIMEOUT(requests().size() > beforeCache.size(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains(vietnamese ? "Chính sách kiến trúc" : "Architecture policy"), 10000);
+    QVERIFY(!tree->topLevelItem(2)->isExpanded());
+    QCOMPARE(browser->verticalScrollBar()->value(), readingPosition);
+
+    // Force an uncached slow read after refreshing the other selection.
+    tree->setCurrentItem(tree->topLevelItem(3)->child(0));
+    QTRY_VERIFY(browser->toPlainText().contains("Verification"));
+    const auto beforeRefresh = requests();
+    refresh->click();
+    QTRY_VERIFY_WITH_TIMEOUT(requests().size() > beforeRefresh.size(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains("Verification"), 10000);
+    tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+    english->click();
+    QTRY_VERIFY(requests().endsWith("architecture\n"));
+    tree->setCurrentItem(tree->topLevelItem(3)->child(0));
+    QTest::qWait(650);
+    QVERIFY(browser->toPlainText().contains("Verification"));
+    QVERIFY(!browser->toPlainText().contains("Architecture policy"));
+
+    search->setText("verification");
+    window.findChild<QPushButton *>("workspaceSearch")->click();
+    auto *globalSearch = window.findChild<QLineEdit *>("workspaceSearchInput");
+    auto *results = window.findChild<QListWidget *>("workspaceSearchResults");
+    QVERIFY(globalSearch && results);
+    globalSearch->setText("Global navigation marker");
+    QTRY_VERIFY_WITH_TIMEOUT(results->count() > 0, 10000);
+    results->setCurrentRow(0);
+    QTest::keyClick(globalSearch, Qt::Key_Return);
+    QTRY_VERIFY(browser->toPlainText().contains("Chính sách kiến trúc"));
+    QVERIFY(search->text().isEmpty());
+    QVERIFY(translation->isChecked());
+    QCOMPARE(browser->textCursor().selectedText(), QString("Global navigation marker"));
+
+    const auto screenshots = qEnvironmentVariable("CIRNET_REFERENCE_SCREENSHOTS");
+    if (!screenshots.isEmpty()) {
+        QVERIFY(QGuiApplication::platformName() == "windows");
+        QVERIFY(view->grab().save(QDir(screenshots).filePath(QString("references-%1-%2-wide.png")
+            .arg(QTest::currentDataTag(), qEnvironmentVariable("QT_SCALE_FACTOR")))));
+    }
+    QCOMPARE(splitter->orientation(), Qt::Horizontal);
+    const auto widths = splitter->sizes();
+    QVERIFY(widths[0] > 0 && widths[0] < widths[1]);
+    window.resize(760, 690);
+    QTRY_COMPARE(splitter->orientation(), Qt::Vertical);
+    QVERIFY(tree->width() <= view->width() && browser->width() <= view->width());
+    const auto searchCenter = search->mapTo(view, search->rect().center());
+    const auto refreshCenter = refresh->mapTo(view, refresh->rect().center());
+    QVERIFY(qAbs(searchCenter.y() - refreshCenter.y()) <= 2);
+    QVERIFY(view->rect().contains(refresh->mapTo(view, refresh->rect().bottomRight())));
+    if (!screenshots.isEmpty())
+        QVERIFY(view->grab().save(QDir(screenshots).filePath(QString("references-%1-%2-compact.png")
+            .arg(QTest::currentDataTag(), qEnvironmentVariable("QT_SCALE_FACTOR")))));
+    search->setText("architecture");
+    const auto selected = tree->currentItem();
+    navigation->setCurrentRow(11);
+    navigation->setCurrentRow(9);
+    QCOMPARE(tree->currentItem(), selected);
+    QCOMPARE(search->text(), QString("architecture"));
+    window.close();
+
+    auto changed = connection_;
+    changed.revision = QString(40, 'e');
+    Dashboard newRevision(changed, preferences);
+    newRevision.show();
+    newRevision.findChild<QListWidget *>("navigation")->setCurrentRow(9);
+    auto *newReader = newRevision.findChild<QTextBrowser *>("referenceMarkdown");
+    QVERIFY(newReader);
+    QTRY_VERIFY_WITH_TIMEOUT(newReader->toPlainText().contains("Pinned eeeeeeee"), 10000);
+}
+
+void DashboardTest::nativeReferenceLibrary()
+{
+    const auto output = qEnvironmentVariable("CIRNET_REFERENCE_SCREENSHOTS");
+    const auto path = qEnvironmentVariable("CIRNET_DASHBOARD_REPOSITORY");
+    if (output.isEmpty() || path.isEmpty()) QSKIP("No pinned checkout selected for native reference review.");
+    QCOMPARE(QGuiApplication::platformName(), QString("windows"));
+    const DashboardConnection source{path, qEnvironmentVariable("CIRNET_DASHBOARD_REVISION"),
+        qEnvironmentVariable("CIRNET_DASHBOARD_ENGINE"), qEnvironmentVariable("CIRNET_DASHBOARD_SHELL"), {}, false};
+    for (const bool vi : {false, true}) {
+        QSettings settings(root_.filePath(vi ? "reference-live-vi.ini" : "reference-live-en.ini"), QSettings::IniFormat);
+        settings.setValue("autoRefresh", false);
+        settings.setValue("vietnamese", vi);
+        settings.setValue("appearance/mode", vi ? "dark" : "light");
+        settings.setValue("fontSize", vi ? 15 : 11);
+        Dashboard window(source, settings);
+        window.resize(QSize(1320, 800).boundedTo(window.screen()->availableGeometry().size() - QSize(25, 45)));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.findChild<QListWidget *>("navigation")->setCurrentRow(9);
+        auto *view = window.findChild<QWidget *>("referenceLibrary");
+        QVERIFY(view);
+        auto *tree = view->findChild<QTreeWidget *>("referenceTree");
+        auto *reader = view->findChild<QTextBrowser *>("referenceMarkdown");
+        QVERIFY(tree && reader);
+        QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItem(1)->childCount(), 15000);
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) QVERIFY(tree->topLevelItem(i)->childCount());
+        tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+        QTRY_VERIFY_WITH_TIMEOUT(reader->toPlainText().contains(vi ? "kiến trúc" : "Architecture", Qt::CaseInsensitive), 15000);
+        QVERIFY(view->findChild<QPushButton *>(vi ? "referenceVietnamese" : "referenceEnglish")->isChecked());
+        QVERIFY(view->grab().save(QDir(output).filePath(QString("reference-live-%1-%2.png")
+            .arg(vi ? "vi-dark" : "en-light", qEnvironmentVariable("QT_SCALE_FACTOR")))));
+    }
 }
 
 void DashboardTest::checkpointWorkspace_data()

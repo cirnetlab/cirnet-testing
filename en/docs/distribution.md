@@ -99,6 +99,17 @@ The bundle is for local qualification. Before broader distribution, review
 the exact Qt and toolchain notices, runtime replacement, and corresponding
 source obligations for the kit in use. [Qt LGPL guidance](https://www.qt.io/development/open-source-lgpl-obligations)
 
+## Browse pinned technical references
+
+Open **Rules & Skills** in Dashboard to browse the approved Agent instructions,
+policies, rules, skills and documentation at the configured Git revision.
+Select an entry to load its Markdown. Search matches titles and catalog
+metadata, and global Dashboard search can open a matching passage directly.
+The reader prefers the interface language when available and identifies any
+missing translation. Expand **Source metadata** to copy the local checkout
+path, Git document path, full revision and SHA-256. **Refresh** reloads the
+catalog and selected document at the same pinned revision.
+
 ## Task Continuity
 
 Run `scripts/task-continuity.ps1` and its modules with PowerShell 7 from an

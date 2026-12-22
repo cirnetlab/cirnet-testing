@@ -378,10 +378,11 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
             const auto rows = value.isArray() ? value.toArray() : QJsonArray{value};
             for (const auto &row : rows) {
                 const auto record = row.toObject();
+                if (query == "Rules" && !record.value("available").toBool(true)) continue;
                 const auto path = record.value("path").toString();
                 const auto id = record.value("id").toString(path);
                 if (!id.isEmpty()) records.append({query, id, record.value("title").toString(path.isEmpty() ? id : path),
-                                                   record.value("state").toString()});
+                                                   record.value("state").toString(query == "Rules" ? path : QString{})});
             }
         }
     }

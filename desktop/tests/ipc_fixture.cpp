@@ -427,6 +427,47 @@ int main(int argc, char **argv)
     }
     QJsonArray entries;
     const auto profile = get("-Profile");
+    if (QFileInfo::exists(fixtureRoot.filePath("reference-library-fixture"))) {
+        const auto row = [](const QString &id, const QString &key, const QString &category, const QString &language,
+                            const QString &title, const QString &path, bool available = true) {
+            return QJsonObject{{"id", id}, {"key", key}, {"category", category}, {"language", language},
+                               {"title", title}, {"path", path}, {"available", available}};
+        };
+        const QJsonArray references{
+            row("AGENTS.md", "AGENTS.md", "instructions", "en", "Agent instructions", "AGENTS.md"),
+            row("architecture", "architecture", "policies", "en", "Architecture policy", "en/policies/architecture.md"),
+            row("vi-architecture", "architecture", "policies", "vi", "Chính sách kiến trúc", "vi/policies/architecture.md"),
+            row("coding", "coding", "rules", "en", "Coding rules", "en/rules/coding.md"),
+            row("verification-skill", "verification-skill", "skills", "en", "Verification", "en/skills/verification/SKILL.md"),
+            row("vi-verification-skill", "verification-skill", "skills", "vi", "Kiểm chứng", "vi/skills/verification/SKILL.md", false),
+            row("continuity", "continuity", "docs", "en", "Continuity", "en/docs/task-continuity.md")
+        };
+        if (query == "Rules")
+            entries.append(QJsonObject{{"id", "Technical references"}, {"status", "PASS"}, {"data", references}});
+        if (query == "Document") {
+            const auto id = get("-Record");
+            QFile trace(fixtureRoot.filePath("reference-requests.log"));
+            if (trace.open(QIODevice::Append)) trace.write(id.toUtf8() + '\n');
+            trace.close();
+            if (id == "architecture") QThread::msleep(500);
+            for (const auto &value : references) {
+                const auto reference = value.toObject();
+                if (reference.value("id") != id || !reference.value("available").toBool()) continue;
+                QString markdown = "# " + reference.value("title").toString() + "\n\nPinned " + get("-Revision").left(8)
+                    + "\n\nGlobal navigation marker\n\n| Column | Value |\n| --- | --- |\n| A | B |"
+                      "\n\n```text\nReference example\n```\n\n<img src=\"file:///local.png\">\n";
+                for (int i = 0; i < 40; ++i) markdown += "\nReference paragraph " + QString::number(i) + "\n";
+                entries.append(QJsonObject{{"id", "Committed document"}, {"status", "PASS"},
+                    {"data", QJsonObject{{"text", markdown}, {"path", reference.value("path")}, {"sha256", QString(64, 'c')},
+                                         {"revision", get("-Revision")}}}});
+                break;
+            }
+        }
+        if (query == "SearchDocuments")
+            entries.append(QJsonObject{{"id", "Searchable documents"}, {"status", "PASS"},
+                {"data", QJsonObject{{"documents", QJsonArray{QJsonObject{{"route", "Rules"}, {"id", "vi-architecture"},
+                    {"title", "Chính sách kiến trúc"}, {"text", "Global navigation marker"}}}}}}});
+    }
     if (query == "Overview" && !profile.isEmpty()) {
         if (QFileInfo::exists(profile)) {
             entries.append(QJsonObject{{"id", "Validation"}, {"status", "BLOCKED"}, {"reason", "Engine unavailable"}});

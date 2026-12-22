@@ -74,6 +74,31 @@ try {
     }
 }
 finally { [IO.File]::Delete($legacyProfile) }
+$references = Read-Dashboard Rules
+if ($references.status -cne 'PASS' -or @($references.data | Where-Object { !$_.available }).Count -ne 0) {
+    throw 'Pinned reference catalog is incomplete.'
+}
+foreach ($pair in ($references.data | Group-Object { $_.key })) {
+    if ($pair.Count -ne 2 -or (($pair.Group.language | Sort-Object) -join ',') -cne 'en,vi') {
+        throw "Unpaired pinned reference: $($pair.Name)."
+    }
+}
+foreach ($id in 'AGENTS.md','vi-architecture','verification-skill','vi-verification-skill') {
+    $row = $references.data | Where-Object id -CEQ $id
+    $document = Read-Dashboard Document $id
+    if (!$row -or $document.status -cne 'PASS' -or $document.data.path -cne $row.path -or
+        $document.data.revision -cne $revision -or $document.data.sha256 -cnotmatch '^[0-9a-f]{64}\z' -or
+        !$document.data.text) {
+        throw "Pinned reference identity or contents missing for $id."
+    }
+}
+$forbiddenDocument = Read-Dashboard Document '../AGENTS.md'
+if ($forbiddenDocument.status -cne 'BLOCKED') { throw 'The document reader accepted traversal.' }
+$search = Read-Dashboard SearchDocuments
+if ($search.status -cne 'PASS' -or !($search.data.documents | Where-Object id -CEQ 'vi-architecture') -or
+    !($search.data.documents | Where-Object id -CEQ 'decisions/dec-008.md')) {
+    throw 'Global search omitted available reference or Archive content.'
+}
 $archive = Read-Dashboard Archive
 if (!($archive.data | Where-Object path -CEQ 'decisions/dec-008.md')) { throw 'Imported decision missing.' }
 $unknown = Read-Dashboard Task NV-999
@@ -84,5 +109,5 @@ foreach ($query in 'Step','Execute','Apply','save','publish') {
     & $pwsh @arguments -Revision $revision -Query $query 2>$null
     if ($LASTEXITCODE -eq 0) { throw "Dashboard exposed a write operation ($query)." }
 }
-'PASS committed records, pinned task operation previews, stale-ref/digest rejection, archive and read-only boundary'
+'PASS committed records, pinned operation previews and bilingual references, stale-ref/digest rejection, global search, archive and read-only boundary'
 exit 0

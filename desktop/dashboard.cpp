@@ -18,6 +18,8 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QCache>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QResource>
@@ -54,6 +56,8 @@
 #include <QSortFilterProxyModel>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QTextBlock>
@@ -393,6 +397,525 @@ protected:
             document()->setDefaultFont(font());
         return handled;
     }
+};
+
+
+class ReferenceLibrary final : public QWidget {
+public:
+    ReferenceLibrary(const DashboardConnection &connection, QSettings &preferences, bool vietnamese,
+                     QWidget *parent, std::function<void()> refresh)
+        : QWidget(parent), source_(connection), preferences_(preferences), vietnamese_(vietnamese), reader_(this)
+    {
+        setObjectName("referenceLibrary");
+        setAttribute(Qt::WA_StyledBackground);
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(8);
+
+        auto *toolbar = new QHBoxLayout;
+        toolbar->setContentsMargins(0, 0, 0, 0);
+        toolbar->setSpacing(8);
+        search_ = new QLineEdit;
+        search_->setObjectName("referenceSearch");
+        search_->setClearButtonEnabled(true);
+        search_->setMinimumWidth(145);
+        search_->setMaximumWidth(280);
+        search_->addAction(dashboardMenuIcon(DashboardGlyph::Search, *search_), QLineEdit::LeadingPosition);
+        toolbar->addWidget(search_, 1, Qt::AlignVCenter);
+        toolbar->addStretch(2);
+        pin_ = new QLabel;
+        pin_->setObjectName("meta");
+        toolbar->addWidget(pin_, 0, Qt::AlignVCenter);
+        refresh_ = new QPushButton;
+        refresh_->setObjectName("referenceRefresh");
+        refresh_->setIcon(dashboardMenuIcon(DashboardGlyph::Refresh, *refresh_));
+        toolbar->addWidget(refresh_, 0, Qt::AlignVCenter);
+        layout->addLayout(toolbar);
+        feedback_ = textLabel({}, "referenceCatalogStatus");
+        layout->addWidget(feedback_);
+        noMatches_ = textLabel({}, "referenceCatalogStatus");
+        noMatches_->hide();
+        layout->addWidget(noMatches_);
+        connect(refresh_, &QPushButton::clicked, this, [this, refresh] {
+            rememberPosition();
+            reload_ = true;
+            cache_.clear();
+            reader_.cancel();
+            requested_.clear();
+            refresh();
+        });
+
+        split_ = new QSplitter(Qt::Horizontal);
+        split_->setObjectName("referenceSplitter");
+        split_->setHandleWidth(9);
+        split_->setChildrenCollapsible(false);
+        tree_ = new QTreeWidget;
+        tree_->setObjectName("referenceTree");
+        tree_->header()->setStretchLastSection(true);
+        tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        tree_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        tree_->setExpandsOnDoubleClick(false);
+        split_->addWidget(tree_);
+
+        auto *panel = new QFrame;
+        panel->setObjectName("referenceReaderPanel");
+        auto *body = new QVBoxLayout(panel);
+        body->setContentsMargins(12, 10, 12, 10);
+        body->setSpacing(7);
+        auto *heading = new DashboardControlRow;
+        category_ = textLabel({}, "badge");
+        category_->setWordWrap(false);
+        heading->addWidget(category_);
+        heading->addStretch();
+        english_ = new QPushButton("EN");
+        vietnameseButton_ = new QPushButton("VI");
+        english_->setObjectName("referenceEnglish");
+        vietnameseButton_->setObjectName("referenceVietnamese");
+        for (auto *button : {english_, vietnameseButton_}) {
+            button->setCheckable(true);
+            heading->addWidget(button);
+        }
+        body->addLayout(heading);
+        title_ = textLabel({}, "panelTitle");
+        body->addWidget(title_);
+        readerStatus_ = textLabel({}, "referenceReaderStatus");
+        body->addWidget(readerStatus_);
+        browser_ = new DocumentBrowser;
+        browser_->setObjectName("referenceMarkdown");
+        browser_->setMinimumWidth(0);
+        body->addWidget(browser_, 1);
+
+        technical_ = new QToolButton;
+        technical_->setObjectName("referenceTechnical");
+        technical_->setCheckable(true);
+        technical_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        setDashboardDisclosureIcon(technical_, false);
+        body->addWidget(technical_, 0, Qt::AlignLeft);
+        metadata_ = new QWidget;
+        auto *sourceLayout = new QVBoxLayout(metadata_);
+        sourceLayout->setContentsMargins(2, 0, 2, 0);
+        provenance_ = textLabel({}, "meta");
+        provenance_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        sourceLayout->addWidget(provenance_);
+        copySource_ = new QPushButton;
+        copySource_->setObjectName("referenceCopySource");
+        sourceLayout->addWidget(copySource_, 0, Qt::AlignLeft);
+        body->addWidget(metadata_);
+        metadata_->hide();
+        technical_->hide();
+        connect(technical_, &QToolButton::toggled, this, [this](bool open) {
+            metadata_->setVisible(open && technical_->isVisible());
+            setDashboardDisclosureIcon(technical_, open);
+        });
+        connect(copySource_, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(provenance_->text()); });
+
+        split_->addWidget(panel);
+        layout->addWidget(split_, 1);
+        restoreSplit();
+        connect(split_, &QSplitter::splitterMoved, this, [this] {
+            const auto sizes = split_->sizes();
+            const int total = sizes.value(0) + sizes.value(1);
+            if (total) preferences_.setValue(splitPreference(), qRound(100.0 * sizes[0] / total));
+        });
+
+        connect(search_, &QLineEdit::textChanged, this, [this] { filter(); });
+        connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+            if (!item || !item->parent()) return;
+            const auto key = item->data(0, Qt::UserRole).toString();
+            if (selected_ == key) return;
+            selected_ = key;
+            languageOverride_.clear();
+            highlight_.clear();
+            readSelection();
+        });
+        for (auto *button : {english_, vietnameseButton_}) {
+            connect(button, &QPushButton::clicked, this, [this, button] {
+                languageOverride_ = button == english_ ? "en" : "vi";
+                highlight_.clear();
+                readSelection();
+            });
+        }
+        connect(&reader_, &CoreClient::completed, this, [this](const QJsonObject &reply, const QString &error) {
+            const auto id = std::exchange(requested_, QString{});
+            if (id.isEmpty() || active_.id != id) return;
+            QJsonObject document;
+            QString reason = error;
+            for (const auto &entry : reply.value("sections").toArray()) {
+                const auto section = entry.toObject();
+                if (section.value("id") == "Committed document" && section.value("status") == "PASS")
+                    document = payload(section).toObject();
+                if (reason.isEmpty() && section.value("status") != "PASS") reason = section.value("reason").toString();
+            }
+            static const QRegularExpression sha(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+            if (document.value("path") != active_.path || document.value("revision") != source_.revision ||
+                !sha.match(document.value("sha256").toString()).hasMatch() || !document.value("text").isString()) {
+                render({});
+                readerStatus_->setText(reason.isEmpty() ? copy("Document unavailable at this revision.",
+                                                               "Tài liệu không có tại revision này.") : reason);
+                readerStatus_->show();
+                return;
+            }
+            const auto cost = qMax(1, int(document.value("text").toString().size() * 2 / 1024) + 1);
+            cache_.insert(cacheKey(id), new QJsonObject(document), cost);
+            render(document);
+        });
+        retranslate(vietnamese);
+    }
+
+    void updateCatalog(const QJsonObject &response, const QString &error, bool busy, bool vietnamese)
+    {
+        if (vietnamese != vietnamese_) retranslate(vietnamese);
+        refresh_->setEnabled(!busy);
+        QJsonArray rows;
+        QString issue = error;
+        for (const auto &entry : response.value("sections").toArray()) {
+            const auto section = entry.toObject();
+            if (section.value("id") == "Technical references" && section.value("status") == "PASS") {
+                const auto data = payload(section);
+                rows = data.isArray() ? data.toArray() : data.isObject() ? QJsonArray{data} : QJsonArray{};
+            } else if (issue.isEmpty() && section.value("status") == "BLOCKED") issue = section.value("reason").toString();
+        }
+        feedback_->setText(busy ? copy("Loading pinned references…", "Đang tải danh mục đã ghim…") :
+            !issue.isEmpty() ? issue : rows.isEmpty() ? copy("No pinned references available.", "Chưa có tài liệu đã ghim.") : QString{});
+        feedback_->setVisible(!feedback_->text().isEmpty());
+        if (!busy && (catalog_ != rows || reload_)) {
+            catalog_ = rows;
+            if (std::exchange(reload_, false)) active_ = {};
+            rebuild();
+        }
+    }
+
+    void focusDocument(const QString &id, const QString &highlight)
+    {
+        if (id.isEmpty()) {
+            search_->setFocus();
+            return;
+        }
+        pendingId_ = id;
+        pendingHighlight_ = highlight;
+        selectPending();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        const auto orientation = event->size().width() < 690 ? Qt::Vertical : Qt::Horizontal;
+        if (split_ && split_->orientation() != orientation) {
+            split_->setOrientation(orientation);
+            restoreSplit();
+            QTimer::singleShot(0, tree_, [tree = tree_] {
+                if (auto *item = tree->currentItem(); item && !item->isHidden()) tree->scrollToItem(item);
+            });
+        }
+    }
+
+private:
+    struct Variant { QString id, path, title; bool available = false; };
+    struct Reference { QString category; Variant en, vi; };
+
+    QString copy(const char *english, const char *vietnamese) const
+    {
+        return QString::fromUtf8(vietnamese_ ? vietnamese : english);
+    }
+
+    static QLabel *textLabel(const QString &value, const char *name)
+    {
+        auto *text = new QLabel(value);
+        text->setObjectName(name);
+        text->setTextFormat(Qt::PlainText);
+        text->setWordWrap(true);
+        text->setMinimumWidth(0);
+        return text;
+    }
+
+    QString categoryName(const QString &key) const
+    {
+        if (key == "instructions") return copy("Agent Instructions", "Chỉ dẫn Agent");
+        if (key == "policies") return copy("Policies", "Chính sách");
+        if (key == "rules") return copy("Rules", "Quy tắc");
+        if (key == "skills") return copy("Skills", "Kỹ năng");
+        return copy("Documentation", "Tài liệu");
+    }
+
+    QString splitPreference() const
+    {
+        return split_->orientation() == Qt::Horizontal ? "references/horizontalShare" : "references/verticalShare";
+    }
+
+    void restoreSplit()
+    {
+        const int share = qBound(20, preferences_.value(splitPreference(), 30).toInt(), 65);
+        split_->setSizes({10 * share, 10 * (100 - share)});
+    }
+
+    void retranslate(bool vietnamese)
+    {
+        vietnamese_ = vietnamese;
+        search_->setPlaceholderText(copy("Search documents", "Tìm tài liệu"));
+        search_->setAccessibleName(search_->placeholderText());
+        const auto libraryName = copy("Reference library", "Thư viện tham chiếu");
+        tree_->setHeaderLabel(libraryName);
+        tree_->setAccessibleName(libraryName);
+        const auto revision = source_.revision.left(8);
+        pin_->setText(copy("Pinned · %1", "Đã ghim · %1").arg(revision));
+        pin_->setToolTip(copy("Pinned reference · Read-only", "Tham chiếu đã ghim · Chỉ đọc"));
+        pin_->setAccessibleName(pin_->toolTip() + " · " + revision);
+        refresh_->setText(copy("Refresh", "Làm mới"));
+        english_->setAccessibleName(copy("English", "Tiếng Anh"));
+        vietnameseButton_->setAccessibleName(copy("Vietnamese", "Tiếng Việt"));
+        technical_->setText(copy("Source metadata", "Thông tin nguồn"));
+        copySource_->setText(copy("Copy source metadata", "Sao chép thông tin nguồn"));
+        if (const auto *document = cache_.object(cacheKey(rendered_))) describeSource(*document);
+        rebuild();
+    }
+
+    QString referenceTitle(const Reference &reference) const
+    {
+        if (vietnamese_ && !reference.vi.title.isEmpty()) return reference.vi.title;
+        return !reference.en.title.isEmpty() ? reference.en.title : reference.vi.title;
+    }
+
+    void rebuild()
+    {
+        const QSignalBlocker paused(tree_);
+        const int scroll = tree_->verticalScrollBar()->value();
+        if (search_->text().trimmed().isEmpty()) rememberGroups();
+        byKey_.clear();
+        byId_.clear();
+        for (const auto &value : catalog_) {
+            const auto row = value.toObject();
+            const auto id = row.value("id").toString();
+            const auto path = row.value("path").toString();
+            if (id.isEmpty() || path.isEmpty()) continue;
+            const bool vi = row.value("language") == "vi" || path.startsWith("vi/");
+            const auto key = row.value("key").toString(id.startsWith("vi-") ? id.mid(3) : id);
+            auto &reference = byKey_[key];
+            reference.category = row.value("category").toString(path == "AGENTS.md" || path == "vi/AGENTS.md"
+                                                                 ? QStringLiteral("instructions") : path.section('/', 1, 1));
+            auto &entry = vi ? reference.vi : reference.en;
+            auto title = row.value("title").toString();
+            if (title.isEmpty() || title == path) {
+                auto stem = QFileInfo(path).completeBaseName();
+                if (stem == "SKILL") stem = path.section('/', -2, -2);
+                if (stem.startsWith("cirnet-")) stem.remove(0, 7);
+                title = stem.replace('-', ' ');
+                if (!title.isEmpty()) title[0] = title[0].toUpper();
+            }
+            entry = {id, path, title, row.value("available").toBool(true)};
+            byId_.insert(id, key);
+        }
+
+        tree_->clear();
+        leaves_.clear();
+        const QList<QPair<QString, DashboardGlyph>> categories{
+            {"instructions", DashboardGlyph::Evidence}, {"policies", DashboardGlyph::Shield},
+            {"rules", DashboardGlyph::List}, {"skills", DashboardGlyph::Tools}, {"docs", DashboardGlyph::Book}
+        };
+        for (const auto &[key, glyph] : categories) {
+            auto *group = new QTreeWidgetItem(tree_, {categoryName(key)});
+            group->setData(0, Qt::UserRole, key);
+            group->setFlags(Qt::ItemIsEnabled);
+            auto font = tree_->font();
+            font.setBold(true);
+            group->setFont(0, font);
+            group->setIcon(0, dashboardMenuIcon(glyph, *tree_));
+            QStringList members;
+            for (auto it = byKey_.cbegin(); it != byKey_.cend(); ++it)
+                if (it->category == key) members.append(it.key());
+            std::sort(members.begin(), members.end(), [this](const auto &left, const auto &right) {
+                return QString::localeAwareCompare(referenceTitle(byKey_[left]), referenceTitle(byKey_[right])) < 0;
+            });
+            for (const auto &member : members) {
+                const auto &reference = byKey_[member];
+                auto *item = new QTreeWidgetItem(group, {referenceTitle(reference)});
+                item->setData(0, Qt::UserRole, member);
+                item->setToolTip(0, referenceTitle(reference));
+                leaves_.insert(member, item);
+            }
+            group->setExpanded(expansion_.value(key, true));
+        }
+        filter();
+        if (!selectPending()) {
+            if (!leaves_.contains(selected_)) {
+                selected_.clear();
+                for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+                    const auto *group = tree_->topLevelItem(i);
+                    if (!group->childCount()) continue;
+                    selected_ = group->child(0)->data(0, Qt::UserRole).toString();
+                    break;
+                }
+            }
+            if (auto *item = leaves_.value(selected_)) tree_->setCurrentItem(item);
+            readSelection();
+        }
+        tree_->verticalScrollBar()->setValue(scroll);
+    }
+
+    void rememberGroups()
+    {
+        for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+            const auto *group = tree_->topLevelItem(i);
+            expansion_.insert(group->data(0, Qt::UserRole).toString(), group->isExpanded());
+        }
+    }
+
+    void filter()
+    {
+        const auto query = search_->text().trimmed();
+        if (!filtering_ && !query.isEmpty()) rememberGroups();
+        filtering_ = !query.isEmpty();
+        int visible = 0;
+        for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+            auto *group = tree_->topLevelItem(i);
+            int matches = 0;
+            for (int j = 0; j < group->childCount(); ++j) {
+                auto *item = group->child(j);
+                const auto &row = byKey_[item->data(0, Qt::UserRole).toString()];
+                const auto terms = QStringList{row.en.title, row.vi.title, row.en.path, row.vi.path,
+                                               row.en.id, row.vi.id, group->text(0)}.join(' ');
+                const bool match = terms.contains(query, Qt::CaseInsensitive);
+                item->setHidden(!match);
+                matches += match;
+            }
+            group->setHidden(!matches);
+            group->setExpanded(filtering_ || expansion_.value(group->data(0, Qt::UserRole).toString(), true));
+            visible += matches;
+        }
+        noMatches_->setText(copy("No matching documents", "Không có tài liệu phù hợp"));
+        noMatches_->setVisible(filtering_ && !visible && !catalog_.isEmpty());
+    }
+
+    bool selectPending()
+    {
+        const auto selected = byId_.value(pendingId_);
+        if (selected.isEmpty()) return false;
+        const auto id = std::exchange(pendingId_, {});
+        const auto &reference = byKey_[selected];
+        selected_ = selected;
+        languageOverride_ = reference.vi.id == id ? "vi" : "en";
+        highlight_ = std::exchange(pendingHighlight_, {});
+        auto *item = leaves_.value(selected);
+        if (item->isHidden() || item->parent()->isHidden()) search_->clear();
+        item->parent()->setExpanded(true);
+        const QSignalBlocker paused(tree_);
+        tree_->setCurrentItem(item);
+        tree_->scrollToItem(item);
+        readSelection();
+        return true;
+    }
+
+    QString cacheKey(const QString &id) const { return source_.revision + '@' + id; }
+
+    void rememberPosition()
+    {
+        if (!rendered_.isEmpty()) positions_.insert(rendered_, browser_->verticalScrollBar()->value());
+    }
+
+    void readSelection()
+    {
+        const auto reference = byKey_.value(selected_);
+        const auto desired = languageOverride_.isEmpty() ? (vietnamese_ ? "vi" : "en") : languageOverride_;
+        const bool missing = desired == "vi" ? !reference.vi.available : !reference.en.available;
+        const auto &entry = desired == "vi" ? (missing ? reference.en : reference.vi) : (missing ? reference.vi : reference.en);
+        category_->setText(selected_.isEmpty() ? QString{} : categoryName(reference.category));
+        category_->setVisible(!selected_.isEmpty());
+        english_->setEnabled(reference.en.available);
+        vietnameseButton_->setEnabled(reference.vi.available);
+        english_->setToolTip(reference.en.available ? QString{} : copy("English reference unavailable", "Không có tài liệu tiếng Anh"));
+        vietnameseButton_->setToolTip(reference.vi.available ? QString{} : copy("Vietnamese translation unavailable", "Chưa có bản dịch tiếng Việt"));
+        english_->setChecked(entry.available && entry.id == reference.en.id);
+        vietnameseButton_->setChecked(entry.available && entry.id == reference.vi.id);
+        translationMissing_ = missing && entry.available
+            ? (desired == "vi" ? vietnameseButton_->toolTip() : english_->toolTip()) : QString{};
+        const auto title = entry.title.isEmpty() ? referenceTitle(reference) : entry.title;
+        title_->setText(title.isEmpty() ? copy("Select a reference", "Chọn tài liệu tham chiếu") : title);
+
+        if (active_.id == entry.id && active_.path == entry.path && (requested_ == entry.id || rendered_ == entry.id)
+            && entry.available) {
+            updateReaderStatus(translationMissing_, requested_ == entry.id);
+            if (!highlight_.isEmpty() && rendered_ == entry.id) highlightCurrent();
+            return;
+        }
+        rememberPosition();
+        reader_.cancel();
+        requested_.clear();
+        active_ = entry;
+        render({});
+        if (!entry.available) {
+            updateReaderStatus(selected_.isEmpty() ? QString{} : copy("Document unavailable at this revision.",
+                                                                    "Tài liệu không có tại revision này."), false);
+            return;
+        }
+        if (const auto *cached = cache_.object(cacheKey(entry.id))) {
+            render(*cached);
+            return;
+        }
+        requested_ = entry.id;
+        updateReaderStatus(translationMissing_, true);
+        reader_.request(source_, "Document", entry.id);
+    }
+
+    void updateReaderStatus(const QString &message, bool loading)
+    {
+        const auto loadingText = loading ? copy("Loading document…", "Đang tải tài liệu…") : QString{};
+        readerStatus_->setText(message.isEmpty() ? loadingText : loading ? loadingText + ' ' + message : message);
+        readerStatus_->setVisible(!readerStatus_->text().isEmpty());
+    }
+
+    void highlightCurrent()
+    {
+        if (highlight_.isEmpty()) return;
+        browser_->moveCursor(QTextCursor::Start);
+        if (!browser_->find(std::exchange(highlight_, {}))) browser_->verticalScrollBar()->setValue(positions_.value(rendered_));
+    }
+
+    void describeSource(const QJsonObject &document)
+    {
+        provenance_->setText(document.isEmpty() ? QString{} : QStringList{
+            copy("Checkout", "Thư mục checkout") + " · " + QDir::toNativeSeparators(source_.repository),
+            copy("Path", "Đường dẫn") + " · " + active_.path,
+            copy("Revision", "Revision") + " · " + source_.revision,
+            "SHA-256 · " + document.value("sha256").toString()}.join('\n'));
+    }
+
+    void render(const QJsonObject &document)
+    {
+        rendered_ = document.isEmpty() ? QString{} : active_.id;
+        const auto markdown = document.value("text").toString();
+        title_->setVisible(!markdown.startsWith("# "));
+        browser_->markdown(markdown);
+        technical_->setVisible(!document.isEmpty());
+        metadata_->setVisible(!document.isEmpty() && technical_->isChecked());
+        describeSource(document);
+        if (!document.isEmpty()) {
+            updateReaderStatus(translationMissing_, false);
+            browser_->verticalScrollBar()->setValue(positions_.value(rendered_));
+            highlightCurrent();
+        }
+    }
+
+    DashboardConnection source_;
+    QSettings &preferences_;
+    bool vietnamese_, filtering_ = false, reload_ = false;
+    CoreClient reader_;
+    QCache<QString, QJsonObject> cache_{2048};
+    QJsonArray catalog_;
+    QHash<QString, Reference> byKey_;
+    QHash<QString, QString> byId_;
+    QHash<QString, QTreeWidgetItem *> leaves_;
+    QHash<QString, bool> expansion_;
+    QHash<QString, int> positions_;
+    Variant active_;
+    QString selected_, languageOverride_, requested_, rendered_, pendingId_, pendingHighlight_, highlight_, translationMissing_;
+    QLineEdit *search_;
+    QLabel *pin_, *feedback_, *noMatches_, *category_, *title_, *readerStatus_, *provenance_;
+    QPushButton *refresh_, *english_, *vietnameseButton_, *copySource_;
+    QToolButton *technical_;
+    QWidget *metadata_;
+    QSplitter *split_ = nullptr;
+    QTreeWidget *tree_;
+    DocumentBrowser *browser_;
 };
 
 void paintNavigationGlyph(QPainter &painter, int index, const QColor &ink)
@@ -911,7 +1434,10 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated, this, [this] {
         if (refresh_->isVisible())
             refresh_->click();
-        else if (pageKey() == "Roadmap" || pageKey() == "ArchivePlanning") {
+        else if (pageKey() == "Rules") {
+            if (auto *reload = surface_->currentWidget()->findChild<QPushButton *>("referenceRefresh"); reload && reload->isEnabled())
+                reload->click();
+        } else if (pageKey() == "Roadmap" || pageKey() == "ArchivePlanning") {
             if (auto *reload = surface_->currentWidget()->findChild<QPushButton *>("planReload"); reload && reload->isVisible())
                 reload->click();
         }
@@ -924,7 +1450,7 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
             filter_->selectAll();
             return;
         }
-        for (const auto *name : {"activitySearch", "repositorySearch", "toolSearch", "verificationHistorySearch", "progressSearch", "planSearch"}) {
+        for (const auto *name : {"activitySearch", "repositorySearch", "toolSearch", "verificationHistorySearch", "progressSearch", "planSearch", "referenceSearch"}) {
             for (auto *search : surface_->currentWidget()->findChildren<QLineEdit *>(name)) {
                 if (!search->isVisible()) continue;
                 search->setFocus();
@@ -1144,7 +1670,7 @@ QString Dashboard::pageKey() const
 bool Dashboard::usesRecords() const
 {
     const auto key = pageKey();
-    return key == "Tasks" || key == "Rules" || key == "Archive";
+    return key == "Tasks" || key == "Archive";
 }
 
 bool Dashboard::hasConnection() const
@@ -1161,7 +1687,7 @@ void Dashboard::showPage(int index)
         pageFilters_[previousPage_] = filter_->text();
         pageSelections_[previousPage_] = selectedId_;
         pageStates_[previousPage_] = stateFilter_->currentData().toString();
-        if (previousPage_ == "Tasks" || previousPage_ == "Rules" || previousPage_ == "Archive") {
+        if (previousPage_ == "Tasks" || previousPage_ == "Archive") {
             const auto prefix = "workspace/recordFilters/" + previousPage_;
             workspacePreferences_.setValue(prefix + "/text", pageFilters_.value(previousPage_));
             workspacePreferences_.setValue(prefix + "/state", pageStates_.value(previousPage_));
@@ -1223,7 +1749,12 @@ void Dashboard::updateSearchContext()
 
 void Dashboard::openSearchResult(const QString &route, const QString &id, const QString &highlight)
 {
-    if (route == "Tasks" || route == "Rules" || route == "Archive") {
+    if (route == "Rules" && !connection_.fixture && hasConnection()) {
+        navigate(route);
+        if (auto *workspace = workspaceFor(route)) static_cast<ReferenceLibrary *>(workspace)->focusDocument(id, highlight);
+        return;
+    }
+    if (route == "Tasks" || route == "Archive") {
         pendingRecordRoute_ = id.isEmpty() ? QString{} : route;
         pendingRecordId_ = id;
         pendingHighlight_ = highlight;
@@ -2196,6 +2727,8 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             tabs->addTab(activity_, label("Run monitoring", "Theo dõi lượt chạy"));
             if (!connection_.profile.isEmpty()) tabs->setCurrentIndex(1);
             page = tabs;
+        } else if (key == "Rules") {
+            page = new ReferenceLibrary(connection_, workspacePreferences_, vietnamese_, surface_, [this] { refresh(true); });
         } else if (key == "Continuity") {
             page = makeCheckpointWorkspace(connection_.repository, workspacePreferences_, surface_,
                 [this] { refresh(true); },
@@ -2300,6 +2833,9 @@ void Dashboard::renderPage()
         if (key == "Continuity")
             updateCheckpointWorkspace(workspace, responses_.value(key), queryErrors_.value(key),
                                       activeQuery_ == key || requests_.contains(key), vietnamese_);
+        if (key == "Rules")
+            static_cast<ReferenceLibrary *>(workspace)->updateCatalog(responses_.value(key), queryErrors_.value(key),
+                activeQuery_ == key || requests_.contains(key), vietnamese_);
         surface_->setCurrentWidget(workspace);
         if (key != "Overview" && (!snapshotPages_.contains(key) || visibleActivity())) return;
     }
@@ -2521,7 +3057,7 @@ void Dashboard::readRecords()
     records_.clear();
     recordsUnavailable_.clear();
     const auto sections = responses_.value(key).value("sections").toArray();
-    const QString sectionId = tasks ? "Tasks" : key == "Rules" ? "Technical references" : "Imported records";
+    const QString sectionId = tasks ? "Tasks" : "Imported records";
     QStringList statuses;
     for (const auto &entry : sections) {
         const auto section = entry.toObject();
@@ -3005,7 +3541,7 @@ void Dashboard::updateChrome()
     search_->setPages(searchPages, vietnamese_);
     const bool scopedWorkspace = key == "Repositories" || key == "Tools" || key == "Roadmap" ||
                                  key == "Quality" || key == "Benchmark" || key == "ArchivePlanning"
-                                 || (key == "Continuity" && !connection_.fixture);
+                                 || ((key == "Continuity" || key == "Rules") && !connection_.fixture);
     const bool showCore = key != "Settings" && hasConnection() && !scopedWorkspace;
     const bool independent = visibleActivity();
     const bool showWorking = showsCurrentDevelopment();
@@ -3027,6 +3563,10 @@ void Dashboard::updateChrome()
     if (key == "Continuity" && !connection_.fixture)
         updateCheckpointWorkspace(workspaces_.value(key), responses_.value(key), queryErrors_.value(key),
                                   activeQuery_ == key || requests_.contains(key), vietnamese_);
+    if (key == "Rules" && !connection_.fixture)
+        if (auto *workspace = workspaces_.value(key))
+            static_cast<ReferenceLibrary *>(workspace)->updateCatalog(responses_.value(key), queryErrors_.value(key),
+                activeQuery_ == key || requests_.contains(key), vietnamese_);
     refresh_->setText(loading ? label("Cancel refresh", "Hủy làm mới") : label("Refresh", "Làm mới"));
     refresh_->setToolTip(loading ? label("Cancel the current refresh (F5)", "Hủy lượt làm mới hiện tại (F5)")
                                  : label("Refresh the current view (F5)", "Làm mới màn hình hiện tại (F5)"));
@@ -3246,7 +3786,8 @@ void Dashboard::applyAppearance()
 
     QString style = QString::fromLatin1(R"(
         QMainWindow, QWidget#canvas, QScrollArea, QWidget#dashboardViewport, QWidget#dashboardContent,
-        QWidget#dashboardSettings, QWidget#progressView, QWidget#dashboardCardsSurface { background: @canvas@; }
+        QWidget#dashboardSettings, QWidget#progressView, QWidget#dashboardCardsSurface,
+        QWidget#referenceLibrary { background: @canvas@; }
         QWidget { color: @ink@; font-size: @interfaceSize@; }
         QAbstractItemView { outline: 0; }
         QAbstractItemView::item { border: 1px solid transparent; }
@@ -3285,6 +3826,21 @@ void Dashboard::applyAppearance()
         QListWidget#checkpointList::item { padding: 8px 6px; border: 0; border-bottom: 1px solid @line@; }
         QListWidget#checkpointList::item:hover { background: @soft@; }
         QListWidget#checkpointList::item:selected { background: @selection@; color: @selectionInk@; }
+        QTreeWidget#referenceTree, QFrame#referenceReaderPanel {
+            background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QTreeWidget#referenceTree QHeaderView::section {
+            background: @panel@; color: @ink@; border: 0; border-bottom: 1px solid @line@;
+            padding: 8px 10px; font-weight: 650;
+        }
+        QTreeWidget#referenceTree::item { padding: 5px 4px; border: 0; }
+        QTreeWidget#referenceTree::item:hover { background: @soft@; }
+        QTreeWidget#referenceTree::item:selected { background: @selection@; color: @selectionInk@; }
+        QTextBrowser#referenceMarkdown { background: @panel@; color: @ink@; border: 0; }
+        QLabel#referenceCatalogStatus, QLabel#referenceReaderStatus { color: @muted@; }
+        QPushButton#referenceEnglish:checked, QPushButton#referenceVietnamese:checked {
+            background: @selection@; color: @selectionInk@; border-color: @accent@;
+        }
         QFrame#progressDetails, QListWidget#progressUpdates {
             background: @panel@; border: 1px solid @line@; border-radius: 8px;
         }
@@ -3310,11 +3866,12 @@ void Dashboard::applyAppearance()
         }
         QLabel#progressSection, QLabel#progressFieldLabel { color: @ink@; font-weight: 650; }
         QListWidget#progressUpdates { color: @ink@; }
-        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical, QToolButton#checkpointTechnical {
+        QToolButton#progressEvidenceToggle, QToolButton#progressTechnical, QToolButton#checkpointTechnical,
+        QToolButton#referenceTechnical {
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus, QToolButton#progressTechnical:focus,
-        QToolButton#checkpointTechnical:focus { border-color: @focus@; }
+        QToolButton#checkpointTechnical:focus, QToolButton#referenceTechnical:focus { border-color: @focus@; }
         QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
         QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
         QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }

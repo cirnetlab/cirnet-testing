@@ -92,6 +92,17 @@ Gói phục vụ kiểm chứng cục bộ. Trước khi phân phối rộng hơ
 Qt và toolchain, khả năng thay thế runtime và nghĩa vụ cung cấp mã nguồn tương
 ứng của bộ công cụ đang dùng. [Hướng dẫn LGPL của Qt](https://www.qt.io/development/open-source-lgpl-obligations)
 
+## Tra cứu tài liệu kỹ thuật đã ghim
+
+Mở **Quy tắc và kỹ năng** trong Dashboard để tra cứu chỉ dẫn Agent, chính
+sách, quy tắc, kỹ năng và tài liệu đã duyệt tại revision Git đang dùng.
+Chọn một mục để tải Markdown. Ô tìm kiếm lọc theo tiêu đề và thông tin
+danh mục. Tìm kiếm toàn cục có thể mở trực tiếp đoạn văn tương ứng.
+Trình đọc ưu tiên ngôn ngữ giao diện khi có bản tương ứng và báo khi thiếu
+bản dịch. Mở **Thông tin nguồn** để sao chép đường dẫn checkout cục bộ,
+đường dẫn tài liệu trong Git, revision đầy đủ và SHA-256. **Làm mới** tải lại
+danh mục và tài liệu đang chọn tại cùng revision đã ghim.
+
 ## Task Continuity
 
 Chạy `scripts/task-continuity.ps1` cùng các module bằng PowerShell 7 từ checkout
@@ -860,4 +871,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 0d5f1e22c4af963828964b4505e1d6bf8da1acff8da853f4e2d5db53523eee94 -->
+<!-- source-sha256: cc80ac64f0f50aea016a0ce054e959ed178a4e911ef090d11454ac6fc8867cbc -->

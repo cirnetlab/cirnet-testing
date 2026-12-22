@@ -348,23 +348,40 @@ function Read-Continuity {
     }
 }
 
-$references = @{
-    'AGENTS.md'='AGENTS.md'
-    'architecture'='en/policies/architecture.md'
-    'coding'='en/rules/coding.md'
-    'continuity'='en/docs/task-continuity.md'
-    'management'='en/docs/development-management.md'
-    'distribution'='en/docs/distribution.md'
-    'vi-architecture'='vi/policies/architecture.md'
-    'vi-coding'='vi/rules/coding.md'
-    'vi-continuity'='vi/docs/task-continuity.md'
-    'vi-management'='vi/docs/development-management.md'
-    'vi-distribution'='vi/docs/distribution.md'
-    'continuity-skill'='en/skills/cirnet-task-continuity/SKILL.md'
-    'verification-skill'='en/skills/cirnet-verification/SKILL.md'
-    'structure-skill'='en/skills/cirnet-repository-structure/SKILL.md'
-    'documentation-skill'='en/skills/cirnet-documentation-sync/SKILL.md'
+$technicalReferences = [ordered]@{
+    'AGENTS.md'=@('AGENTS.md', 'CIRNET Common Agent Rules', 'Quy tắc chung cho Agent CIRNET')
+    'architecture'=@('en/policies/architecture.md', 'Architecture policy', 'Chính sách kiến trúc')
+    'coding'=@('en/rules/coding.md', 'Coding rules', 'Quy tắc viết mã')
+    'continuity'=@('en/docs/task-continuity.md', 'Task Continuity', 'Tiếp nối nhiệm vụ')
+    'management'=@('en/docs/development-management.md', 'Development Management', 'Quản lý phát triển')
+    'distribution'=@('en/docs/distribution.md', 'Distribution', 'Phân phối')
+    'continuity-skill'=@('en/skills/cirnet-task-continuity/SKILL.md', 'Task Continuity', 'Tiếp nối nhiệm vụ')
+    'verification-skill'=@('en/skills/cirnet-verification/SKILL.md', 'Verification', 'Kiểm chứng')
+    'structure-skill'=@('en/skills/cirnet-repository-structure/SKILL.md', 'Repository Structure', 'Cấu trúc kho mã')
+    'documentation-skill'=@('en/skills/cirnet-documentation-sync/SKILL.md', 'Documentation Synchronization', 'Đồng bộ tài liệu')
 }
+
+$references = [ordered]@{}
+foreach ($id in $technicalReferences.Keys) {
+    $path, $english, $vietnamese = $technicalReferences[$id]
+    $category = if ($id -ceq 'AGENTS.md') { 'instructions' } else { $path.Split('/')[1] }
+    $translation = if ($category -ceq 'instructions') { 'vi/AGENTS.md' } else { 'vi/' + $path.Substring(3) }
+    $references[$id] = @{ id=$id; key=$id; path=$path; title=$english; category=$category; language='en' }
+    $references["vi-$id"] = @{ id="vi-$id"; key=$id; path=$translation; title=$vietnamese; category=$category; language='vi' }
+}
+
+function Read-TechnicalReferences {
+    $paths = @($references.Values | ForEach-Object path)
+    $tree = Invoke-ContinuityGit $Repository (@('ls-tree','-r',$Revision,'--') + $paths)
+    $blobs = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($line in $tree.Text.Split("`n")) {
+        if ($line -cmatch '^100(?:644|755) blob [a-f0-9]{40,64}\t(.+)$') { [void]$blobs.Add($Matches[1]) }
+    }
+    foreach ($reference in $references.Values) {
+        $reference + @{ available=$blobs.Contains($reference.path) }
+    }
+}
+
 
 function Get-ArchiveDocuments($Import) {
     foreach ($item in $Import.files.Values) {
@@ -413,7 +430,7 @@ function Read-SearchBlobBatch($Entries) {
 
 function Read-SearchDocuments {
     $catalog = @(foreach ($key in @($references.Keys | Sort-Object)) {
-        @{ route='Rules'; id=$key; path=$references[$key]; title=$references[$key] }
+        @{ route='Rules'; id=$key; path=$references[$key].path; title=$references[$key].title }
     })
     $incomplete = $false
     try {
@@ -449,7 +466,7 @@ function Read-SearchDocuments {
 }
 
 function Read-Document {
-    if ($references.ContainsKey($Record)) { return Read-Blob $references[$Record] }
+    if ($references.Contains($Record)) { return Read-Blob $references[$Record].path }
     if ($Record -cmatch '^(?:NV|DEC|ISSUE)-[0-9]{3}\z' -or $Record -cin @('project-state.md','roadmap.md')) {
         return Get-RecordSource $Record
     }
@@ -559,7 +576,7 @@ try {
         }
         'Rules' {
             Get-Section 'Technical references' {
-                foreach ($key in @($references.Keys | Sort-Object)) { @{ id=$key; path=$references[$key] } }
+                Read-TechnicalReferences
             }
         }
         'Archive' {
