@@ -2036,9 +2036,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
                 auto *layout = new QVBoxLayout(container);
                 layout->setContentsMargins(0, 0, 0, 0);
             }
-            const auto openProgress = [this](const QString &plan, const QString &id) {
+            const auto openProgress = [this](const QString &plan) {
                 navigate("Progress");
-                focusProgressUpdate(workspaceFor("Progress"), plan, id);
+                focusProgressPlan(workspaceFor("Progress"), plan);
             };
             auto *planning = makePlanningWorkspace(connection_, vietnamese_, preferences_, container, changed,
                                                     recovery, synchronizeSnapshot, openProgress);
@@ -3200,6 +3200,19 @@ void Dashboard::applyAppearance()
             background: @soft@; border: 1px solid @line@; border-radius: 8px;
         }
         QDialog#planGitDialog { background: @canvas@; }
+        QFrame#planningSyncCard {
+            background: @panel@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QLabel#planningSyncStatus, QLabel#planningSyncCount { font-weight: 650; color: @ink@; }
+        QLabel#planningSyncBlockers { background: @soft@; color: @warn@; padding: 8px; border-radius: 8px; }
+        QToolButton#planMoreFilters, QWidget#planDetailView QToolButton {
+            background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 6px;
+            padding: @controlPadding@;
+        }
+        QToolButton#planMoreFilters:hover, QWidget#planDetailView QToolButton:hover { background: @selection@; }
+        QToolButton#planMoreFilters:checked, QWidget#planDetailView QToolButton:checked { background: @soft@; }
+        QToolButton#planMoreFilters:focus, QWidget#planDetailView QToolButton:focus { border-color: @focus@; }
+
         QTreeWidget#planGroupedList {
             background: @panel@; border: 1px solid @line@; border-radius: 6px;
             selection-background-color: @selection@; selection-color: @selectionInk@; show-decoration-selected: 1;

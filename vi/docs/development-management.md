@@ -75,14 +75,18 @@ phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. 
 
 ### Lưu trữ, xóa mềm và khôi phục hồ sơ kế hoạch
 
-Trong **Mọi hồ sơ**, lộ trình và mốc nằm trên các kế hoạch độc lập. Đường
-nhánh nối hồ sơ cha với hồ sơ con. Dùng mũi tên bên cạnh nhánh để mở hoặc
-thu gọn. Nhấp đúp vào hồ sơ hoặc nhấn Enter hay Space trên dòng đang chọn
-để mở chi tiết. Tìm kiếm mở các nhánh cha của kế hoạch phù hợp. Làm
-mới giữ mục đang chọn, vị trí cuộn và các nhánh đã mở. Dùng tab loại hồ sơ
-và các bộ lọc kho mã, trạng thái phát triển, trạng thái kế hoạch để thu hẹp
-danh sách. Tên ngắn và định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung
-một mục lọc. Kế hoạch toàn tổ chức có phạm vi riêng.
+Lộ trình và kế hoạch dùng một cây hồ sơ với bộ lọc **Mọi loại hồ sơ**.
+Kế hoạch độc lập xuất hiện cùng cây phân cấp. Bấm mũi tên để mở hoặc thu
+gọn nhánh. Bấm hồ sơ hoặc nhấn Enter hay Space để mở chi tiết. Tìm kiếm
+và bộ lọc giữ các hồ sơ cha của kết quả phù hợp. Làm mới giữ mục chọn, vị
+trí cuộn và các nhánh đã mở thủ công. **Bộ lọc và sắp xếp** chứa các tùy
+chọn trạng thái phát triển, trạng thái kế hoạch và thứ tự. Tên ngắn và
+định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung một mục lọc.
+
+Lộ trình có trang **Mốc**, còn mốc có trang **Kế hoạch phát triển**. Kế
+hoạch có tab **Yêu cầu và tiêu chí** và liên kết tới **Tiến độ và nhật ký**
+của kế hoạch. Mọi loại hồ sơ đều có **Lịch sử phiên bản**. Tab tổng quan
+tách riêng quan hệ hồ sơ, tài liệu tham chiếu và thông tin kỹ thuật.
 
 Lộ trình và kế hoạch dùng chung trạng thái phát triển từ sổ quản lý với
 Tổng quan phát triển. **Đã kiểm chứng** yêu cầu bằng chứng PASS còn áp dụng
@@ -142,7 +146,7 @@ Mã nguồn và hồ sơ phát triển dùng chung nhánh chuẩn `master`.
 `management/development-plans.json` lưu lộ trình, mốc, kế hoạch, lịch sử
 phiên bản và các mục tiến độ theo ngày tạo thành changelog. Dashboard và
 tác nhân chạy độc lập sửa ledger cục bộ trong worktree `master` đã duyệt.
-Tab Đồng bộ Git và `SyncStatus` hiển thị trạng thái cục bộ cùng revision
+**Đồng bộ kế hoạch** và `SyncStatus` hiển thị trạng thái cục bộ cùng revision
 `origin/master` quan sát gần nhất.
 
 1. Gọi `PreviewPublication` với `{"operation":"commit","recordIds":["plan-1"]}`
@@ -814,4 +818,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 05b18508251c2a3f88741769432f0d31b3c27199944cc15a378fc298dfe716b2 -->
+<!-- source-sha256: 7e76e497f9e9bbe269a3a6b81617e1b20fcbcca347b7f488257df36b146f9fff -->

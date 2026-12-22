@@ -559,7 +559,6 @@ QString evidenceBasisReason(Copy copy, const QJsonObject &evidence)
     return {};
 }
 
-enum PlanningTab { AllRecords, Roadmaps, Milestones, Plans };
 enum PlanningColumn { RecordColumn, RepositoryColumn, DevelopmentColumn, ActionColumn };
 enum PlanningRole { RecordIdRole = Qt::UserRole, MetadataRole, RankRole, DevelopmentRole, PlanningIconRole };
 
@@ -570,16 +569,14 @@ public:
     }
 };
 
-enum PlanningIcon { LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon, PlanIcon, ActionsIcon };
+enum PlanningIcon { RoadmapIcon, MilestoneIcon, PlanIcon, ActionsIcon };
 
 void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, const QColor &ink)
 {
     // Use a shared stroke and view box in both the filter bar and the tree.
     static constexpr std::array paths{
-        "M2 7 10 2l8 5-8 5z M2 10l8 5 8-5 M2 13l8 5 8-5",
         "M2 4l5-2 6 2 5-2v14l-5 2-6-2-5 2z M7 2v14 M13 4v14",
         "M4 18V2 M4 4c5-5 8 4 13 0v9c-5 4-8-5-13 0",
-        "M6 5h12 M6 10h12 M6 15h12 M2 5h.1 M2 10h.1 M2 15h.1",
         "M6 4H4v14h12V4h-2 M7 2h6v4H7z M7 10h6 M7 14h6",
         "M4 10h.1 M10 10h.1 M16 10h.1"
     };
@@ -600,8 +597,7 @@ void paintPlanningIcon(QPainter *painter, const QRect &area, PlanningIcon icon, 
         painter->drawPixmap(area, pixmap);
     } else {
         // The minimal Qt installation may omit the SVG image plugin.
-        static constexpr std::array fallback{DashboardGlyph::Layers, DashboardGlyph::Book, DashboardGlyph::Calendar,
-            DashboardGlyph::List, DashboardGlyph::Evidence};
+        static constexpr std::array fallback{DashboardGlyph::Book, DashboardGlyph::Calendar, DashboardGlyph::Evidence};
         if (icon != ActionsIcon) dashboardOutlineIcon(fallback[icon], ink).paint(painter, area);
         else {
             painter->save();
@@ -618,101 +614,6 @@ QColor planningInk(const QWidget *widget, const char *name, const QColor &surfac
     const auto ink = widget->window()->property(name).value<QColor>();
     return ink.isValid() && DashboardColorContrast::contrastRatio(surface, ink) >= 4.5 ? ink : fallback;
 }
-
-class PlanningTabs final : public QTabBar {
-public:
-    PlanningTabs() { setMouseTracking(true); }
-
-    void setRecordTab(int index, const QString &label, int records) {
-        const auto number = QString::number(records);
-        setTabData(index, QStringList{label, number});
-        setTabText(index, label + "  " + number);
-    }
-
-protected:
-    QSize tabSizeHint(int index) const override {
-        auto strong = font();
-        strong.setWeight(QFont::DemiBold);
-        const QFontMetrics metrics(strong);
-        const auto data = tabData(index).toStringList();
-        return {62 + metrics.horizontalAdvance(data.value(0))
-                    + metrics.horizontalAdvance(QString(qMax(qsizetype(3), data.value(1).size()), QLatin1Char('0'))),
-                metrics.height() + 20};
-    }
-
-    void paintEvent(QPaintEvent *) override {
-        static constexpr std::array icons{LayersIcon, RoadmapIcon, MilestoneIcon, PlansIcon};
-        const auto colors = palette();
-        const auto panel = window()->property("planningPanel").value<QColor>();
-        const auto soft = window()->property("planningSoft").value<QColor>();
-        const auto accent = window()->property("dashboardChartAccent").value<QColor>();
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(window()->property("planningDivider").value<QColor>());
-        painter.setBrush(panel);
-        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 7, 7);
-        painter.setClipRect(rect().adjusted(1, 1, -1, -1));
-        for (int i = 0; i < count(); ++i) {
-            const auto tab = tabRect(i);
-            if (!tab.intersects(rect())) continue;
-            const auto data = tabData(i).toStringList();
-            const bool selected = i == currentIndex();
-            const auto face = tab.adjusted(3, 3, -3, -3);
-            const auto surface = selected || i == hovered_ ? soft : panel;
-            const auto text = colors.color(QPalette::Text);
-            const auto ink = selected ? planningInk(this, "dashboardChartAccent", surface, text) : text;
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(surface);
-            painter.drawRoundedRect(face, 5, 5);
-            if (selected) {
-                painter.setBrush(accent);
-                painter.drawRoundedRect(QRect(face.left() + 6, face.bottom() - 1, face.width() - 12, 2), 1, 1);
-            }
-            if (selected && hasFocus()) {
-                painter.setPen(accent);
-                painter.setBrush(Qt::NoBrush);
-                painter.drawRoundedRect(face.adjusted(1, 0, -1, -2), 5, 5);
-            }
-            const auto y = tab.center().y();
-            paintPlanningIcon(&painter, QRect(tab.left() + 12, y - 8, 16, 16), icons[i], ink);
-            auto heading = font();
-            heading.setWeight(QFont::DemiBold);
-            painter.setFont(heading);
-            painter.setPen(ink);
-            const auto label = data.value(0);
-            const int labelWidth = QFontMetrics(heading).horizontalAdvance(label);
-            const int left = tab.left() + 36;
-            painter.drawText(QRect(left, tab.top(), labelWidth, tab.height()), Qt::AlignVCenter, label);
-            const auto number = data.value(1);
-            const int numberWidth = painter.fontMetrics().horizontalAdvance(number) + 10;
-            const int height = painter.fontMetrics().height() + 2;
-            const QRect count(left + labelWidth + 8, y - height / 2, numberWidth, height);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(selected ? panel : soft);
-            painter.drawRoundedRect(count, 4, 4);
-            painter.setPen(ink);
-            painter.drawText(count, Qt::AlignCenter, number);
-        }
-    }
-
-    void mouseMoveEvent(QMouseEvent *event) override {
-        const auto tab = tabAt(event->position().toPoint());
-        if (tab != hovered_) {
-            hovered_ = tab;
-            update();
-        }
-        QTabBar::mouseMoveEvent(event);
-    }
-
-    void leaveEvent(QEvent *event) override {
-        hovered_ = -1;
-        update();
-        QTabBar::leaveEvent(event);
-    }
-
-private:
-    int hovered_ = -1;
-};
 
 QFont planningBadgeFont(QFont font)
 {
@@ -1060,7 +961,7 @@ class PlanningWorkspace final : public QWidget {
 public:
     PlanningWorkspace(const DashboardConnection &source, Copy copy, QSettings &preferences, QWidget *parent,
                       std::function<void()> changed, bool recovery, std::function<void()> snapshotChanged,
-                      std::function<void(const QString &, const QString &)> openProgress)
+                      std::function<void(const QString &)> openProgress)
         : QWidget(parent), source_(source), copy_(copy), preferences_(preferences), changed_(std::move(changed)),
           snapshotChanged_(std::move(snapshotChanged)), openProgress_(std::move(openProgress)), recovery_(recovery)
     {
@@ -1130,7 +1031,11 @@ public:
         }
         rebuildRoadmap();
         if (!detailResult_.isEmpty()) renderDetail();
-        if (syncDialog_) syncDialog_->setWindowTitle(copy_("Git synchronization", "Đồng bộ Git"));
+        if (syncDialog_) {
+            syncDialog_->setWindowTitle(copy_("Planning Sync", "Đồng bộ kế hoạch"));
+            renderSyncStatus();
+            syncControls();
+        }
         if (!recovery_) fitPlanningColumns();
     }
 
@@ -1146,6 +1051,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
         if (!catalog_) return;
+        fitDetailColumns();
         if (!recovery_) {
             // Measure after the layout applies the new viewport geometry and font.
             QTimer::singleShot(0, this, &PlanningWorkspace::fitPlanningColumns);
@@ -1205,7 +1111,7 @@ private:
         actions->setObjectName("planToolbar");
         actions->setSpacing(6);
         actions->addStretch();
-        syncOpen_ = button(actions, copy_("Git synchronization", "Đồng bộ Git"), "planGit");
+        syncOpen_ = button(actions, copy_("Planning Sync", "Đồng bộ kế hoạch"), "planGit");
         reload_ = button(actions, copy_("Refresh", "Làm mới"), "planReload");
         add_ = button(actions, copy_("+ New", "+ Thêm"), "planNew", true);
         purge_ = button(actions, copy_("Permanently delete selected", "Xóa vĩnh viễn mục đã chọn"), "planPermanentDelete");
@@ -1225,47 +1131,62 @@ private:
         repositoryFilter_->setObjectName("planRepositoryFilter");
         repositoryFilter_->setMinimumContentsLength(12);
         filters->addWidget(repositoryFilter_);
+        typeFilter_ = new DashboardComboBox;
+        typeFilter_->setObjectName(recovery_ ? "planRecoveryKind" : "planTypeFilter");
+        typeFilter_->setAccessibleName(copy_("Record type", "Loại hồ sơ"));
+        typeFilter_->addItem(copy_("All types", "Mọi loại hồ sơ"));
+        typeFilter_->addItem(copy_("Roadmaps", "Lộ trình"), "roadmap");
+        typeFilter_->addItem(copy_("Milestones", "Mốc"), "milestone");
+        typeFilter_->addItem(copy_("Development plans", "Kế hoạch phát triển"), "plan");
+        filters->addWidget(typeFilter_);
+        auto *secondary = new DashboardControlRow;
+        secondary->setSpacing(7);
         stateFilter_ = new DashboardComboBox;
         stateFilter_->setObjectName("planStatusFilter");
         stateFilter_->setAccessibleName(copy_("Filter by development status", "Lọc theo trạng thái phát triển"));
         stateFilter_->addItem(copy_("Development status", "Trạng thái phát triển"));
         for (const auto *state : {"not-started", "in-progress", "blocked", "implemented", "verified", "reverification-needed", "unverified"})
             stateFilter_->addItem(progressName(state), QString::fromLatin1(state));
-        filters->addWidget(stateFilter_);
+        secondary->addWidget(stateFilter_);
         approvalFilter_ = new DashboardComboBox;
         approvalFilter_->setObjectName("planApprovalFilter");
         approvalFilter_->setAccessibleName(copy_("Filter by planning state", "Lọc theo trạng thái kế hoạch"));
         approvalFilter_->addItem(copy_("Planning state", "Trạng thái kế hoạch"));
         approvalFilter_->addItem(approvalName("draft"), "draft");
         approvalFilter_->addItem(approvalName("approved"), "approved");
-        filters->addWidget(approvalFilter_);
+        secondary->addWidget(approvalFilter_);
         stateFilter_->setVisible(!recovery_);
         approvalFilter_->setVisible(!recovery_);
-        if (recovery_) {
-            recoveryKind_ = new DashboardComboBox;
-            recoveryKind_->setObjectName("planRecoveryKind");
-            recoveryKind_->addItem(copy_("All record types", "Mọi loại hồ sơ"));
-            recoveryKind_->addItem(copy_("Roadmaps", "Lộ trình"), "roadmap");
-            recoveryKind_->addItem(copy_("Milestones", "Mốc"), "milestone");
-            recoveryKind_->addItem(copy_("Plans", "Kế hoạch"), "plan");
-            filters->addWidget(recoveryKind_);
-        }
         sort_ = new DashboardComboBox;
         sort_->setObjectName("planSort");
         sort_->setAccessibleName(copy_("Sort records", "Sắp xếp hồ sơ"));
         sort_->addItem(copy_("Plan order", "Thứ tự kế hoạch"));
         sort_->addItem(copy_("Title A to Z", "Tiêu đề A đến Z"), "title");
         sort_->addItem(copy_("Recently saved", "Lưu gần đây"), "latest");
-        filters->addWidget(sort_);
-        layout->addLayout(filters);
-        tabs_ = new PlanningTabs;
-        tabs_->setObjectName("planListTabs");
-        tabs_->setAccessibleName(copy_("Record type", "Loại hồ sơ"));
-        tabs_->setExpanding(false);
-        tabs_->setUsesScrollButtons(true);
-        for (int i = AllRecords; i <= Plans; ++i) tabs_->addTab({});
-        layout->addWidget(tabs_);
-        tabs_->setVisible(!recovery_);
+        secondary->addWidget(sort_);
+        secondary->addStretch();
+        if (recovery_) {
+            layout->addLayout(filters);
+            layout->addLayout(secondary);
+        } else {
+            moreFilters_ = new QToolButton;
+            moreFilters_->setObjectName("planMoreFilters");
+            moreFilters_->setCheckable(true);
+            moreFilters_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            setDashboardDisclosureIcon(moreFilters_, false);
+            filters->addWidget(moreFilters_);
+            layout->addLayout(filters);
+            auto *options = new QWidget;
+            auto *optionsLayout = new QVBoxLayout(options);
+            optionsLayout->setContentsMargins(0, 0, 0, 0);
+            optionsLayout->addLayout(secondary);
+            layout->addWidget(options);
+            options->hide();
+            connect(moreFilters_, &QToolButton::toggled, options, [this, options](bool expanded) {
+                options->setVisible(expanded);
+                setDashboardDisclosureIcon(moreFilters_, expanded);
+            });
+        }
         catalog_ = new PlanningTree(!recovery_);
         catalog_->setObjectName("planGroupedList");
         catalog_->setColumnCount(4);
@@ -1325,8 +1246,7 @@ private:
         debounce->setInterval(100);
         connect(search_, &QLineEdit::textChanged, debounce, qOverload<>(&QTimer::start));
         connect(debounce, &QTimer::timeout, this, &PlanningWorkspace::rebuildRoadmap);
-        connect(tabs_, &QTabBar::currentChanged, this, &PlanningWorkspace::rebuildRoadmap);
-        for (auto *filter : {repositoryFilter_, stateFilter_, approvalFilter_, recoveryKind_, sort_}) {
+        for (auto *filter : {repositoryFilter_, stateFilter_, approvalFilter_, typeFilter_, sort_}) {
             if (filter) connect(filter, &QComboBox::currentIndexChanged, this, &PlanningWorkspace::rebuildRoadmap);
         }
         connect(catalog_, &QTreeWidget::itemSelectionChanged, this, [this] {
@@ -1369,9 +1289,11 @@ private:
         layout->addWidget(detailMeta_);
         detailTabs_ = new QTabWidget;
         detailTabs_->setObjectName("planDetailTabs");
+        detailTabs_->setUsesScrollButtons(false);
+        detailTabs_->setElideMode(Qt::ElideRight);
         int tab = 0;
         for (const auto &name : {copy_("Overview", "Tổng quan"), copy_("Requirements", "Yêu cầu"),
-                                  copy_("Acceptance criteria", "Tiêu chí nghiệm thu"), copy_("History", "Lịch sử")}) {
+                                  copy_("Revision history", "Lịch sử phiên bản")}) {
             detailSections_[tab] = planningScroll(detailTabs_, "");
             detailTabs_->addTab(detailSections_[tab++], name);
         }
@@ -1485,35 +1407,60 @@ private:
     void buildGitDialog() {
         syncDialog_ = new QDialog(this);
         syncDialog_->setObjectName("planGitDialog");
-        syncDialog_->setWindowTitle(copy_("Git synchronization", "Đồng bộ Git"));
+        syncDialog_->setWindowTitle(copy_("Planning Sync", "Đồng bộ kế hoạch"));
         auto *syncLayout = new QVBoxLayout(syncDialog_);
-        syncLayout->setSizeConstraint(QLayout::SetFixedSize);
-        syncState_ = caption(copy_("Refresh to read the latest local Git state.", "Làm mới để đọc trạng thái Git cục bộ."));
-        syncState_->setObjectName("planningSyncStatus");
-        syncState_->setMaximumWidth(600);
-        syncLayout->addWidget(syncState_);
+        syncLayout->setContentsMargins(14, 14, 14, 14);
+        syncLayout->setSpacing(9);
+        syncDialog_->setSizeGripEnabled(true);
+        syncDialog_->resize(qBound(360, window()->width() - 64, 640), 1);
+
+        auto *header = new QHBoxLayout;
+        auto *icon = new QLabel;
+        icon->setPixmap(dashboardOutlineIcon(DashboardGlyph::Progress, palette().color(QPalette::WindowText)).pixmap(22, 22));
+        header->addWidget(icon, 0, Qt::AlignTop);
+        auto *heading = new QVBoxLayout;
+        heading->addWidget(caption(copy_("Planning Sync", "Đồng bộ kế hoạch"), "panelTitle"));
+        heading->addWidget(caption(QFileInfo(source_.repository).fileName() + " · master"));
+        header->addLayout(heading, 1);
+        syncLayout->addLayout(header);
+
+        syncBlockers_ = caption({}, "planningSyncBlockers");
+        syncBlockers_->hide();
+        syncLayout->addWidget(syncBlockers_);
+        auto *summary = new DashboardControlRow;
+        summary->setSpacing(8);
+        const auto summaryCard = [summary](const QString &title, const char *name) {
+            auto *frame = new QFrame;
+            frame->setObjectName("planningSyncCard");
+            auto *body = new QVBoxLayout(frame);
+            body->setContentsMargins(10, 8, 10, 8);
+            body->addWidget(caption(title));
+            auto *value = caption(QStringLiteral("—"), name);
+            body->addWidget(value);
+            summary->addWidget(frame, 1);
+            return value;
+        };
+        syncCount_ = summaryCard(copy_("Pending planning records", "Hồ sơ kế hoạch chờ commit"), "planningSyncCount");
+        syncState_ = summaryCard(copy_("Publication status", "Trạng thái công bố"), "planningSyncStatus");
+        syncLayout->addLayout(summary);
+
         pending_ = new QListWidget;
         pending_->setObjectName("planningPendingRecords");
         pending_->setAccessibleName(copy_("Records to include in the publication commit", "Hồ sơ sẽ đưa vào commit công bố"));
-        pending_->setMaximumHeight(140);
+        pending_->setMaximumHeight(130);
         syncLayout->addWidget(pending_);
         pending_->hide();
         syncEmpty_ = caption(copy_("No local planning changes to select.", "Không có thay đổi kế hoạch cục bộ để chọn."));
         syncEmpty_->setObjectName("planningSyncEmpty");
         syncEmpty_->hide();
         syncLayout->addWidget(syncEmpty_);
-        auto *syncActions = new DashboardControlRow;
-        syncRefresh_ = button(syncActions, copy_("Refresh local Git state", "Làm mới trạng thái Git cục bộ"), "planningSyncRefresh");
-        syncCommit_ = button(syncActions, copy_("Preview master commit", "Xem trước commit vào master"), "planningPreviewCommit");
-        syncPush_ = button(syncActions, copy_("Preview push to master", "Xem trước push lên master"), "planningPreviewPush");
-        syncActions->addStretch();
-        syncLayout->addLayout(syncActions);
+
         auto *details = new QToolButton;
         details->setObjectName("planningGitDetails");
         details->setCheckable(true);
         details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         setDashboardDisclosureIcon(details, false);
-        details->setText(copy_("Git details", "Chi tiết Git"));
+        details->setText(copy_("Technical details", "Chi tiết kỹ thuật"));
         syncLayout->addWidget(details, 0, Qt::AlignLeft);
         syncDetails_ = textArea(true, "planningPublicationPreview");
         syncLayout->addWidget(syncDetails_);
@@ -1522,21 +1469,28 @@ private:
         connect(details, &QToolButton::toggled, this, [this, details](bool expanded) {
             setDashboardDisclosureIcon(details, expanded);
             syncDetails_->setVisible(expanded);
-            syncDialog_->layout()->activate();
+            fitSyncDialog();
         });
+
+        auto *actions = new DashboardControlRow;
+        actions->setSpacing(7);
+        syncRefresh_ = button(actions, copy_("Refresh status", "Làm mới trạng thái"), "planningSyncRefresh");
+        syncCommit_ = button(actions, copy_("Preview master commit", "Xem trước commit vào master"), "planningPreviewCommit");
+        syncPush_ = button(actions, copy_("Preview push to master", "Xem trước push lên master"), "planningPreviewPush");
+        syncApply_ = button(actions, {}, "planningApplyPublication", true);
+        actions->addStretch();
+        auto *close = button(actions, copy_("Close", "Đóng"), "planGitClose");
+        syncLayout->addLayout(actions);
         connect(syncCommit_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
         connect(syncPush_, &QPushButton::clicked, details, [details] { details->setChecked(true); });
-        auto *applyRow = new DashboardControlRow;
-        applyRow->addStretch();
-        syncApply_ = button(applyRow, copy_("Apply reviewed preview", "Áp dụng bản xem trước đã duyệt"), "planningApplyPublication", true);
-        syncLayout->addLayout(applyRow);
-        auto *close = button(applyRow, copy_("Close", "Đóng"), "planGitClose");
         connect(close, &QPushButton::clicked, syncDialog_, &QDialog::reject);
         connect(syncRefresh_, &QPushButton::clicked, this, [this] { synchronize("SyncStatus"); });
         connect(pending_, &QListWidget::itemChanged, this, [this] {
             syncPreview_ = {};
-            syncDetails_->clear();
+            syncDetails_->setPlainText(synchronizationDetails(syncStatus_));
+            renderSyncStatus();
             syncControls();
+            fitSyncDialog();
         });
         connect(syncCommit_, &QPushButton::clicked, this, [this] {
             auto ids = selectedRecords();
@@ -1547,11 +1501,14 @@ private:
             synchronize("PreviewPublication", {{"operation", "push"}});
         });
         connect(syncApply_, &QPushButton::clicked, this, [this] {
+            if (busy_ || syncPreview_.value("fingerprint").toString().isEmpty()) return;
             const auto operation = syncPreview_.value("operation").toString();
             const auto question = operation == "push"
                 ? copy_("Push the exact reviewed commits to origin/master?", "Push đúng các commit đã duyệt lên origin/master?")
                 : copy_("Commit only the reviewed planning records on master?", "Commit đúng hồ sơ kế hoạch đã duyệt vào master?");
-            if (QMessageBox::question(syncDialog_, copy_("Confirm Git operation", "Xác nhận thao tác Git"), question,
+            const auto title = operation == "push" ? copy_("Confirm planning push", "Xác nhận push kế hoạch")
+                : copy_("Confirm planning commit", "Xác nhận commit kế hoạch");
+            if (QMessageBox::question(syncDialog_, title, question,
                                       QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
                 QJsonObject request{{"operation", operation}, {"fingerprint", syncPreview_.value("fingerprint")}, {"confirmOwner", true}};
                 if (operation == "commit")
@@ -1723,26 +1680,53 @@ QString kindName(const QString &kind) const {
             .arg(kindName(record.value("kind").toString()), record.value("id").toString(),
                  QString::number(metadata.value("revisionNumber").toInt()),
                  planningStatus));
-        std::array<QVBoxLayout *, 4> content{};
-        for (int i = 0; i < 4; ++i) {
+        const auto kind = record.value("kind").toString();
+        const bool plan = kind == "plan";
+        const auto childLabel = kind == "roadmap" ? copy_("Milestones", "Mốc")
+            : copy_("Development plans", "Kế hoạch phát triển");
+        detailTabs_->setTabText(0, copy_("Overview", "Tổng quan"));
+        detailTabs_->setTabText(1, plan ? copy_("Requirements && criteria", "Yêu cầu và tiêu chí") : childLabel);
+        detailTabs_->setTabText(2, copy_("Revision history", "Lịch sử phiên bản"));
+
+        std::array<QVBoxLayout *, 3> content{};
+        for (int i = 0; i < int(content.size()); ++i) {
             content[i] = static_cast<QVBoxLayout *>(detailSections_[i]->widget()->layout());
             replaceChildren(content[i]);
         }
-        auto *overview = content[0];
-        detailLine(overview, copy_("Repository", "Kho mã"), record.value("repository").toString());
+        const auto [overview, context] = detailColumns(content[0]);
+        overview->addWidget(caption(copy_("Record overview", "Tổng quan hồ sơ"), "panelTitle"));
         detailLine(overview, copy_("Description", "Mô tả"), record.value("description").toString());
+        detailLine(overview, copy_("Repository", "Kho mã"), record.value("repository").toString());
         detailLine(overview, copy_("Scope", "Phạm vi"), record.value("scope") == "repository"
             ? copy_("Repository", "Kho mã") : copy_("Organization", "Tổ chức"));
-        detailLine(overview, copy_("Exact revision", "Revision đầy đủ"), record.value("revision").toString());
-        detailLine(overview, copy_("Implementation paths", "Đường dẫn triển khai"), valuesText(record.value("paths").toArray(), "\n"));
         detailLine(overview, copy_("Priority", "Ưu tiên"), record.value("priority").toString());
-        detailLine(overview, copy_("Checkpoint key", "Khóa checkpoint"), record.value("checkpointKey").toString());
-        auto *references = disclosure(overview, copy_("References && dependencies", "Tham chiếu và phụ thuộc"), "planDetailReferences");
-        relatedRecord(references, record.value("parentId").toString());
-        for (const auto &id : record.value("dependencies").toArray()) relatedRecord(references, id.toString());
-        for (const auto &other : std::as_const(planningRecords_))
-            if (other.value("parentId") == record.value("id") && other.value("lifecycle").toString("active") == "active")
-                relatedRecord(references, other.value("id").toString());
+
+        const auto id = record.value("id").toString();
+        if (plan && openProgress_) {
+            auto *progress = button(overview, copy_("Open Progress && Changelog", "Mở Tiến độ và nhật ký"), "planProgressLink");
+            overview->setAlignment(progress, Qt::AlignLeft);
+            connect(progress, &QPushButton::clicked, this, [this, id] { openProgress_(id); });
+        }
+        if (!plan) {
+            auto *children = button(overview, childLabel, "planChildrenLink");
+            overview->setAlignment(children, Qt::AlignLeft);
+            connect(children, &QPushButton::clicked, detailTabs_, [this] { detailTabs_->setCurrentIndex(1); });
+        }
+        auto *technical = disclosure(overview, copy_("Technical metadata", "Thông tin kỹ thuật"), "planDetailTechnical");
+        detailLine(technical, copy_("Exact revision", "Revision đầy đủ"), record.value("revision").toString());
+        detailLine(technical, copy_("Implementation paths", "Đường dẫn triển khai"), valuesText(record.value("paths").toArray(), "\n"));
+        detailLine(technical, copy_("Checkpoint key", "Khóa checkpoint"), record.value("checkpointKey").toString());
+        if (!technical->count()) detailLine(technical, {}, copy_("No technical metadata recorded.", "Chưa ghi thông tin kỹ thuật."));
+
+        context->addWidget(caption(copy_("Relationships", "Quan hệ hồ sơ"), "panelTitle"));
+        QStringList relationships;
+        const auto parent = record.value("parentId").toString();
+        if (!parent.isEmpty()) relationships << parent;
+        for (const auto &dependency : record.value("dependencies").toArray()) relationships << dependency.toString();
+        relationships.removeDuplicates();
+        for (const auto &related : std::as_const(relationships)) relatedRecord(context, related);
+        if (relationships.isEmpty()) detailLine(context, {}, copy_("No parent or dependencies.", "Không có hồ sơ cha hoặc phụ thuộc."));
+        auto *references = disclosure(context, copy_("Document references", "Tài liệu tham chiếu"), "planDetailReferences");
         const auto specification = record.value("specificationPath").toString();
         const auto description = record.value("specification").toString();
         if (description != specification) detailLine(references, copy_("Specification", "Đặc tả"), description);
@@ -1767,27 +1751,30 @@ QString kindName(const QString &kind) const {
             detailLine(source, QStringLiteral("SHA-256"), reference.value("sha256").toString());
         }
         if (references->count() == 0)
-            detailLine(references, {}, copy_("No related records or references.", "Chưa có hồ sơ liên quan hoặc tham chiếu."));
-        for (int i = 1; i <= 2; ++i) {
-            const auto rows = record.value(i == 1 ? "requirements" : "acceptanceCriteria").toArray();
-            for (const auto &value : rows) {
-                const auto row = value.toObject();
-                detailLine(content[i], row.value("id").toString(), row.value("text").toString());
-                detailLine(content[i], {}, valuesText(row.value("requirementIds").toArray()));
-                if (row.value("referencePaths").isArray())
-                    detailLine(content[i], copy_("Evidence references", "Tham chiếu bằng chứng"),
-                               row.value("referencePaths").toArray().isEmpty() ? copy_("None", "Không có")
-                                   : valuesText(row.value("referencePaths").toArray()));
-                if (i == 2) {
-                    for (const auto &issue : detailResult_.value("planMetric").toObject().value("criteriaIssues").toArray()) {
-                        if (issue.toObject().value("criterionId") == row.value("id"))
-                            detailLine(content[i], {}, evidenceBasisReason(copy_, issue.toObject()));
-                    }
-                }
-            }
-            if (rows.isEmpty()) detailLine(content[i], {}, copy_("No entries recorded.", "Chưa có mục nào được ghi."));
+            detailLine(references, {}, copy_("No document references.", "Chưa có tài liệu tham chiếu."));
+        overview->addStretch();
+        context->addStretch();
+        if (!plan) {
+            content[1]->addWidget(caption(childLabel, "panelTitle"));
+            QStringList children;
+            for (const auto &other : std::as_const(planningRecords_))
+                if (other.value("parentId") == id && other.value("lifecycle").toString("active") == "active")
+                    children << other.value("id").toString();
+            children.sort();
+            for (const auto &child : std::as_const(children)) relatedRecord(content[1], child);
+            if (children.isEmpty()) detailLine(content[1], {}, copy_("No active child records.", "Không có hồ sơ con đang hoạt động."));
         }
-        auto *history = content[3];
+        const auto requirements = record.value("requirements").toArray();
+        const auto criteria = record.value("acceptanceCriteria").toArray();
+        if (plan || !requirements.isEmpty() || !criteria.isEmpty()) {
+            auto *sections = plan ? content[1] : disclosure(content[1],
+                copy_("Requirements && criteria", "Yêu cầu và tiêu chí"), "planGroupCriteria");
+            const auto [requirementsColumn, criteriaColumn] = detailColumns(sections);
+            renderCriteria(requirementsColumn, copy_("Requirements", "Yêu cầu"), requirements, {});
+            renderCriteria(criteriaColumn, copy_("Acceptance criteria", "Tiêu chí nghiệm thu"), criteria,
+                detailResult_.value("planMetric").toObject().value("criteriaIssues").toArray());
+        }
+        auto *history = content[2];
         detailLine(history, copy_("Current revision", "Phiên bản hiện tại"), planningDateLabel(metadata.value("savedAt").toString(), zone));
         const auto versions = detailResult_.value("history").toArray();
         for (int i = versions.size() - 1; i >= 0; --i) {
@@ -1819,29 +1806,47 @@ QString kindName(const QString &kind) const {
                  {"changedCriteria", copy_("Changed criteria", "Tiêu chí đã đổi")},
                  {"removedCriteria", copy_("Removed criteria", "Tiêu chí đã xóa")}})
             detailLine(history, label, valuesText(amendment.value(field).toArray()));
-        const auto progress = detailResult_.value("progress").toArray();
-        history->addWidget(caption(copy_("Development updates", "Cập nhật phát triển"), "panelTitle"));
-        if (progress.isEmpty()) detailLine(history, {}, copy_("No progress recorded.", "Chưa ghi tiến độ."));
-        for (const auto &value : progress) {
-            const auto event = value.toObject();
-            const auto entry = event.value("entry").toObject();
-            const auto plan = event.value("planId").toString();
-            const auto id = entry.value("id").toString();
-            const auto date = planningDateLabel(event.value("recordedAt").toString(), zone);
-            const auto summary = entry.value("summary").toString().simplified();
-            if (!openProgress_ || plan.isEmpty() || id.isEmpty()) {
-                detailLine(history, date, summary);
-                continue;
-            }
-            detailLine(history, date, summary);
-            auto *link = button(history, copy_("Open update in Progress && Changelog", "Mở cập nhật trong Tiến độ và nhật ký"), "planProgressLink");
-            history->setAlignment(link, Qt::AlignLeft);
-            link->setAccessibleName(copy_("Open development update: %1", "Mở cập nhật phát triển: %1").arg(summary));
-            connect(link, &QPushButton::clicked, this, [this, plan, id] { openProgress_(plan, id); });
-        }
         for (auto *layout : content) layout->addStretch();
+        fitDetailColumns();
     }
 
+    void fitDetailColumns() {
+        const bool wide = width() >= QFontMetrics(font()).horizontalAdvance(QString(76, QLatin1Char('n')));
+        for (auto *columns : findChildren<QBoxLayout *>("planDetailColumns"))
+            columns->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
+
+    std::pair<QVBoxLayout *, QVBoxLayout *> detailColumns(QVBoxLayout *owner) {
+        auto *panel = new QWidget;
+        auto *columns = new QBoxLayout(QBoxLayout::TopToBottom, panel);
+        columns->setObjectName("planDetailColumns");
+        columns->setContentsMargins(0, 0, 0, 0);
+        columns->setSpacing(16);
+        auto *first = new QVBoxLayout;
+        auto *second = new QVBoxLayout;
+        columns->addLayout(first, 3);
+        columns->addLayout(second, 2);
+        owner->addWidget(panel);
+        return {first, second};
+    }
+
+    void renderCriteria(QVBoxLayout *column, const QString &heading, const QJsonArray &entries, const QJsonArray &issues) {
+        column->addWidget(caption(heading, "panelTitle"));
+        if (entries.isEmpty()) detailLine(column, {}, copy_("No entries recorded.", "Chưa có mục nào được ghi."));
+        for (const auto &value : entries) {
+            const auto row = value.toObject();
+            detailLine(column, row.value("id").toString(), row.value("text").toString());
+            detailLine(column, {}, valuesText(row.value("requirementIds").toArray()));
+            if (row.value("referencePaths").isArray())
+                detailLine(column, copy_("Evidence references", "Tham chiếu bằng chứng"),
+                           row.value("referencePaths").toArray().isEmpty() ? copy_("None", "Không có")
+                               : valuesText(row.value("referencePaths").toArray()));
+            for (const auto &issue : issues)
+                if (issue.toObject().value("criterionId") == row.value("id"))
+                    detailLine(column, {}, evidenceBasisReason(copy_, issue.toObject()));
+        }
+        column->addStretch();
+    }
 
     void showRoadmapMenu(const QString &id, const QPoint &globalPosition) {
         if (busy_ || !planningRecords_.contains(id)) return;
@@ -2039,20 +2044,24 @@ QString kindName(const QString &kind) const {
     }
 
     void rebuildRoadmap() {
-        const auto mode = tabs_->currentIndex();
+        const auto type = typeFilter_->currentData().toString();
         const bool archived = recovery_;
         const auto search = search_->text().trimmed();
         const auto repoFilter = repositoryFilter_->currentData().toString();
-        const bool planFilters = !archived && (mode == AllRecords || mode == Plans);
+        const bool planFilters = !archived && (type.isEmpty() || type == "plan");
         stateFilter_->setVisible(planFilters);
         approvalFilter_->setVisible(planFilters);
         const auto stateFilter = planFilters ? stateFilter_->currentData().toString() : QString{};
         const auto approval = planFilters ? approvalFilter_->currentData().toString() : QString{};
-        const auto recoveryKind = recoveryKind_ ? recoveryKind_->currentData().toString() : QString{};
         const auto sort = sort_->currentData().toString();
+        if (moreFilters_) {
+            const int applied = int(!stateFilter.isEmpty()) + int(!approval.isEmpty()) + int(!sort.isEmpty());
+            const auto text = copy_("Filters && sort", "Bộ lọc và sắp xếp");
+            moreFilters_->setText(applied ? QString("%1 (%2)").arg(text).arg(applied) : text);
+        }
         auto records = planningRecords_.values();
-        std::sort(records.begin(), records.end(), [&sort, mode](const auto &a, const auto &b) {
-            if (mode == AllRecords) {
+        std::sort(records.begin(), records.end(), [&sort, archived](const auto &a, const auto &b) {
+            if (!archived) {
                 const auto kindRank = [](const QJsonObject &record) {
                     const auto kind = record.value("kind");
                     return kind == "roadmap" ? 0 : kind == "milestone" ? 1 : 2;
@@ -2073,7 +2082,6 @@ QString kindName(const QString &kind) const {
             return left == right ? a.value("id").toString() < b.value("id").toString() : left < right;
         });
 
-        std::array<int, 4> counts{};
         QHash<QString, int> children;
         QSet<QString> matches;
         for (const auto &row : std::as_const(records)) {
@@ -2084,7 +2092,6 @@ QString kindName(const QString &kind) const {
             const auto parentActive = planningRecords_.value(parent).value("lifecycle").toString("active") == "active";
             if (!parent.isEmpty() && active == parentActive) ++children[parent];
             const auto kind = row.value("kind").toString();
-            const auto type = kind == "roadmap" ? Roadmaps : kind == "milestone" ? Milestones : Plans;
             const auto rawRepository = row.value("repository").toString();
             const auto repository = planningRepositoryKey(rawRepository);
             const auto scope = row.value("scope").toString(repository.isEmpty() ? "organization" : "repository");
@@ -2092,27 +2099,19 @@ QString kindName(const QString &kind) const {
             if ((!repoFilter.isEmpty() && (repoFilter == "organization" ? scope != "organization" : repoFilter != repository))
                 || (!search.isEmpty() && !(row.value("title").toString() + ' ' + id + ' ' + rawRepository + ' ' + repository)
                     .contains(search, Qt::CaseInsensitive))) continue;
-            const bool excludedByPlanFilters = (!approval.isEmpty() && (type != Plans || row.value("status") != approval))
-                || (!stateFilter.isEmpty() && (type != Plans || development != stateFilter));
-            if (active && excludedByPlanFilters) {
-                if (type != Plans) ++counts[type];
-                continue;
+            if (!type.isEmpty() && type != kind) continue;
+            if (archived) {
+                if (lifecycle == (trash_ ? "deleted" : "archived")) matches.insert(id);
+            } else if (active && (approval.isEmpty() || (kind == "plan" && row.value("status") == approval))
+                && (stateFilter.isEmpty() || (kind == "plan" && development == stateFilter))) {
+                matches.insert(id);
             }
-            if (active) {
-                ++counts[AllRecords];
-                ++counts[type];
-            }
-            if ((archived && lifecycle == (trash_ ? "deleted" : "archived") && (recoveryKind.isEmpty() || recoveryKind == kind))
-                || (!archived && active && (mode == AllRecords || mode == type))) matches.insert(id);
         }
 
-        const QStringList tabs{copy_("All records", "Mọi hồ sơ"), copy_("Roadmaps", "Lộ trình"), copy_("Milestones", "Mốc"),
-            copy_("Plans", "Kế hoạch")};
-        for (int i = AllRecords; i <= Plans; ++i) tabs_->setRecordTab(i, tabs.at(i), counts.at(i));
         const auto count = matches.size();
-        const bool filtering = !search.isEmpty() || !repoFilter.isEmpty() || !stateFilter.isEmpty() || !approval.isEmpty();
+        const bool filtering = !type.isEmpty() || !search.isEmpty() || !repoFilter.isEmpty() || !stateFilter.isEmpty() || !approval.isEmpty();
         auto shown = matches;
-        if (!archived && mode == AllRecords) {
+        if (!archived) {
             for (const auto &id : std::as_const(matches)) {
                 auto parent = planningRecords_.value(id).value("parentId").toString();
                 while (planningRecords_.contains(parent) && !shown.contains(parent)
@@ -2146,7 +2145,7 @@ QString kindName(const QString &kind) const {
             const auto kind = record.value("kind").toString();
             const auto parentId = record.value("parentId").toString();
             auto *item = items_.value(id);
-            auto *parent = !archived && mode == AllRecords && shown.contains(parentId) && shown.contains(id) ? items_.value(parentId) : nullptr;
+            auto *parent = !archived && shown.contains(parentId) && shown.contains(id) ? items_.value(parentId) : nullptr;
             if (item->parent() != parent) {
                 if (auto *previous = item->parent()) previous->takeChild(previous->indexOfChild(item));
                 else catalog_->takeTopLevelItem(catalog_->indexOfTopLevelItem(item));
@@ -2164,7 +2163,7 @@ QString kindName(const QString &kind) const {
                 : copy_("%1 milestones", "%1 mốc").arg(childCount));
             else metadata += " · " + (childCount == 1 ? copy_("1 plan", "1 kế hoạch")
                 : copy_("%1 plans", "%1 kế hoạch").arg(childCount));
-            if (mode == AllRecords && kind == "plan" && parentId.isEmpty())
+            if (kind == "plan" && parentId.isEmpty())
                 metadata += " · " + copy_("Standalone", "Độc lập");
             const auto title = record.value("title").toString(id);
             const auto repository = planningRepositoryKey(record.value("repository").toString());
@@ -2410,64 +2409,97 @@ QString kindName(const QString &kind) const {
         return selections;
     }
 
+    void fitSyncDialog() {
+        auto *layout = syncDialog_->layout();
+        layout->activate();
+        const int height = layout->hasHeightForWidth() ? layout->heightForWidth(syncDialog_->width()) : layout->sizeHint().height();
+        syncDialog_->resize(syncDialog_->width(), qMin(height, syncDialog_->screen()->availableGeometry().height() - 60));
+    }
+
     void syncControls() {
         if (!syncDialog_) return;
+        const bool commit = syncStatus_.value("canCommit").toBool();
+        const bool push = syncStatus_.value("canPush").toBool();
+        const auto operation = syncPreview_.value("operation").toString();
+        const bool reviewed = (operation == "commit" || operation == "push") && !syncPreview_.value("fingerprint").toString().isEmpty();
         syncRefresh_->setEnabled(!busy_);
-        pending_->setEnabled(!busy_);
-        syncCommit_->setEnabled(!busy_ && syncCanCommit_ && !selectedRecords().isEmpty());
-        syncPush_->setEnabled(!busy_ && syncCanPush_);
-        syncApply_->setEnabled(!busy_ && !syncPreview_.value("fingerprint").toString().isEmpty());
+        pending_->setEnabled(!busy_ && commit);
+        syncCommit_->setVisible(commit && !reviewed);
+        syncCommit_->setEnabled(!busy_ && commit && !selectedRecords().isEmpty());
+        syncCommit_->setToolTip(selectedRecords().isEmpty()
+            ? copy_("Select at least one pending record.", "Chọn ít nhất một hồ sơ đang chờ.") : QString{});
+        syncPush_->setVisible(push && !reviewed);
+        syncPush_->setEnabled(!busy_ && push);
+        syncApply_->setVisible(reviewed);
+        syncApply_->setEnabled(!busy_ && reviewed);
+        syncApply_->setText(operation == "push" ? copy_("Push reviewed commits", "Push commit đã rà soát")
+                                               : copy_("Commit reviewed records", "Commit hồ sơ đã rà soát"));
+    }
+
+    void renderSyncStatus() {
+        const auto state = syncStatus_.value("state").toString();
+        const QHash<QString, QString> states{
+            {"local", copy_("Local", "Cục bộ")}, {"modified", copy_("Modified", "Đã sửa")},
+            {"committed", copy_("Committed", "Đã commit")}, {"published", copy_("Published", "Đã công bố")},
+            {"conflicting", copy_("Conflicting", "Xung đột")}, {"behind", copy_("Behind origin/master", "Đi sau origin/master")},
+            {"other-branch", copy_("Outside master", "Ngoài nhánh master")}
+        };
+        syncState_->setText(busy_ ? copy_("Checking…", "Đang kiểm tra…")
+            : states.value(state, state.isEmpty() ? copy_("Unavailable", "Không khả dụng") : state));
+        const bool countKnown = !syncStatus_.isEmpty() && (syncStatus_.value("pendingRecordIds").isArray() || state == "published")
+            && state != "conflicting" && state != "behind" && state != "other-branch";
+        syncCount_->setText(countKnown ? QString::number(pending_->count()) : QStringLiteral("—"));
+        QStringList messages;
+        if (!syncError_.isEmpty()) messages << syncError_;
+        for (const auto *field : {"reason", "commitBlocker", "pushBlocker"}) {
+            const auto message = syncStatus_.value(field).toString();
+            if (!message.isEmpty()) messages << message;
+        }
+        messages.removeDuplicates();
+        if (!syncPreview_.isEmpty()) {
+            messages.prepend(copy_("Preview ready for review", "Bản xem trước đã sẵn sàng để rà soát"));
+        }
+        syncBlockers_->setText(messages.join("\n"));
+        syncBlockers_->setVisible(!messages.isEmpty());
     }
 
     void synchronize(const QString &action, const QJsonObject &request = {}) {
+        if (busy_) return;
+        const auto previousSelection = selectedRecords();
+        QStringList previousRecords;
+        for (int i = 0; i < pending_->count(); ++i) previousRecords.append(pending_->item(i)->text());
         busy_ = true;
         syncPreview_ = {};
-        syncDetails_->clear();
+        syncError_.clear();
         controls();
-        syncState_->setText(copy_("Reading Git synchronization state…", "Đang đọc trạng thái đồng bộ Git…"));
+        renderSyncStatus();
+        fitSyncDialog();
         invoke(this, source_, copy_, Workflow::planning, action, request, {},
-               [this, action](const QJsonObject &response, const QString &error) {
+               [this, action, previousSelection, previousRecords](const QJsonObject &response, const QString &error) {
             busy_ = false;
             const auto result = response.value("result").toObject();
-            const auto observed = response.value("status") == "PASS";
+            const bool observed = response.value("status") == "PASS";
             if (action == "SyncStatus" || action == "Publish") {
+                syncStatus_ = observed ? result : QJsonObject{};
                 const QSignalBlocker blocker(pending_);
                 pending_->clear();
-                syncCanCommit_ = observed && result.value("canCommit").toBool();
-                syncCanPush_ = observed && result.value("canPush").toBool();
-                for (const auto &id : result.value("pendingRecordIds").toArray()) {
+                for (const auto &id : syncStatus_.value("pendingRecordIds").toArray()) {
                     auto *item = new QListWidgetItem(id.toString(), pending_);
                     item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-                    item->setCheckState(Qt::Checked);
+                    const bool selected = action != "SyncStatus" || !previousRecords.contains(item->text())
+                        || previousSelection.contains(item->text());
+                    item->setCheckState(selected ? Qt::Checked : Qt::Unchecked);
                 }
                 if (pending_->count())
-                    pending_->setFixedHeight(qMin(140, pending_->sizeHintForRow(0) * pending_->count() + 6));
+                    pending_->setFixedHeight(qMin(130, pending_->sizeHintForRow(0) * pending_->count() + 6));
                 pending_->setVisible(pending_->count() > 0);
-                syncEmpty_->setVisible(observed && pending_->count() == 0);
+                syncEmpty_->setVisible(observed && pending_->count() == 0 && result.value("reason").toString().isEmpty());
             }
-            if (action == "PreviewPublication" && observed)
-                syncPreview_ = result;
-            const auto state = result.value("state").toString();
-            const QHash<QString, QString> states{
-                {"local", copy_("Local", "Cục bộ")}, {"modified", copy_("Modified", "Đã sửa")},
-                {"committed", copy_("Committed", "Đã commit")}, {"published", copy_("Published", "Đã công bố")},
-                {"conflicting", copy_("Conflicting", "Xung đột")},
-                {"behind", copy_("Behind origin/master", "Đi sau origin/master")},
-                {"other-branch", copy_("Outside master", "Ngoài nhánh master")}
-            };
-            QStringList stateDetails{states.value(state, state)};
-            for (const auto *field : {"reason", "commitBlocker", "pushBlocker"}) {
-                const auto message = result.value(field).toString();
-                if (!message.isEmpty())
-                    stateDetails.append(message);
-            }
-            const auto heading = action == "PreviewPublication" && observed
-                ? copy_("Preview ready for review", "Bản xem trước đã sẵn sàng để rà soát")
-                : (!observed || state.isEmpty() ? responseMessage(response, error) : stateDetails.join("  ·  "));
-            syncState_->setText(heading);
-            syncDetails_->setPlainText(result.isEmpty() ? heading : synchronizationDetails(result));
-            syncDetails_->setFixedHeight(qBound(88, (syncDetails_->blockCount() + 1) * syncDetails_->fontMetrics().lineSpacing(), 230));
-            syncDialog_->layout()->activate();
+            if (action == "PreviewPublication" && observed) syncPreview_ = result;
+            if (!observed) syncError_ = responseMessage(response, error);
+            renderSyncStatus();
+            syncDetails_->setPlainText(synchronizationDetails(syncPreview_.isEmpty() ? syncStatus_ : syncPreview_));
+            syncDetails_->setFixedHeight(qBound(88, (syncDetails_->blockCount() + 1) * syncDetails_->fontMetrics().lineSpacing(), 210));
             if (action == "Publish" && observed) {
                 if (changed_) changed_();
                 basis_.clear();
@@ -2477,6 +2509,7 @@ QString kindName(const QString &kind) const {
                                        "Trạng thái Git đã đổi. Rà soát phiên bản mới nhất trước khi lưu sửa đổi."));
             }
             controls();
+            fitSyncDialog();
             if (action == "Publish" && observed) call("List", {});
             else openRequestedRecord();
         });
@@ -2638,7 +2671,7 @@ QString synchronizationDetails(const QJsonObject &result) const {
     Copy copy_;
     QSettings &preferences_;
     std::function<void()> changed_, snapshotChanged_;
-    std::function<void(const QString &, const QString &)> openProgress_;
+    std::function<void(const QString &)> openProgress_;
     bool recovery_ = false, trash_ = false, reloadPending_ = false;
     QByteArray displayZone_;
     QHash<QString, QString> translations_;
@@ -2653,14 +2686,14 @@ QString synchronizationDetails(const QJsonObject &result) const {
     bool busy_ = false, dirty_ = false, updating_ = false;
     QStackedWidget *views_ = nullptr;
     QWidget *listPage_ = nullptr, *detailPage_ = nullptr, *editorPage_ = nullptr;
-    PlanningTabs *tabs_ = nullptr;
+    QToolButton *moreFilters_ = nullptr;
     QTabWidget *detailTabs_ = nullptr;
-    std::array<QScrollArea *, 4> detailSections_{};
+    std::array<QScrollArea *, 3> detailSections_{};
     QLabel *listSummary_ = nullptr;
     QLabel *detailTitle_ = nullptr, *detailMeta_ = nullptr, *editorHeading_ = nullptr, *status_ = nullptr;
     PlanningTree *catalog_ = nullptr;
     QWidget *parentLabel_ = nullptr, *stateLabel_ = nullptr;
-    QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *recoveryKind_ = nullptr, *sort_ = nullptr;
+    QComboBox *kind_ = nullptr, *state_ = nullptr, *parent_ = nullptr, *stateFilter_ = nullptr, *typeFilter_ = nullptr, *sort_ = nullptr;
     QComboBox *repositoryFilter_ = nullptr, *approvalFilter_ = nullptr;
     QLineEdit *search_ = nullptr, *id_ = nullptr, *title_ = nullptr, *order_ = nullptr;
     QPlainTextEdit *description_ = nullptr;
@@ -2668,12 +2701,12 @@ QString synchronizationDetails(const QJsonObject &result) const {
     QPushButton *add_ = nullptr, *reload_ = nullptr, *save_ = nullptr, *edit_ = nullptr, *review_ = nullptr, *approve_ = nullptr;
     QPushButton *purge_ = nullptr;
     QDialog *syncDialog_ = nullptr;
-    QLabel *syncState_ = nullptr, *syncEmpty_ = nullptr;
+    QLabel *syncState_ = nullptr, *syncCount_ = nullptr, *syncEmpty_ = nullptr, *syncBlockers_ = nullptr;
     QListWidget *pending_ = nullptr;
     QPlainTextEdit *syncDetails_ = nullptr;
     QPushButton *syncOpen_ = nullptr, *syncRefresh_ = nullptr, *syncCommit_ = nullptr, *syncPush_ = nullptr, *syncApply_ = nullptr;
-    QJsonObject syncPreview_;
-    bool syncCanCommit_ = false, syncCanPush_ = false;
+    QJsonObject syncStatus_, syncPreview_;
+    QString syncError_;
 };
 
 
@@ -6052,7 +6085,7 @@ DashboardProcess *requestVerification(QWidget *owner, const DashboardConnection 
 
 QWidget *makePlanningWorkspace(const DashboardConnection &connection, bool vietnamese, QSettings &preferences,
                                QWidget *parent, std::function<void()> changed, bool recovery, std::function<void()> snapshotChanged,
-                               std::function<void(const QString &, const QString &)> openProgress)
+                               std::function<void(const QString &)> openProgress)
 {
     return new PlanningWorkspace(connection, Copy{vietnamese}, preferences, parent, std::move(changed),
                                  recovery, std::move(snapshotChanged), std::move(openProgress));
@@ -6228,13 +6261,21 @@ public:
         }
     }
 
-    void focusUpdate(const QString &plan, const QString &id)
+    void focusPlan(const QString &plan)
     {
-        requestedUpdate_ = plan + '/' + id;
-        if (openRequestedUpdate(false)) return;
         pages_->setCurrentWidget(timeline_);
-        if (reading_) return;
-        refresh(DashboardLoad::Foreground, true);
+        {
+            const QSignalBlocker pauseRepository(repository_), pauseDate(period_), pauseStatus(verdict_),
+                pauseSearch(search_), pausePlan(plan_);
+            repository_->setCurrentIndex(0);
+            period_->setCurrentIndex(0);
+            verdict_->setCurrentIndex(0);
+            search_->clear();
+            if (plan_->findData(plan) < 0) plan_->addItem(plan, plan);
+            plan_->setCurrentIndex(plan_->findData(plan));
+        }
+        renderTimeline();
+        if (!loaded_) refresh(DashboardLoad::Foreground, false);
     }
 
     void synchronize(const QString &basis)
@@ -6271,7 +6312,6 @@ public:
             observed_.start();
             refresh_->setEnabled(true);
             if (reply.value("status") != "PASS") {
-                requestedUpdate_.clear();
                 error_ = responseMessage(reply, error);
                 updateStatus();
                 return;
@@ -6289,7 +6329,6 @@ public:
             const auto metrics = snapshot.value("planningState").toObject().value("planMetrics").toArray();
             error_.clear();
             if (loaded_ && payload_ == updates && metrics_ == metrics) {
-                openRequestedUpdate(true);
                 updateStatus();
                 return;
             }
@@ -6303,6 +6342,8 @@ public:
             }
             rows_.clear();
             QMap<QString, QString> repositories, plans;
+            const auto selectedPlan = plan_->currentData().toString();
+            if (!selectedPlan.isEmpty()) plans.insert(selectedPlan, selectedPlan);
             for (const auto &value : updates) {
                 const auto row = value.toObject();
                 const auto name = row.value("repository").toString();
@@ -6330,29 +6371,11 @@ public:
                     renderDetail();
                 }
             }
-            openRequestedUpdate(true);
             updateStatus();
         }, {}, {}, loading);
     }
 
 private:
-    bool openRequestedUpdate(bool finished)
-    {
-        if (requestedUpdate_.isEmpty()) return false;
-        for (const auto &row : std::as_const(rows_)) {
-            if (rowKey(row) != requestedUpdate_) continue;
-            requestedUpdate_.clear();
-            showUpdate(row);
-            return true;
-        }
-        if (finished) {
-            requestedUpdate_.clear();
-            error_ = copy_("This development update is unavailable.", "Cập nhật phát triển này không khả dụng.");
-            pages_->setCurrentWidget(timeline_);
-        }
-        return false;
-    }
-
     void buildTimeline()
     {
         timeline_ = new QWidget;
@@ -6860,7 +6883,7 @@ private:
     QElapsedTimer observed_;
     QJsonArray payload_, metrics_;
     QHash<QString, QString> currentStates_;
-    QString snapshotBasis_, pendingBasis_, requestedUpdate_;
+    QString snapshotBasis_, pendingBasis_;
     QPointer<DashboardProcess> readProcess_;
     int matching_ = 0, returnScroll_ = 0;
     QStackedWidget *pages_;
@@ -6886,9 +6909,9 @@ void refreshProgressView(QWidget *view, DashboardLoad loading, bool force)
     if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->refresh(loading, force);
 }
 
-void focusProgressUpdate(QWidget *view, const QString &plan, const QString &id)
+void focusProgressPlan(QWidget *view, const QString &plan)
 {
-    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->focusUpdate(plan, id);
+    if (auto *progress = dynamic_cast<ProgressView *>(view)) progress->focusPlan(plan);
 }
 
 void synchronizeProgressView(QWidget *view, const QString &basis)

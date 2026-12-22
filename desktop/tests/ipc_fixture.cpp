@@ -205,6 +205,9 @@ int main(int argc, char **argv)
         if (action == "SyncStatus")
             result = {{"state", "modified"}, {"canCommit", true}, {"canPush", false},
                       {"pendingRecordIds", QJsonArray{"plan-01"}}};
+        if (action == "SyncStatus" && QFileInfo::exists(root.filePath("planning-conflict")))
+            result = {{"state", "conflicting"}, {"canCommit", false}, {"canPush", false},
+                      {"pendingRecordIds", QJsonArray{}}, {"reason", "Local planning history diverged."}};
         if (action == "PreviewPublication")
             result = {{"fingerprint", QString(64, 'b')}, {"operation", "commit"}, {"recordIds", QJsonArray{"plan-01"}}};
         if (action == "Publish") {

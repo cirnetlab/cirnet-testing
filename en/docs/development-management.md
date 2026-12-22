@@ -77,14 +77,19 @@ enables that same scope. Imported Context records are read-only. See
 
 ### Archive, delete and restore planning records
 
-In **All records**, roadmaps and milestones appear above standalone plans.
-Branch lines connect parents to their children. Use the arrow beside a branch
-to expand or collapse it. Double-click a record or press Enter or Space on
-the selected row to open its details. Search opens ancestors of matching plans. Refresh
-preserves selection, scroll position and expanded branches. Use the record
-tabs and the repository, development status and planning status filters
-to narrow the list. Repository shorthand and its CIRNETLAB-qualified
-identity share a filter. Organization-wide plans have their own scope.
+Roadmap & Plans uses one tree with an **All types** filter. Standalone plans
+appear alongside the hierarchy. Click the arrow to expand or collapse a
+branch. Click a record or press Enter or Space to open it. Search and filters
+show the ancestors of matching records. Refresh preserves selection, scroll
+position and manually expanded branches. **Filters & sort** contains the
+development status, planning state and sorting controls. Repository shorthand
+and its CIRNETLAB-qualified identity share a filter.
+
+A Roadmap shows its Milestones and a Milestone shows its Development Plans.
+Development Plans have a **Requirements & criteria** tab and link to their
+timeline in **Progress & Changelog**. All types retain **Revision history**.
+The Overview separates record relationships, document references and
+technical metadata.
 
 Roadmap & Plans and the Development Overview share the ledger's development
 status. **Verified** requires applicable PASS evidence for each criterion.
@@ -143,7 +148,7 @@ Source and development records share the canonical `master` branch.
 `management/development-plans.json` holds roadmaps, milestones, plans,
 revision history and dated progress entries that form the changelog.
 Dashboard and headless authors edit the local ledger in the approved
-`master` worktree. The Git synchronization tab and `SyncStatus` report
+`master` worktree. **Planning Sync** and `SyncStatus` report
 the local state and the last observed `origin/master` revision.
 
 1. Call `PreviewPublication` with `{"operation":"commit","recordIds":["plan-1"]}`

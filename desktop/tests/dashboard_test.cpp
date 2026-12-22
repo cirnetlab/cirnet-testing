@@ -2745,9 +2745,29 @@ void DashboardTest::operationalControls()
     records->item(0)->setCheckState(Qt::Unchecked);
     QVERIFY(!preview->isEnabled());
     QVERIFY(!apply->isEnabled());
-    records->item(0)->setCheckState(Qt::Checked);
+    auto *syncRefresh = planning->findChild<QPushButton *>("planningSyncRefresh");
+    syncRefresh->click();
+    QTRY_VERIFY(syncRefresh->isEnabled());
+    QCOMPARE(records->item(0)->checkState(), Qt::Unchecked);
+    QFile conflict(fixtureDir.filePath("planning-conflict"));
+    QVERIFY(conflict.open(QIODevice::WriteOnly));
+    conflict.close();
+    syncRefresh->click();
+    QTRY_COMPARE(state->text(), "Conflicting");
+    QVERIFY(!preview->isVisible() && !apply->isVisible());
+    QVERIFY(planning->findChild<QLabel *>("planningSyncBlockers")->text().contains("history diverged"));
+    QVERIFY(conflict.remove());
+    syncRefresh->click();
+    QTRY_VERIFY(preview->isEnabled());
     preview->click();
     QTRY_VERIFY(apply->isEnabled());
+    QTimer::singleShot(0, &window, [] {
+        if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            dialog->button(QMessageBox::Cancel)->click();
+    });
+    apply->click();
+    QVERIFY(apply->isEnabled());
+    QCOMPARE(state->text(), "Modified");
     QTimer::singleShot(0, &window, [] {
         if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
             dialog->button(QMessageBox::Yes)->click();
@@ -4245,18 +4265,16 @@ void DashboardTest::planningTree()
         QCOMPARE(surface, sample(tree->header()->sectionViewportPosition(3) + 5));
         QVERIFY(DashboardColorContrast::contrastRatio(surface, appearance.effectiveForeground()) >= 4.5);
     }
-    auto *tab = window.findChild<QTabBar *>("planListTabs");
-    QVERIFY(tab->tabText(3).endsWith("400"));
-    QCOMPARE(tab->count(), 4);
-    std::array<QRect, 4> tabGeometry;
-    for (int i = 0; i < tab->count(); ++i) tabGeometry[i] = tab->tabRect(i);
-    QTest::mouseMove(tab, tabGeometry[3].center());
-    QTest::mouseClick(tab, Qt::LeftButton, Qt::NoModifier, tabGeometry[3].center());
-    QCOMPARE(tab->currentIndex(), 3);
-    for (int i = 0; i < tab->count(); ++i) QCOMPARE(tab->tabRect(i), tabGeometry[i]);
-    QTest::keyClick(tab, Qt::Key_Left);
-    QCOMPARE(tab->currentIndex(), 2);
-    tab->setCurrentIndex(0);
+    auto *type = window.findChild<QComboBox *>("planTypeFilter");
+    QVERIFY(type);
+    QCOMPARE(type->count(), 4);
+    type->setCurrentIndex(type->findData("plan"));
+    QVERIFY(!row("plan-1")->isHidden() && !row("plan-399")->isHidden());
+    QCOMPARE(row("plan-1")->parent(), row("milestone"));
+    QVERIFY(!row("roadmap")->isHidden());
+    type->setCurrentIndex(type->findData("roadmap"));
+    QVERIFY(!row("roadmap")->isHidden() && row("plan-1")->isHidden());
+    type->setCurrentIndex(0);
 
     auto *detail = window.findChild<QWidget *>("planDetailView");
     auto *actionRow = row("plan-1");
@@ -4289,7 +4307,6 @@ void DashboardTest::planningTree()
     QVERIFY(!row("retired-roadmap") || row("retired-roadmap")->isHidden());
     filters->setCurrentIndex(filters->findData("cirnetlab/cirnet-testing"));
     QVERIFY(!row("plan-0")->isHidden() && !row("plan-1")->isHidden() && row("plan-399")->isHidden());
-    QVERIFY(tab->tabText(3).endsWith("399"));
     filters->setCurrentIndex(filters->findData("organization"));
     QVERIFY(!row("roadmap")->isHidden() && row("plan-1")->isHidden());
     filters->setCurrentIndex(0);
