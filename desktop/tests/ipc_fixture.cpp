@@ -181,6 +181,7 @@ int main(int argc, char **argv)
                 QJsonObject{{"id", "roadmap-b"}, {"kind", "roadmap"}, {"title", "Roadmap B"}},
                 QJsonObject{{"id", "milestone-b"}, {"kind", "milestone"}, {"title", "Milestone B"}, {"parentId", "roadmap-b"}},
                 QJsonObject{{"id", "milestone-empty"}, {"kind", "milestone"}, {"title", "Empty milestone"}, {"parentId", "roadmap-b"}},
+                QJsonObject{{"id", "orphan-plan"}, {"kind", "plan"}, {"title", "Orphan plan"}, {"parentId", "missing-milestone"}},
                 QJsonObject{{"id", "b-archived"}, {"kind", "plan"}, {"title", "Archived plan"}, {"parentId", "milestone-b"}, {"lifecycle", "archived"}},
                 QJsonObject{{"id", "b-wrong-kind"}, {"kind", "milestone"}, {"title", "Invalid child kind"}, {"parentId", "milestone-b"}},
                 QJsonObject{{"id", "b-alpha"}, {"kind", "plan"}, {"title", "Alpha plan"}, {"parentId", "milestone-b"}, {"order", 2}},
@@ -216,7 +217,14 @@ int main(int argc, char **argv)
                 for (const auto &item : metrics)
                     if (item.toObject().value("id") == id) metric = item.toObject();
                 if (record.isEmpty()) return 64;
-                result = {{"basis", basis}, {"record", record}, {"recordMeta", QJsonObject{{"revisionNumber", 1}}},
+                QJsonObject metadata{{"revisionNumber", 1}};
+                if (id == "b-zulu") {
+                    const auto path = QStringLiteral("docs/development/workspace/planning/reference/behavior.md");
+                    record.insert("references", QJsonArray{path});
+                    metadata.insert("referenceProvenance", QJsonObject{{path, QJsonObject{
+                        {"source", "management-worktree"}, {"sha256", QString(64, '9')}}}});
+                }
+                result = {{"basis", basis}, {"record", record}, {"recordMeta", metadata},
                     {"lifecycle", record.value("lifecycle").toString("active")}, {"planMetric", metric}};
             }
         }

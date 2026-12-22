@@ -3164,6 +3164,7 @@ void Dashboard::applyAppearance()
     table_->verticalHeader()->setDefaultSectionSize(interfaceMetrics.lineSpacing() * 2 + 12);
     const auto rowLine = interfaceMetrics.height();
     theme["searchTitleSize"] = relativeText(1.2);
+    theme["planRecordTitleSize"] = relativeText(1.6);
     theme["panelTitleSize"] = relativeText(1.275);
     theme["brandSize"] = relativeText(1.65);
     theme["headingSize"] = relativeText(2.175);
@@ -3241,7 +3242,42 @@ void Dashboard::applyAppearance()
             background: @soft@; border: 1px solid @line@; border-radius: 6px; padding: 5px 8px;
         }
         QToolButton#progressEvidenceToggle:focus { border-color: @focus@; }
-        #planningWorkspace QPushButton#planRelatedRecord { text-align: left; padding: 4px 8px; }
+        QWidget#planDetailView { background: @panel@; border: 1px solid @line@; border-radius: 9px; }
+        QWidget#planDetailView QLabel#planRecordTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
+        QWidget#planDetailView QLabel#planRecordSectionTitle { font-size: @panelTitleSize@; font-weight: 660; }
+        QWidget#planDetailView QFrame#planRecordSection {
+            background: @panel@; border: 1px solid @line@; border-radius: 8px;
+        }
+        QWidget#planDetailView QWidget#planRecordChild { border-bottom: 1px solid @line@; }
+        QWidget#planDetailView QLabel#planChildRepository { color: @muted@; padding-left: 6px; }
+        QWidget#planDetailView QLabel#planRecordBadge {
+            background: @soft@; border-radius: 8px; padding: 2px 8px; font-size: @secondaryActionSize@;
+        }
+        QWidget#planDetailView QLabel#planRecordBadge[tone="good"] { color: @good@; }
+        QWidget#planDetailView QLabel#planRecordBadge[tone="warning"] { color: @warn@; }
+        QWidget#planDetailView QLabel#planRecordBadge[tone="bad"] { color: @bad@; }
+        QWidget#planDetailView QLabel#planRecordBadge[tone="active"] { color: @accent@; }
+        QWidget#planDetailView QPushButton#planBack, QWidget#planDetailView QPushButton#planBackToList,
+        QWidget#planDetailView QPushButton#planBreadcrumbAncestor, QWidget#planDetailView QPushButton#planRelatedRecord,
+        QWidget#planDetailView QPushButton#planProgressLink {
+            color: @accent@; background: transparent; border: 1px solid transparent; padding: 4px 6px;
+        }
+        QWidget#planDetailView QPushButton#planRelatedRecord { text-align: left; color: @ink@; font-weight: 650; }
+        QWidget#planDetailView QPushButton:hover { background: @soft@; }
+        QWidget#planDetailView QPushButton:focus { border-color: @focus@; }
+        QWidget#planDetailView QLabel#planBreadcrumbSeparator { color: @muted@; }
+        QTabWidget#planDetailTabs::pane { border: 0; border-top: 1px solid @line@; }
+        QTabWidget#planDetailTabs QTabBar::tab {
+            padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; font-weight: 650;
+        }
+        QTabWidget#planDetailTabs QTabBar::tab:selected { color: @accent@; background: @selection@; font-weight: 650; }
+        QTabWidget#planDetailTabs QTabBar::tab:focus { border-color: @focus@; }
+        QTabWidget#planDetailTabs QTabBar QToolButton::left-arrow {
+            image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 12px; height: 12px;
+        }
+        QTabWidget#planDetailTabs QTabBar QToolButton::right-arrow {
+            image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 12px; height: 12px;
+        }
         QLabel#planDetailLabel { font-weight: 650; }
         QPushButton[planTypeCard="true"] { min-height: 38px; }
         QPushButton[planTypeCard="true"]:checked { background: @selection@; border-color: @focus@; }

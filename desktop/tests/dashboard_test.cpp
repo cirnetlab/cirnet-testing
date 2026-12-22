@@ -4343,7 +4343,14 @@ void DashboardTest::planningTree()
 
     auto *tabs = detail->findChild<QTabWidget *>("planDetailTabs");
     auto *back = detail->findChild<QPushButton *>("planBack");
-    QVERIFY(tabs && back);
+    auto *root = detail->findChild<QPushButton *>("planBackToList");
+    QVERIFY(tabs && back && root);
+    const auto breadcrumbs = [detail] {
+        QStringList ids;
+        for (auto *link : detail->findChildren<QPushButton *>("planBreadcrumbAncestor"))
+            ids.append(link->property("recordId").toString());
+        return ids;
+    };
     const auto clickRecord = [tree](QTreeWidgetItem *item) {
         tree->scrollToItem(item);
         const auto bounds = tree->visualItemRect(item);
@@ -4353,12 +4360,13 @@ void DashboardTest::planningTree()
     const auto childIds = [tabs] {
         QStringList ids;
         for (auto *button : tabs->widget(1)->findChildren<QPushButton *>("planRelatedRecord"))
-            ids.append(button->toolTip());
+            ids.append(button->property("recordId").toString());
         return ids;
     };
     const auto chooseChild = [tabs](const QString &id) {
         for (auto *button : tabs->widget(1)->findChildren<QPushButton *>("planRelatedRecord")) {
-            if (button->toolTip() != id) continue;
+            if (button->property("recordId") != id) continue;
+            button->setFocus();
             button->click();
             return true;
         }
@@ -4376,6 +4384,7 @@ void DashboardTest::planningTree()
     QTRY_VERIFY(detail->isVisible());
     tabs->setCurrentIndex(1);
     QCOMPARE(childIds(), QStringList{"milestone"});
+    QVERIFY(back->isEnabled() && root->isVisible() && breadcrumbs().isEmpty());
     back->click();
     QVERIFY(!detail->isVisible());
 
@@ -4384,7 +4393,8 @@ void DashboardTest::planningTree()
     tabs->setCurrentIndex(1);
     QCOMPARE(childIds(), (QStringList{"milestone-b", "milestone-empty"}));
     QVERIFY(chooseChild("milestone-empty"));
-    QTRY_VERIFY(back->text().contains("Roadmap B"));
+    QTRY_COMPARE(breadcrumbs(), QStringList{"roadmap-b"});
+    QVERIFY(back->isEnabled() && root->isVisible());
     tabs->setCurrentIndex(1);
     QVERIFY(childIds().isEmpty());
     back->click();
@@ -4402,18 +4412,82 @@ void DashboardTest::planningTree()
     QCOMPARE(childIds(), (QStringList{"b-zulu", "b-alpha", "b-new"}));
     const auto childLabels = tabs->widget(1)->findChildren<QLabel *>();
     QVERIFY(std::any_of(childLabels.cbegin(), childLabels.cend(),
-        [](const auto *label) { return label->text() == "cirnet-testing · Verified"; }));
+        [](const auto *label) { return label->objectName() == "planRecordBadge" && label->text() == "Verified"; }));
+    QVERIFY(std::any_of(childLabels.cbegin(), childLabels.cend(),
+        [](const auto *label) { return label->text() == "cirnet-testing"; }));
     QVERIFY(chooseChild("b-zulu"));
     QTRY_VERIFY(tabs->tabText(1).contains("Requirements"));
+    QCOMPARE(breadcrumbs(), (QStringList{"roadmap-b", "milestone-b"}));
+    auto *reference = detail->findChild<QToolButton *>("planReferenceDetails");
+    QVERIFY(reference && reference->text() == "behavior.md" && !reference->isChecked());
+    reference->click();
+    const auto copyButtons = detail->findChildren<QPushButton *>("planCopyValue");
+    const auto sha = std::find_if(copyButtons.cbegin(), copyButtons.cend(), [](auto *button) {
+        return button->accessibleName().contains("SHA-256");
+    });
+    QVERIFY(sha != copyButtons.cend() && (*sha)->isVisible());
+    const auto priorClipboard = QApplication::clipboard()->text();
+    (*sha)->click();
+    const auto copied = QApplication::clipboard()->text();
+    QApplication::clipboard()->setText(priorClipboard);
+    QCOMPARE(copied, QString(64, '9'));
+    tabs->setCurrentIndex(2);
+    const auto ancestorLinks = detail->findChildren<QPushButton *>("planBreadcrumbAncestor");
+    ancestorLinks.constFirst()->click();
+    QTRY_VERIFY(tabs->tabText(1).contains("Milestones"));
+    QVERIFY(breadcrumbs().isEmpty());
+    back->click();
+    QTRY_COMPARE(tabs->currentIndex(), 2);
+    QCOMPARE(breadcrumbs(), (QStringList{"roadmap-b", "milestone-b"}));
     back->click();
     QTRY_COMPARE(tabs->currentIndex(), 1);
     QCOMPARE(childIds(), (QStringList{"b-zulu", "b-alpha", "b-new"}));
     back->click();
     QTRY_VERIFY(tabs->tabText(1).contains("Milestones"));
     QCOMPARE(tabs->currentIndex(), 1);
-    back->click();
+    root->click();
     QVERIFY(!detail->isVisible());
+    QCOMPARE(tree->currentItem(), roadmapB);
     QCOMPARE(row("plan-1")->text(2), "Reverification needed");
+
+    clickRecord(row("milestone"));
+    QTRY_VERIFY(detail->isVisible() && tabs->tabText(1).contains("Development plans"));
+    tabs->setCurrentIndex(1);
+    auto *childScroll = qobject_cast<QScrollArea *>(tabs->widget(1));
+    QVERIFY(childScroll);
+    auto *last = [&] () -> QPushButton * {
+        for (auto *link : childScroll->findChildren<QPushButton *>("planRelatedRecord"))
+            if (link->property("recordId") == "plan-398") return link;
+        return nullptr;
+    }();
+    QVERIFY(last);
+    QTRY_VERIFY(childScroll->verticalScrollBar()->maximum() > 0);
+    childScroll->ensureWidgetVisible(last);
+    last->setFocus();
+    const int childOffset = childScroll->verticalScrollBar()->value();
+    QVERIFY(childOffset > 0);
+    last->click();
+    QTRY_VERIFY(tabs->tabText(1).contains("Requirements"));
+    back->click();
+    QTRY_COMPARE(tabs->currentIndex(), 1);
+    QTRY_COMPARE(childScroll->verticalScrollBar()->value(), childOffset);
+    QTRY_VERIFY(window.focusWidget() && window.focusWidget()->property("recordId").toString() == "plan-398");
+    root->click();
+    QVERIFY(!detail->isVisible());
+
+    clickRecord(row("plan-399"));
+    QTRY_VERIFY(detail->isVisible());
+    QVERIFY(breadcrumbs().isEmpty() && back->isEnabled());
+    QVERIFY(!detail->findChild<QToolButton *>("planDetailTechnical"));
+    QVERIFY(!detail->findChild<QToolButton *>("planReferenceDetails"));
+    root->click();
+    clickRecord(row("orphan-plan"));
+    QTRY_VERIFY(detail->isVisible());
+    QVERIFY(breadcrumbs().isEmpty());
+    const auto crumbs = detail->findChildren<QLabel *>("planBreadcrumbCurrent");
+    QVERIFY(std::any_of(crumbs.cbegin(), crumbs.cend(),
+        [](const auto *label) { return label->text().startsWith("Parent unavailable"); }));
+    root->click();
     tree->setCurrentItem(row("plan-1"), 0);
     QTest::keyClick(tree, Qt::Key_Space);
     QTRY_VERIFY(detail->isVisible());

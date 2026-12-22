@@ -88,12 +88,15 @@ and its CIRNETLAB-qualified identity share a filter.
 
 The **Milestones** and **Development Plans** tabs show only active children of
 the current record, ordered by ledger order. Each row shows the child's
-repository or organization scope and status. When you open a child from one
-of these tabs, **Back** returns to the previous record and restores its tab.
+repository or organization scope and status. **Back** retraces the previous
+visit and restores its tab, focus and scroll position. **Roadmap & Plans**
+returns directly to the list. The other breadcrumb links follow the record's
+actual ancestors.
 Development Plans have a **Requirements & criteria** tab and link to their
 timeline in **Progress & Changelog**. All types retain **Revision history**.
-The Overview separates record relationships, document references and
-technical metadata.
+The Overview shows dependencies, document references and technical metadata
+when recorded. Expand a reference or technical metadata to view and copy
+complete paths, revisions and digests.
 
 Roadmap & Plans and the Development Overview share the ledger's development
 status. **Verified** requires applicable PASS evidence for each criterion.

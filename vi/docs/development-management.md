@@ -86,11 +86,15 @@ chọn trạng thái phát triển, trạng thái kế hoạch và thứ tự. T
 
 Tab **Mốc** và **Kế hoạch phát triển** chỉ hiện hồ sơ con đang hoạt động của
 hồ sơ đang xem, theo thứ tự trong sổ kế hoạch. Mỗi hàng hiện kho mã hoặc phạm
-vi tổ chức cùng trạng thái. Khi mở hồ sơ con từ các tab này, nút **Quay lại**
-đưa bạn về hồ sơ trước đó và khôi phục tab đang xem. Kế hoạch có tab
-**Yêu cầu và tiêu chí** và liên kết tới **Tiến độ và nhật ký**
+vi tổ chức cùng trạng thái. Nút **Quay lại** đưa bạn về lượt xem trước và
+khôi phục tab, mục đang chọn và vị trí cuộn. **Lộ trình và kế hoạch** đưa
+bạn về thẳng danh sách. Các liên kết còn lại trên đường dẫn mở đúng các hồ
+sơ cha của hồ sơ đang xem.
+Kế hoạch có tab **Yêu cầu và tiêu chí** và liên kết tới **Tiến độ và nhật ký**
 của kế hoạch. Mọi loại hồ sơ đều có **Lịch sử phiên bản**. Tab tổng quan
-tách riêng quan hệ hồ sơ, tài liệu tham chiếu và thông tin kỹ thuật.
+hiện phụ thuộc, tài liệu tham chiếu và thông tin kỹ thuật khi có dữ liệu.
+Mở rộng tham chiếu hoặc thông tin kỹ thuật để xem và sao chép đường dẫn,
+phiên bản và mã băm đầy đủ.
 
 Lộ trình và kế hoạch dùng chung trạng thái phát triển từ sổ quản lý với
 Tổng quan phát triển. **Đã kiểm chứng** yêu cầu bằng chứng PASS còn áp dụng
@@ -822,4 +826,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: b32eb827216b6bc8600952fbf137e3e49588f2c5357bd6f59e7311c0618725fc -->
+<!-- source-sha256: 18061002737d7718792674e0a1593cdc058a50bfca73117795b70aedb9d05aa0 -->
