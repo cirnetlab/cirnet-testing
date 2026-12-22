@@ -2385,11 +2385,33 @@ void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy
     const auto report = read(source).toObject();
     const bool unconfigured = text(source, "availability") == "not-configured";
 
+    auto *summary = panel(layout);
+    const auto reportStatus = text(source, "status");
+    statusLine(summary, copy, copy("Quality comparison report", "Báo cáo so sánh chất lượng"),
+        unconfigured ? QStringLiteral("NOT_CONFIGURED") : !report.isEmpty() ? QStringLiteral("AVAILABLE")
+            : reportStatus.isEmpty() ? QStringLiteral("UNAVAILABLE") : reportStatus,
+        {}, "panelTitle");
+    if (unconfigured) {
+        note(summary, copy("Provide an evidence profile with an exact quality baseline revision.",
+                           "Chọn hồ sơ bằng chứng có revision cơ sở chất lượng chính xác."));
+        openPage(summary, copy("Open evidence profile settings", "Mở cài đặt hồ sơ bằng chứng"), navigate, "Settings");
+    } else if (report.isEmpty()) {
+        const auto reason = text(source, "reason");
+        note(summary, reason.isEmpty() ? copy("No quality comparison report available.", "Chưa có báo cáo so sánh chất lượng.") : reason);
+    } else {
+        note(summary, copy("Source · Evidence profile", "Nguồn · Hồ sơ bằng chứng"));
+        const auto repository = text(report, "repository");
+        if (!repository.isEmpty()) field(summary, copy("Repository", "Kho mã"), repository);
+        verdict(summary, report, copy);
+        field(summary, copy("Baseline revision", "Revision cơ sở"), text(report, "baseline"));
+        field(summary, copy("Candidate revision", "Revision ứng viên"), text(report, "candidate"));
+    }
     // Only expose navigation here. The progress workspace owns the evidence details.
     if (openProgress) {
         auto *updates = new QPushButton(copy("Open progress update", "Mở bản ghi tiến độ"));
         auto *menu = new QMenu(updates);
         updates->setObjectName("qualityProgressUpdates");
+        updates->setProperty("textAction", true);
         updates->setIcon(dashboardMenuIcon(DashboardGlyph::Progress, *updates));
         for (const auto &value : ledger.value("progress").toArray()) {
             const auto event = value.toObject();
@@ -2402,34 +2424,13 @@ void evidence(QVBoxLayout *layout, const QJsonObject &response, const Copy &copy
         }
         if (!menu->isEmpty()) {
             updates->setMenu(menu);
-            layout->addWidget(updates, 0, Qt::AlignLeft);
+            summary->addWidget(updates, 0, Qt::AlignLeft);
         } else {
             delete updates;
-            openPage(layout, copy("Open Progress && Changelog", "Mở Tiến độ và nhật ký"), navigate, "Progress");
+            openPage(summary, copy("Open Progress && Changelog", "Mở Tiến độ và nhật ký"), navigate, "Progress");
         }
     }
 
-    auto *summary = panel(layout);
-    const auto reportStatus = text(source, "status");
-    statusLine(summary, copy, copy("Quality comparison report", "Báo cáo so sánh chất lượng"),
-        unconfigured ? QStringLiteral("NOT_CONFIGURED") : !report.isEmpty() ? QStringLiteral("AVAILABLE")
-            : reportStatus.isEmpty() ? QStringLiteral("UNAVAILABLE") : reportStatus,
-        {}, "panelTitle");
-    note(summary, copy("Source · Evidence profile", "Nguồn · Hồ sơ bằng chứng"));
-    if (unconfigured) {
-        note(summary, copy("Provide an evidence profile with an exact quality baseline revision.",
-                           "Chọn hồ sơ bằng chứng có revision cơ sở chất lượng chính xác."));
-        openPage(summary, copy("Open evidence profile settings", "Mở cài đặt hồ sơ bằng chứng"), navigate, "Settings");
-    } else if (report.isEmpty()) {
-        const auto reason = text(source, "reason");
-        note(summary, reason.isEmpty() ? copy("No quality comparison report available.", "Chưa có báo cáo so sánh chất lượng.") : reason);
-    } else {
-        const auto repository = text(report, "repository");
-        if (!repository.isEmpty()) field(summary, copy("Repository", "Kho mã"), repository);
-        verdict(summary, report, copy);
-        field(summary, copy("Baseline revision", "Revision cơ sở"), text(report, "baseline"));
-        field(summary, copy("Candidate revision", "Revision ứng viên"), text(report, "candidate"));
-    }
     if (report.isEmpty()) {
         layout->addStretch();
         return;

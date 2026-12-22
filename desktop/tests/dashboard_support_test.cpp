@@ -1557,27 +1557,24 @@ void DashboardSupportTest::nativeReports()
     QElapsedTimer elapsed;
     elapsed.start();
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 40, 45000);
-    QVERIFY(table->isColumnHidden(2));
+    QVERIFY(table->isColumnHidden(2) && table->isColumnHidden(6));
     auto *columns = reports->findChild<QPushButton *>("activityColumns");
     QVERIFY(columns);
-    const auto toggleStateColumn = [&] {
-        QTimer::singleShot(0, &window, [&] {
-            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-                for (auto *action : menu->actions()) {
-                    if (action->isCheckable() && action->text() == model->headerData(2, Qt::Horizontal).toString()) {
-                        action->trigger();
-                        break;
-                    }
-                }
-                menu->close();
+    bool sawColumns = false;
+    bool removedColumnOffered = false;
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            sawColumns = true;
+            for (auto *action : menu->actions()) {
+                if (action->isCheckable() && (action->text() == model->headerData(2, Qt::Horizontal).toString()
+                    || action->text() == model->headerData(6, Qt::Horizontal).toString()))
+                    removedColumnOffered = true;
             }
-        });
-        columns->click();
-    };
-    toggleStateColumn();
-    QVERIFY(!table->isColumnHidden(2));
-    toggleStateColumn();
-    QVERIFY(table->isColumnHidden(2));
+            menu->close();
+        }
+    });
+    columns->click();
+    QVERIFY(sawColumns && !removedColumnOffered);
     qInfo() << "Initial 44-report page rendered in" << elapsed.elapsed() << "ms, DPR" << window.devicePixelRatio();
     QCOMPARE(runIdAt(0), candidate);
     QCOMPARE(model->index(0, 6).data().toString(), candidate.left(12));
@@ -1687,6 +1684,13 @@ void DashboardSupportTest::nativeReports()
         vi ? QString::fromUtf8("Chưa cấu hình") : QStringLiteral("Not configured")), 45000);
     QVERIFY(!quality->findChild<QComboBox *>("qualityEvidenceSourceSelector"));
     QTRY_VERIFY_WITH_TIMEOUT(quality->findChild<QPushButton *>("qualityProgressUpdates"), 15000);
+    auto *sourceToggle = quality->findChild<QToolButton *>("qualityEvidenceSourceToggle");
+    auto *sourceInfo = quality->findChild<QLabel *>("qualityEvidenceSource");
+    QVERIFY(sourceToggle && sourceInfo && !sourceInfo->isVisible());
+    sourceToggle->click();
+    QVERIFY(sourceInfo->isVisible() && sourceInfo->text().contains(revision));
+    sourceToggle->click();
+    QVERIFY(!sourceInfo->isVisible());
 
     const auto brokenRun = storage + '/' + QString(32, 'f');
     QVERIFY(QDir().mkpath(brokenRun));
@@ -1718,6 +1722,7 @@ void DashboardSupportTest::nativeReports()
     lifecycle->setCurrentIndex(lifecycle->findData("Running"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 0, 45000);
     QVERIFY(!monitorColumns->isVisible());
+    QVERIFY(monitorSearch->isVisible() && monitorFilters->isVisible());
     lifecycle->setCurrentIndex(lifecycle->findData("Interrupted"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
 
@@ -1758,6 +1763,32 @@ void DashboardSupportTest::nativeReports()
     QCOMPARE(lifecycle->currentData().toString(), QString{});
     QVERIFY(monitorFilters->accessibleName().contains("1"));
     QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
+
+    const auto statusPath = storage + '/' + interrupted + "/status.json";
+    QVERIFY(QFile::remove(statusPath));
+    preferences.setValue("runWorkspace/activity/savedFilters", QVariantMap{{"period", "any"}});
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            const auto clear = vi ? QString::fromUtf8("Xóa bộ lọc") : QStringLiteral("Clear filters");
+            for (auto *action : menu->actions()) {
+                if (action->text() != clear) continue;
+                menu->setActiveAction(action);
+                QTest::keyClick(menu, Qt::Key_Return);
+                break;
+            }
+            if (menu->isVisible()) menu->close();
+        }
+    });
+    monitorFilters->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!monitorSearch->isVisible() && !monitorFilters->isVisible()
+        && !lifecycle->isVisible() && monitor->model()->rowCount() == 0, 45000);
+    QVERIFY(monitorPage->findChild<QComboBox *>("activityRepositoryFilter")->isVisible());
+    auto *monitorRefresh = monitorPage->findChild<QPushButton *>("activityRefresh");
+    QVERIFY(monitorRefresh->isVisible());
+    QVERIFY(makeRun(interrupted, "interrupted", "2025-04-02T00:00:00Z", {}, false));
+    monitorRefresh->click();
+    QTRY_COMPARE_WITH_TIMEOUT(monitor->model()->rowCount(), 1, 45000);
+    QVERIFY(monitorSearch->isVisible() && monitorFilters->isVisible() && lifecycle->isVisible());
     tabs->setCurrentIndex(0);
     auto *from = reports->findChild<QDateEdit *>("activityDateFrom");
     auto *to = reports->findChild<QDateEdit *>("activityDateTo");

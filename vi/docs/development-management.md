@@ -329,9 +329,11 @@ phản ánh phạm vi kho mã, phép kiểm, tìm kiếm và ngày. Khi chỉ qu
 giao diện hiển thị số đếm của các trạng thái đã quan sát được. Dùng **Bộ lọc**
 để chọn ngày theo UTC. Bộ lọc kết quả đã lưu tiếp tục áp dụng khi được tải.
 Khi chọn trạng thái vòng đời, trạng thái đó thay bộ lọc kết quả trong lượt xem
-hiện tại.
+hiện tại. Khi đã quan sát đầy đủ, chưa áp dụng bộ lọc thu hẹp kết quả và không
+có lượt cần theo dõi, thanh công cụ chỉ hiện bộ chọn kho mã và Làm mới.
 
 **Bằng chứng chất lượng** hiển thị báo cáo so sánh từ hồ sơ bằng chứng cục bộ.
+Mở **Thông tin nguồn** để xem revision đã ghim và thời điểm quan sát.
 Nếu báo cáo hiển thị **Chưa cấu hình**, mở cài đặt hồ sơ bằng chứng và cung cấp
 commit cơ sở chính xác. Dùng **Mở bản ghi tiến độ** để đến đúng bản ghi gần đây
 có bằng chứng. Trong **Tiến độ và nhật ký**, mở rộng bằng chứng đã ghi để xem
@@ -339,9 +341,9 @@ kết quả, hiệu lực và nguồn gốc.
 
 Trong Báo cáo lượt chạy, menu **Bộ lọc** chứa ô ID phép kiểm chính xác và các
 thao tác lưu, áp dụng hoặc xóa bộ lọc. Thanh công cụ cho biết khi bộ lọc nâng
-cao đang được áp dụng. Có thể chép toàn bộ ID lượt chạy từ
-menu của hàng. Cột **Trạng thái** mặc định được ẩn và có thể bật lại trong
-**Cột**. Ngày hiển thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo
+cao đang được áp dụng. Có thể chép toàn bộ ID lượt chạy từ menu của hàng.
+Chi tiết báo cáo hiển thị cả kết quả đã ghi và trạng thái thực thi. Ngày hiển
+thị và khoảng ngày tùy chỉnh bao gồm cả hai đầu mút theo
 UTC. Hồ sơ đã quét được lọc và sắp xếp trước khi phân trang. Khi chỉ quét
 được một phần, tổng số được đánh dấu là tạm thời.
 
@@ -890,4 +892,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: cce8bd451506f2d863738137f3643fcdd8657f6724a42206e91c81e092c062fb -->
+<!-- source-sha256: cd72766b0a441a77194849d2a24d4a135d3153314cf247380313e09374b8f143 -->

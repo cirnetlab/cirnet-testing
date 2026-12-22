@@ -60,6 +60,8 @@
 
 namespace {
 constexpr int PageSize = 40;
+constexpr int StateColumn = 2;
+constexpr int RunIdColumn = 6;
 constexpr int SortRole = Qt::UserRole + 1;
 constexpr int TypeRole = Qt::UserRole + 2;
 
@@ -430,11 +432,15 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     header->setSectionsClickable(true);
     header->setSortIndicatorShown(true);
     header->setSortIndicator(sortColumn_, sortOrder_);
-    if (!header->restoreState(preferences_.value(preferencesKey("columns")).toByteArray()) ||
-        header->hiddenSectionCount() == model_->columnCount()) {
-        for (int column = 0; column < model_->columnCount(); ++column)
-            table_->setColumnHidden(column, !monitor_ && column == 2);
+    header->restoreState(preferences_.value(preferencesKey("columns")).toByteArray());
+    if (!monitor_) {
+        table_->hideColumn(StateColumn);
+        table_->hideColumn(RunIdColumn);
+        if (header->sortIndicatorSection() == StateColumn || header->sortIndicatorSection() == RunIdColumn)
+            header->setSortIndicator(sortColumn_, sortOrder_);
     }
+    if (header->hiddenSectionCount() == model_->columnCount())
+        table_->showColumn(0);
     const auto saveHeader = [this, header] {
         preferences_.setValue(preferencesKey("columns"), header->saveState());
     };
@@ -962,6 +968,7 @@ void DashboardActivity::showColumnsMenu(const QPoint &position)
     auto *header = table_->horizontalHeader();
     for (int visual = 0; visual < header->count(); ++visual) {
         const int column = header->logicalIndex(visual);
+        if (!monitor_ && (column == StateColumn || column == RunIdColumn)) continue;
         auto *item = menu.addAction(model_->headerData(column, Qt::Horizontal).toString());
         item->setCheckable(true);
         item->setChecked(!table_->isColumnHidden(column));
@@ -1337,12 +1344,20 @@ void DashboardActivity::updateActions()
 
     if (monitor_) {
         const bool available = !stale_ && observedAt_ && !observation_.isEmpty();
+        auto filters = requestFilters();
+        filters.remove("repository");
+        const bool narrowed = !filters.isEmpty();
+        const bool compactEmpty = available && !partial && !hasRuns && !narrowed;
+        search_->setVisible(!compactEmpty);
+        kind_->setVisible(!compactEmpty);
+        verdict_->setVisible(!compactEmpty);
+        views_->setVisible(!compactEmpty);
         emptyTitle_->parentWidget()->setVisible(available && !hasRuns && !readingActivity_);
         emptyTitle_->setText(partial ? text("No matching runs in the scanned data", "Không có lượt phù hợp trong phần đã quét")
-            : filtered ? text("No runs match these filters", "Không có lượt chạy khớp bộ lọc")
+            : narrowed ? text("No runs match these filters", "Không có lượt chạy khớp bộ lọc")
                        : text("No runs to monitor", "Không có lượt chạy cần theo dõi"));
-        emptyHelp_->setText(filtered ? text("Adjust the filters to widen the view.", "Điều chỉnh bộ lọc để mở rộng phạm vi.")
-            : text("Running, cancelling, and interrupted runs appear here.", "Các lượt đang chạy, đang hủy và bị gián đoạn xuất hiện tại đây."));
+        emptyHelp_->setText(text("Adjust the filters to widen the view.", "Điều chỉnh bộ lọc để mở rộng phạm vi."));
+        emptyHelp_->setVisible(narrowed);
         const auto lifecycle = observation_.value("lifecycleCounts").toObject();
         const int running = lifecycle.value("Running").toInt(-1);
         const int cancelling = lifecycle.value("Cancelling").toInt(-1);

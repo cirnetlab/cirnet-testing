@@ -324,7 +324,7 @@ active runs when you navigate away.
 In **Benchmark**, choose a workload and preview it before authorizing the run.
 Benchmark history shows saved samples or summary measurements with millisecond
 tooltips. In **Reports & Evidence**, use **Run reports** for completed reports,
-**Quality evidence** for recorded verdicts and their applicability, and
+**Quality evidence** for quality comparison reports, and
 **Run monitoring** for running, cancelling and interrupted runs. The monitor
 shows execution state, progress and elapsed time when available, and opens the
 related run details. Choose Running, Cancelling, or Interrupted to filter
@@ -332,18 +332,20 @@ before pagination. Lifecycle counts reflect the repository, workload, search,
 and date scope. Partial scans show counts for states actually observed.
 Use **Filters** for dates in UTC. Previously saved result filters continue to
 apply when loaded, and choosing a lifecycle state replaces the saved result
-filter for the current view.
+filter for the current view. With a complete, unfiltered observation and no
+runs to monitor, the toolbar shows the repository scope and Refresh.
 
 **Quality evidence** displays the comparison report from the local evidence
-profile. If it is **Not configured**, open evidence profile settings and supply
+profile. Expand **Source information** to see the pinned revision and observation
+time. If the report is **Not configured**, open evidence profile settings and supply
 an exact baseline commit. Use **Open progress update** to jump to a recent
 ledger update that contains recorded evidence. In **Progress & Changelog**,
 expand the recorded evidence to inspect results, applicability, and provenance.
 
 In Run reports, **Filters** contains Exact workload ID and actions to save,
 apply or clear filters. The toolbar indicates when an advanced filter is active.
-Copy the full Run ID from the row menu. The **State**
-column is hidden by default and is available under **Columns**. Run dates and
+Copy the full Run ID from the row menu. The report detail shows both the
+recorded result and execution state. Run dates and
 inclusive custom ranges use UTC. Sorting and filters apply before pagination
 within the scanned records. A partial scan labels the totals as provisional.
 
