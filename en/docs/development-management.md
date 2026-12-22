@@ -79,13 +79,17 @@ enables that same scope. Imported Context records are read-only. See
 
 Roadmap & Plans uses one tree with an **All types** filter. Standalone plans
 appear alongside the hierarchy. Click the arrow to expand or collapse a
-branch. Click a record or press Enter or Space to open it. Search and filters
-show the ancestors of matching records. Refresh preserves selection, scroll
+branch. Click the record icon, title, or metadata to open it. Click elsewhere
+in the row to select it, then press Enter or Space to open it. Search and
+filters show the ancestors of matching records. Refresh preserves selection, scroll
 position and manually expanded branches. **Filters & sort** contains the
 development status, planning state and sorting controls. Repository shorthand
 and its CIRNETLAB-qualified identity share a filter.
 
-A Roadmap shows its Milestones and a Milestone shows its Development Plans.
+The **Milestones** and **Development Plans** tabs show only active children of
+the current record, ordered by ledger order. Each row shows the child's
+repository or organization scope and status. When you open a child from one
+of these tabs, **Back** returns to the previous record and restores its tab.
 Development Plans have a **Requirements & criteria** tab and link to their
 timeline in **Progress & Changelog**. All types retain **Revision history**.
 The Overview separates record relationships, document references and

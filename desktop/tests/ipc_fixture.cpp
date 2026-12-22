@@ -173,9 +173,21 @@ int main(int argc, char **argv)
         QJsonObject result;
         if (action == "List")
             result = {{"basis", QString(64, 'a')}, {"records", QJsonArray{}}};
-        if (action == "List" && QFileInfo::exists(root.filePath("planning-tree-fixture"))) {
+        if ((action == "List" || action == "Read") && QFileInfo::exists(root.filePath("planning-tree-fixture"))) {
+            const bool revised = QFileInfo::exists(root.filePath("revised-planning-tree"));
+            const auto basis = QString(64, revised ? 'b' : 'a');
             QJsonArray records{QJsonObject{{"id", "roadmap"}, {"kind", "roadmap"}, {"title", "Roadmap"}},
-                QJsonObject{{"id", "milestone"}, {"kind", "milestone"}, {"title", "Milestone"}, {"parentId", "roadmap"}}};
+                QJsonObject{{"id", "milestone"}, {"kind", "milestone"}, {"title", "Milestone"}, {"parentId", "roadmap"}},
+                QJsonObject{{"id", "roadmap-b"}, {"kind", "roadmap"}, {"title", "Roadmap B"}},
+                QJsonObject{{"id", "milestone-b"}, {"kind", "milestone"}, {"title", "Milestone B"}, {"parentId", "roadmap-b"}},
+                QJsonObject{{"id", "milestone-empty"}, {"kind", "milestone"}, {"title", "Empty milestone"}, {"parentId", "roadmap-b"}},
+                QJsonObject{{"id", "b-archived"}, {"kind", "plan"}, {"title", "Archived plan"}, {"parentId", "milestone-b"}, {"lifecycle", "archived"}},
+                QJsonObject{{"id", "b-wrong-kind"}, {"kind", "milestone"}, {"title", "Invalid child kind"}, {"parentId", "milestone-b"}},
+                QJsonObject{{"id", "b-alpha"}, {"kind", "plan"}, {"title", "Alpha plan"}, {"parentId", "milestone-b"}, {"order", 2}},
+                QJsonObject{{"id", "b-zulu"}, {"kind", "plan"}, {"title", "Zulu plan"}, {"parentId", "milestone-b"},
+                    {"repository", "cirnet-testing"}, {"status", "approved"}, {"order", 1}}};
+            if (revised)
+                records.append(QJsonObject{{"id", "b-new"}, {"kind", "plan"}, {"title", "New plan"}, {"parentId", "milestone-b"}, {"order", 3}});
             QJsonArray metrics;
             for (int i = 0; i < 400; ++i) {
                 const auto id = QString("plan-%1").arg(i);
@@ -183,19 +195,30 @@ int main(int argc, char **argv)
                 QJsonObject plan{{"id", id}, {"kind", "plan"}, {"title", id}, {"repository", repo},
                                  {"order", i}, {"status", "approved"}, {"parentId", i < 399 ? "milestone" : ""}};
                 records.append(plan);
-                metrics.append(QJsonObject{{"id", id}, {"state", i == 1 ? "verified" : i == 2 ? "reverification-needed" : "unverified"}});
+                metrics.append(QJsonObject{{"id", id}, {"state", i == 1 && !revised ? "verified" : i == 1 || i == 2 ? "reverification-needed" : "unverified"}});
             }
             records.append(QJsonObject{{"id", "retired-roadmap"}, {"title", "Retired roadmap"},
                 {"kind", "roadmap"}, {"lifecycle", "archived"}});
-            result.insert("records", records);
-            result.insert("planningState", QJsonObject{{"planMetrics", metrics}});
-            result.insert("progress", QJsonArray{QJsonObject{{"planId", "plan-2"}, {"entry", QJsonObject{{"status", "verified"}}}}});
-        }
-        if (action == "Read" && QFileInfo::exists(root.filePath("planning-tree-fixture"))) {
-            result = {{"basis", QString(64, 'b')},
-                {"record", QJsonObject{{"id", "plan-1"}, {"kind", "plan"}, {"title", "plan-1"}, {"status", "approved"}}},
-                {"recordMeta", QJsonObject{{"revisionNumber", 1}}}, {"lifecycle", "active"},
-                {"planMetric", QJsonObject{{"id", "plan-1"}, {"revisionNumber", 1}, {"state", "reverification-needed"}}}};
+            metrics.append(QJsonObject{{"id", "b-zulu"}, {"state", "verified"}});
+            if (action == "List") {
+                result.insert("basis", basis);
+                result.insert("records", records);
+                result.insert("planningState", QJsonObject{{"planMetrics", metrics}});
+            } else {
+                QByteArray input;
+                char chunk[1024];
+                for (size_t read = 0; (read = std::fread(chunk, 1, sizeof(chunk), stdin)) > 0;)
+                    input.append(chunk, read);
+                const auto id = QJsonDocument::fromJson(input).object().value("id");
+                QJsonObject record, metric;
+                for (const auto &item : records)
+                    if (item.toObject().value("id") == id) record = item.toObject();
+                for (const auto &item : metrics)
+                    if (item.toObject().value("id") == id) metric = item.toObject();
+                if (record.isEmpty()) return 64;
+                result = {{"basis", basis}, {"record", record}, {"recordMeta", QJsonObject{{"revisionNumber", 1}}},
+                    {"lifecycle", record.value("lifecycle").toString("active")}, {"planMetric", metric}};
+            }
         }
         if (action == "List" && QFileInfo::exists(root.filePath("localized-progress"))) {
             const QJsonObject entry{{"status", "verified"}, {"summary", "Verified the translated filter captions."}};

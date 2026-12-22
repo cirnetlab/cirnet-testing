@@ -77,14 +77,18 @@ phạm vi tương ứng. Hồ sơ Context đã nhập chỉ dùng để đọc. 
 
 Lộ trình và kế hoạch dùng một cây hồ sơ với bộ lọc **Mọi loại hồ sơ**.
 Kế hoạch độc lập xuất hiện cùng cây phân cấp. Bấm mũi tên để mở hoặc thu
-gọn nhánh. Bấm hồ sơ hoặc nhấn Enter hay Space để mở chi tiết. Tìm kiếm
-và bộ lọc giữ các hồ sơ cha của kết quả phù hợp. Làm mới giữ mục chọn, vị
+gọn nhánh. Bấm biểu tượng, tên hoặc thông tin bên dưới tên để mở chi tiết.
+Bấm phần còn lại của hàng để chọn hồ sơ, rồi nhấn Enter hoặc Space để mở.
+Tìm kiếm và bộ lọc giữ các hồ sơ cha của kết quả phù hợp. Làm mới giữ mục chọn, vị
 trí cuộn và các nhánh đã mở thủ công. **Bộ lọc và sắp xếp** chứa các tùy
 chọn trạng thái phát triển, trạng thái kế hoạch và thứ tự. Tên ngắn và
 định danh đầy đủ của cùng kho mã CIRNETLAB dùng chung một mục lọc.
 
-Lộ trình có trang **Mốc**, còn mốc có trang **Kế hoạch phát triển**. Kế
-hoạch có tab **Yêu cầu và tiêu chí** và liên kết tới **Tiến độ và nhật ký**
+Tab **Mốc** và **Kế hoạch phát triển** chỉ hiện hồ sơ con đang hoạt động của
+hồ sơ đang xem, theo thứ tự trong sổ kế hoạch. Mỗi hàng hiện kho mã hoặc phạm
+vi tổ chức cùng trạng thái. Khi mở hồ sơ con từ các tab này, nút **Quay lại**
+đưa bạn về hồ sơ trước đó và khôi phục tab đang xem. Kế hoạch có tab
+**Yêu cầu và tiêu chí** và liên kết tới **Tiến độ và nhật ký**
 của kế hoạch. Mọi loại hồ sơ đều có **Lịch sử phiên bản**. Tab tổng quan
 tách riêng quan hệ hồ sơ, tài liệu tham chiếu và thông tin kỹ thuật.
 
@@ -818,4 +822,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 7e76e497f9e9bbe269a3a6b81617e1b20fcbcca347b7f488257df36b146f9fff -->
+<!-- source-sha256: b32eb827216b6bc8600952fbf137e3e49588f2c5357bd6f59e7311c0618725fc -->

@@ -4341,8 +4341,79 @@ void DashboardTest::planningTree()
     QCOMPARE(tree->currentItem(), row("plan-398"));
     QCOMPARE(tree->verticalScrollBar()->value(), scroll);
 
-    // The reference inputs changed since List, but the revision number did not change.
+    auto *tabs = detail->findChild<QTabWidget *>("planDetailTabs");
+    auto *back = detail->findChild<QPushButton *>("planBack");
+    QVERIFY(tabs && back);
+    const auto clickRecord = [tree](QTreeWidgetItem *item) {
+        tree->scrollToItem(item);
+        const auto bounds = tree->visualItemRect(item);
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          QPoint(bounds.left() + 45, bounds.center().y()));
+    };
+    const auto childIds = [tabs] {
+        QStringList ids;
+        for (auto *button : tabs->widget(1)->findChildren<QPushButton *>("planRelatedRecord"))
+            ids.append(button->toolTip());
+        return ids;
+    };
+    const auto chooseChild = [tabs](const QString &id) {
+        for (auto *button : tabs->widget(1)->findChildren<QPushButton *>("planRelatedRecord")) {
+            if (button->toolTip() != id) continue;
+            button->click();
+            return true;
+        }
+        return false;
+    };
+    auto *roadmapB = row("roadmap-b");
+    tree->scrollToItem(roadmapB);
+    const auto bounds = tree->visualItemRect(roadmapB);
+    const int recordRight = tree->header()->sectionViewportPosition(0) + tree->header()->sectionSize(0);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      QPoint(recordRight - 15, bounds.center().y()));
+    QCOMPARE(tree->currentItem(), roadmapB);
+    QVERIFY(!detail->isVisible());
+    clickRecord(roadmap);
+    QTRY_VERIFY(detail->isVisible());
+    tabs->setCurrentIndex(1);
+    QCOMPARE(childIds(), QStringList{"milestone"});
+    back->click();
+    QVERIFY(!detail->isVisible());
+
+    clickRecord(roadmapB);
+    QTRY_VERIFY(detail->isVisible());
+    tabs->setCurrentIndex(1);
+    QCOMPARE(childIds(), (QStringList{"milestone-b", "milestone-empty"}));
+    QVERIFY(chooseChild("milestone-empty"));
+    QTRY_VERIFY(back->text().contains("Roadmap B"));
+    tabs->setCurrentIndex(1);
+    QVERIFY(childIds().isEmpty());
+    back->click();
+    QTRY_COMPARE(childIds(), (QStringList{"milestone-b", "milestone-empty"}));
+    QCOMPARE(tabs->currentIndex(), 1);
+
+    // The source changed after the catalog was read, but the record revision did not.
     QCOMPARE(row("plan-1")->text(2), "Verified");
+    QFile revised(workspace.filePath("revised-planning-tree"));
+    QVERIFY(revised.open(QIODevice::WriteOnly));
+    revised.close();
+    QVERIFY(chooseChild("milestone-b"));
+    QTRY_VERIFY(tabs->tabText(1).contains("Development plans"));
+    tabs->setCurrentIndex(1);
+    QCOMPARE(childIds(), (QStringList{"b-zulu", "b-alpha", "b-new"}));
+    const auto childLabels = tabs->widget(1)->findChildren<QLabel *>();
+    QVERIFY(std::any_of(childLabels.cbegin(), childLabels.cend(),
+        [](const auto *label) { return label->text() == "cirnet-testing · Verified"; }));
+    QVERIFY(chooseChild("b-zulu"));
+    QTRY_VERIFY(tabs->tabText(1).contains("Requirements"));
+    back->click();
+    QTRY_COMPARE(tabs->currentIndex(), 1);
+    QCOMPARE(childIds(), (QStringList{"b-zulu", "b-alpha", "b-new"}));
+    back->click();
+    QTRY_VERIFY(tabs->tabText(1).contains("Milestones"));
+    QCOMPARE(tabs->currentIndex(), 1);
+    back->click();
+    QVERIFY(!detail->isVisible());
+    QCOMPARE(row("plan-1")->text(2), "Reverification needed");
     tree->setCurrentItem(row("plan-1"), 0);
     QTest::keyClick(tree, Qt::Key_Space);
     QTRY_VERIFY(detail->isVisible());
