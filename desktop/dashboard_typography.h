@@ -88,6 +88,9 @@ public:
 protected:
     QSize tabSizeHint(int index) const override;
     QSize minimumTabSizeHint(int index) const override;
+    void focusInEvent(QFocusEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 
 private:
@@ -96,6 +99,7 @@ private:
     int barHeight() const;
 
     int densityHeight_ = 42;
+    bool keyboardFocus_ = false;
     QColor surfaceFill_, dividerInk_, accentInk_, mutedInk_, hoverFill_;
 };
 

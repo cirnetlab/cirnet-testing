@@ -1,6 +1,7 @@
 #include "dashboard_typography.h"
 
 #include <QAbstractItemView>
+#include <QFocusEvent>
 #include <QHelpEvent>
 #include <QPainterPath>
 #include <QStyleOptionTab>
@@ -183,6 +184,27 @@ QSize DashboardTabBar::minimumTabSizeHint(int index) const
     return tabSizeHint(index);
 }
 
+void DashboardTabBar::focusInEvent(QFocusEvent *event)
+{
+    keyboardFocus_ = event->reason() != Qt::MouseFocusReason;
+    QTabBar::focusInEvent(event);
+    update();
+}
+
+void DashboardTabBar::mousePressEvent(QMouseEvent *event)
+{
+    keyboardFocus_ = false;
+    QTabBar::mousePressEvent(event);
+    update();
+}
+
+void DashboardTabBar::keyPressEvent(QKeyEvent *event)
+{
+    keyboardFocus_ = true;
+    QTabBar::keyPressEvent(event);
+    update();
+}
+
 void DashboardTabBar::paintEvent(QPaintEvent *)
 {
     const auto colors = palette();
@@ -218,7 +240,7 @@ void DashboardTabBar::paintEvent(QPaintEvent *)
             painter.fillRect(tab.adjusted(0, 0, 0, -1), hover);
         if (selected) {
             painter.fillRect(QRect(tab.left(), height() - 2, tab.width(), 2), accent);
-            if (hasFocus()) {
+            if (hasFocus() && keyboardFocus_) {
                 painter.setPen(QPen(accent, 1));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRect(QRectF(tab).adjusted(2.5, 2.5, -2.5, -4.5));

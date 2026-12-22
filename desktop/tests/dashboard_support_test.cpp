@@ -1792,8 +1792,18 @@ void DashboardSupportTest::nativeUnifiedTabBar()
             const int initial = bar->currentIndex();
             const auto second = bar->tabRect(1).size();
             const auto anchor = bar->mapTo(&window, QPoint{});
+            QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, bar->tabRect(1).center());
+            QTRY_COMPARE(bar->currentIndex(), 1);
+            QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, bar->tabRect(initial).center());
+            QTRY_COMPARE(bar->currentIndex(), initial);
+            const auto mouseTab = bar->tabRect(initial);
+            const auto clickedImage = bar->grab().toImage();
+            QVERIFY(colorAt(clickedImage, QPoint(mouseTab.center().x(), 2)) != palette.color(QPalette::Highlight));
+            QCOMPARE(colorAt(clickedImage, QPoint(mouseTab.center().x(), bar->height() - 1)), palette.color(QPalette::Highlight));
+            QCOMPARE(search->text(), "tab-retained-filter");
             QCursor::setPos(bar->mapToGlobal(QPoint(8, bar->height() + 12)));
             QTRY_VERIFY(!bar->underMouse());
+            bar->clearFocus();
             bar->setFocus(Qt::TabFocusReason);
             QTRY_VERIFY(bar->hasFocus());
             const auto focusTab = bar->tabRect(initial);
