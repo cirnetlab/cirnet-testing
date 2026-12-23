@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Build and package the Dashboard through the resolved Qt MSVC, CMake and Rust environment and retain its executable identities in the runtime receipt.
+
 ### Fixed
 
 - Reuse the verified Toolchains client selection in the Dashboard and independent verifier, check tool entry-point hashes, and record scoped managed execution in verification provenance.

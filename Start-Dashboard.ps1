@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName = 'Build')][switch]$Build,
     [Parameter(ParameterSetName = 'Build')][string]$QtRoot = $env:CIRNET_DASHBOARD_QT_ROOT,
+    [Parameter(ParameterSetName = 'Build')][switch]$ManagedTools,
     [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 
@@ -65,29 +66,46 @@ function Set-DashboardCompilerPath([string]$Cache, [string]$OriginalPath) {
     $env:Path = if ($OriginalPath) { "$directory$([IO.Path]::PathSeparator)$OriginalPath" } else { $directory }
 }
 
-function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [string]$Revision, [string]$Source) {
+function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [string]$Revision, [string]$Source, $Tools) {
     $Output = $Workspace.directory
     $lockPath = Resolve-CirnetPath $Output 'build.lock'
     try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
     catch [IO.IOException] { throw 'A Dashboard build is already using this output directory.' }
     try {
-        $cmake = (Get-Command cmake -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path
-        $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path
-        $qtBuild = Resolve-CirnetPath $Output 'qt'
+        $cmake = if ($Tools) { Get-ToolchainsExecutable $Tools 'cmake' } else { (Get-Command cmake -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path }
+        $cargo = if ($Tools) { Get-ToolchainsExecutable $Tools 'cargo' } else { (Get-Command cargo -CommandType Application -ErrorAction Stop | Select-Object -First 1).Path }
+        $qtBuild = Resolve-CirnetPath $Output ($Tools ? 'qt-managed' : 'qt')
         $coreBuild = Resolve-CirnetPath $Output 'core'
         $cache = Resolve-CirnetPath $qtBuild 'CMakeCache.txt'
         foreach ($path in @($qtBuild, $coreBuild)) { Assert-CirnetStoragePath $Repository $path }
         $log = Resolve-CirnetPath $Workspace.paths.logs "dashboard-$([guid]::NewGuid().ToString('N')).log"
         $environment = $Workspace.environment
         $environment.CARGO_TARGET_DIR = $environment.CARGO_BUILD_BUILD_DIR = $coreBuild
+        if ($Tools) {
+            foreach ($name in $Tools.variables.Keys) { $environment[$name] = $Tools.variables[$name] }
+            foreach ($name in 'RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','CARGO_BUILD_RUSTC','CARGO_BUILD_RUSTC_WRAPPER','CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER') { $environment[$name] = $null }
+            $environment.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Get-ToolchainsExecutable $Tools 'msvc-link'
+        }
         $previousEnvironment = @{ Path = [Environment]::GetEnvironmentVariable('Path') }
         foreach ($name in $environment.Keys) {
             $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
-            [Environment]::SetEnvironmentVariable($name, $environment[$name])
+            [Environment]::SetEnvironmentVariable($name, $environment[$name] ?? [NullString]::Value)
         }
         $cmakeArgs = @('-S', (Join-Path $Repository.root 'desktop'), '-B', $qtBuild, '-DBUILD_TESTING=OFF',
             '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$qtBuild/bin",
             "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$qtBuild/bin")
+        if ($Tools) {
+            $managedQt = ConvertFrom-ToolchainsLocalPath $Tools.variables['QTDIR']
+            if ($QtRoot -and (Resolve-CirnetRoot $QtRoot) -ine $managedQt) { throw 'QtRoot conflicts with the resolved Qt kit.' }
+            $QtRoot = $managedQt
+            $compiler = Get-ToolchainsExecutable $Tools 'msvc'
+            $make = Get-ToolchainsExecutable $Tools 'msvc-nmake'
+            $rc = Get-ToolchainsExecutable $Tools 'windows-sdk'
+            $cmakeArgs += @('-G', 'NMake Makefiles',
+                "-DCMAKE_CXX_COMPILER:FILEPATH=$($compiler.Replace('\','/'))",
+                "-DCMAKE_MAKE_PROGRAM:FILEPATH=$($make.Replace('\','/'))",
+                "-DCMAKE_RC_COMPILER:FILEPATH=$($rc.Replace('\','/'))")
+        }
         if ($QtRoot) {
             $requestedQt = Resolve-CirnetRoot $QtRoot
             if ([IO.File]::Exists($cache)) {
@@ -107,6 +125,11 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         $qtPrefix = [IO.DirectoryInfo]::new($qtConfig[0].Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName
         $deploy = Resolve-CirnetPath $qtPrefix 'bin/windeployqt.exe'
         if (![IO.File]::Exists($deploy)) { throw "The selected Qt kit is missing windeployqt.exe: $qtPrefix" }
+        if ($Tools) {
+            $selectedQt = $Tools.tools | Where-Object { $_.tool -ceq 'qt' }
+            $entry = @($selectedQt.entrypoints.Keys | Where-Object { (ConvertFrom-ToolchainsLocalPath $_) -ieq $deploy })
+            if ($entry.Count -ne 1 -or (Get-CirnetHash $deploy) -cne $selectedQt.entrypoints[$entry[0]]) { throw 'The selected Qt deployment tool changed.' }
+        }
         & $cmake --build $qtBuild --config Release --target cirnet-dashboard 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw "Dashboard build failed (exit $LASTEXITCODE). See '$log'." }
         & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine-poc/Cargo.toml') 2>&1 |
@@ -131,6 +154,7 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
             schemaVersion = 1; worktree = $Repository.root; sourceSha256 = $Source; builtAtRevision = $Revision
             generation = $generation; files = $files
         }
+        if ($Tools) { $metadata['toolchains'] = $Tools }
         $pending = Resolve-CirnetPath $Output "build-$generation.json"
         [IO.File]::WriteAllText($pending, (ConvertTo-Json $metadata -Depth 6))
         [IO.File]::Move($pending, $Receipt, $true)
@@ -145,19 +169,30 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
     }
 }
 
-$repository = Get-ContinuityRepository $PSScriptRoot
-$revision = Get-ContinuityHead $repository
-if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Dashboard requires a valid local Git HEAD.' }
+$tools = $null
+$originalPath = $env:Path
+try {
+    if ($ManagedTools) {
+        Import-Module (Join-Path $PSScriptRoot 'scripts/quality/Toolchains.psm1') -Force
+        $tools = Get-CirnetToolchainsEnvironment -Repository $PSScriptRoot -AdditionalTool git,cmake,cargo,qt -Build
+        $paths = @($tools.path_prepend | ForEach-Object { ConvertFrom-ToolchainsLocalPath $_ })
+        $env:Path = ($paths + @((Join-Path $env:SystemRoot 'System32'), $env:SystemRoot)) -join [IO.Path]::PathSeparator
+    }
+    $repository = Get-ContinuityRepository $PSScriptRoot
+    $revision = Get-ContinuityHead $repository
+    if ($revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Dashboard requires a valid local Git HEAD.' }
 
-$workspace = Get-CirnetArtifactWorkspace -Repository $repository -Purpose dashboard -Create:$Build
-$output = $workspace.directory
+    $workspace = Get-CirnetArtifactWorkspace -Repository $repository -Purpose dashboard -Create:$Build
+    $output = $workspace.directory
 
-$receipt = Resolve-CirnetPath $output 'build.json'
-if (!$Build -and ![IO.File]::Exists($receipt)) {
-    throw 'No verified repository Dashboard build found. Run ./Start-Dashboard.ps1 -Build.'
+    $receipt = Resolve-CirnetPath $output 'build.json'
+    if (!$Build -and ![IO.File]::Exists($receipt)) {
+        throw 'No verified repository Dashboard build found. Run ./Start-Dashboard.ps1 -Build.'
+    }
+    $source = Get-DashboardSourceFingerprint $repository
+    if ($Build) { Invoke-DashboardBuild $repository $workspace $receipt $revision $source $tools }
 }
-$source = Get-DashboardSourceFingerprint $repository
-if ($Build) { Invoke-DashboardBuild $repository $workspace $receipt $revision $source }
+finally { $env:Path = $originalPath }
 if ([IO.FileInfo]::new($receipt).Length -gt 1MB) { throw 'Dashboard build manifest is invalid. Run ./Start-Dashboard.ps1 -Build.' }
 try { $metadata = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json -AsHashtable -Depth 6 -ErrorAction Stop }
 catch { throw 'Dashboard build manifest is invalid. Run ./Start-Dashboard.ps1 -Build.' }

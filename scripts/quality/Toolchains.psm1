@@ -46,8 +46,8 @@ function Get-ToolchainsClient {
     @{ path = $client; sha256 = $actual }
 }
 
-function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision, [string[]]$AdditionalTool) {
-    if ($env:CIRNET_TESTING_MANAGED_TOOLS -cne '1') { return }
+function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision, [string[]]$AdditionalTool, [switch]$Build) {
+    if (!$Build -and $env:CIRNET_TESTING_MANAGED_TOOLS -cne '1') { return }
     $client = Get-ToolchainsClient
     $info = [Diagnostics.ProcessStartInfo]::new($client.path)
     $info.UseShellExecute = $false
@@ -59,10 +59,12 @@ function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision,
     $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     $info.ArgumentList.Add('request')
     $info.ArgumentList.Add('--start')
-    if ($Revision -cnotmatch '^[a-f0-9]{40}\z') { throw 'Select an exact commit for managed verification.' }
-    $request = @{ version = 1; request = @{
-        action = 'resolve'; repository = $Repository; revision = $Revision; verification = $true
-    } }
+    if (!$Build -and $Revision -cnotmatch '^[a-f0-9]{40}\z') { throw 'Select an exact commit for managed verification.' }
+    $request = @{ version = 1; request = @{ action = 'resolve'; repository = $Repository } }
+    if (!$Build) {
+        $request.request.revision = $Revision
+        $request.request.verification = $true
+    }
     if ($AdditionalTool) { $request.request.additional_tools = $AdditionalTool }
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $info
@@ -88,7 +90,7 @@ function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision,
         throw 'Unsupported Toolchains environment response.'
     }
     $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    if ($environment['revision'] -cne $Revision -or ![string]::Equals(
+    if ((!$Build -and $environment['revision'] -cne $Revision) -or ![string]::Equals(
         (ConvertFrom-ToolchainsLocalPath $environment['repository']), [IO.Path]::GetFullPath($Repository), $comparison)) {
         throw 'Toolchains returned an environment for a different checkout or revision.'
     }

@@ -4238,7 +4238,7 @@ void Dashboard::applyAppearance()
         QToolButton#overviewCoverage:focus { border-color: @focus@; }
         QLabel#overviewWorkingState { background: @panel@; color: @muted@; border: 1px solid @line@;
             border-radius: 7px; padding: 5px 9px; }
-        QLabel#overviewMetric, QLabel#overviewProgressMetric { font-size: @headingSize@; font-weight: 760; }
+)") + QString::fromLatin1(R"(        QLabel#overviewMetric, QLabel#overviewProgressMetric { font-size: @headingSize@; font-weight: 760; }
         QLabel#overviewProgressMetric { color: @accent@; }
         QFrame#overviewRule { background: @line@; border: 0; }
         QLabel#overviewStatusBadge { background: @soft@; padding: 4px 9px; border-radius: 7px; }

@@ -187,6 +187,13 @@ function Get-VerificationEnvironment([string]$Repository, $Toolchains = $null) {
             $environment.RUSTC = $path
         }
         if ($Toolchains.variables['GOTOOLCHAIN'] -ceq 'local') { $environment.GOTOOLCHAIN = 'local' }
+        foreach ($name in 'PLAYWRIGHT_BROWSERS_PATH','npm_config_cache') {
+            if (!$Toolchains.variables[$name]) { continue }
+            $path = ConvertFrom-ToolchainsLocalPath $Toolchains.variables[$name]
+            if (Test-ContinuityInside $Repository $path) { throw "Managed $name is inside the source checkout." }
+            $environment[$name] = $path
+        }
+        if ($Toolchains.variables['PLAYWRIGHT_SKIP_BROWSER_GC'] -ceq '1') { $environment.PLAYWRIGHT_SKIP_BROWSER_GC = '1' }
         if ($IsWindows -and $Toolchains.variables['GIT_CONFIG_COUNT'] -ceq '1' -and
             $Toolchains.variables['GIT_CONFIG_KEY_0'] -ceq 'core.longpaths' -and $Toolchains.variables['GIT_CONFIG_VALUE_0'] -ceq 'true') {
             $environment.GIT_CONFIG_COUNT = '1'

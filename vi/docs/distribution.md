@@ -341,6 +341,8 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 Cài [client CIRNET Toolchains](https://github.com/cirnetlab/cirnet-toolchains) qua `Setup.ps1`. Dashboard và quy trình kiểm chứng được quản lý xác minh SHA-256 trước khi dùng lại client đã lưu. Nếu dùng thư mục trạng thái tùy chỉnh, đặt `CIRNET_TOOLCHAINS_ROOT` trước khi mở Dashboard. Để chọn tệp thực thi đã rà soát, đặt `CIRNET_TOOLCHAINS_EXE` và ghim SHA-256 chữ thường bằng `CIRNET_TOOLCHAINS_SHA256`. Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng Toolchains cho kiểm chứng độc lập. Trình kiểm chứng giữ nguyên phép kiểm đã được chủ sở hữu phê duyệt và commit chính xác, xác minh tệp thực thi cùng entry point đã chọn và ghi môi trường đã kích hoạt vào bằng chứng nguồn gốc. Trong **Công cụ và môi trường**, mở **Môi trường được quản lý** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho.
 
+Để build Dashboard từ mã nguồn, cấp phát công cụ cho checkout này qua Toolchains rồi chạy `./Start-Dashboard.ps1 -Build -ManagedTools`. Trình khởi chạy dùng Qt MSVC, CMake, Cargo, MSVC x64 và Windows SDK đã phân giải. Biên nhận runtime ghi môi trường Toolchains và các tệp đã triển khai. Dùng `./Start-Dashboard.ps1 -Check` để xác minh runtime và `./Start-Dashboard.ps1` để mở Dashboard. Để thiết lập, dò workspace hoặc khôi phục kho kiểm thử còn giữ lại sau khi reset hệ điều hành, xem [hướng dẫn Toolchains](https://github.com/cirnetlab/cirnet-toolchains/blob/master/docs/vi/index.md).
+
 Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để phân giải đúng commit Git đã chọn khi xác minh và benchmark. Testing áp dụng đường dẫn tìm kiếm, thiết lập SDK và biến công cụ có phạm vi. Hồ sơ đã rà soát tiếp tục quyết định trình biên dịch và lệnh. Testing kiểm tra nội dung tệp thực thi đã chọn có khớp danh tính đã phân giải hay không. Lượt chạy được quản lý lưu bản khóa Toolchains trong `provenance.resolvedToolchains`, gồm mã băm manifest, thứ tự đường dẫn và danh tính chính xác của công cụ. Testing lọc đường dẫn bên trong checkout và lưu riêng mã băm môi trường thực tế. Rà soát lại bản xem trước khi mã băm thay đổi.
 
 ### Dùng lại phiên artifact của task
@@ -882,4 +884,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: ca964f963c22969cceffaa99e551a443525b985499668b36c31a8cfa9bb9d247 -->
+<!-- source-sha256: 218e01d41f03432cb9b05b3d83ba14279ad8406204e9277d046d6c760a2e46e5 -->
