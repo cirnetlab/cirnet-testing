@@ -9,6 +9,7 @@ Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Adapters.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Product.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Toolchains.psm1')
 
 $script:encoding = [Text.UTF8Encoding]::new($false, $true)
 $script:sourcePaths = @(
@@ -145,7 +146,7 @@ function Get-VerificationSnapshot($Repository, [string]$Revision) {
     $entries
 }
 
-function Get-VerificationEnvironment([string]$Repository) {
+function Get-VerificationEnvironment([string]$Repository, $Toolchains = $null) {
     $environment = [ordered]@{ LANG = 'C'; LC_ALL = 'C'; TERM = 'dumb'; RUSTUP_AUTO_INSTALL = '0'; CARGO_NET_OFFLINE = 'true' }
     foreach ($name in $script:environmentNames) {
         $value = [Environment]::GetEnvironmentVariable($name)
@@ -157,10 +158,17 @@ function Get-VerificationEnvironment([string]$Repository) {
         }
         if ($value) { $environment[$name] = $value }
     }
+    if ($Toolchains) {
+        $paths = @($Toolchains.path_prepend | Where-Object {
+            [IO.Path]::IsPathFullyQualified($_) -and !(Test-ContinuityInside $Repository ([IO.Path]::GetFullPath($_)))
+        })
+        if ($environment['PATH']) { $paths += $environment['PATH'].Split([IO.Path]::PathSeparator) }
+        $environment['PATH'] = ($paths | Select-Object -Unique) -join [IO.Path]::PathSeparator
+    }
     $environment
 }
 
-function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Sources, [string]$Check, $Environment, [string]$Storage) {
+function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Sources, [string]$Check, $Environment, [string]$Storage, $Toolchains = $null) {
     $benchmark = $Check -ceq 'rust-benchmark'
     $checker = "check-docs$script:windowsSuffix"
     $tests = "verification-tests$script:windowsSuffix"
@@ -203,6 +211,7 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
             }
         }
     }
+    if ($Toolchains) { $plan.resolvedToolchains = $Toolchains }
     $plan.fingerprint = Get-ContinuityValueHash $plan
     $plan
 }
@@ -1090,6 +1099,7 @@ function Get-VerificationMeasurement($Plan, [string]$Version, [double[]]$Samples
         $provenance.fixture = $Plan.sources['tests/check_docs.rs'].sha256
     }
     $provenance.environment = $Plan.environmentSha256
+    if ($Plan['resolvedToolchains']) { $provenance.resolvedToolchains = $Plan.resolvedToolchains }
     $provenance.runner = $Plan.runner
     $provenance.os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
     $provenance.architecture = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture
@@ -1587,7 +1597,9 @@ function Invoke-CirnetIndependentVerification {
             $request.fingerprint -isnot [string] -or $request.fingerprint -cnotmatch '^[a-f0-9]{64}\z')) {
             throw 'Execution requires explicit owner authorization and the preview fingerprint.'
         }
-        $product = New-CirnetProductPlan $profile $profile.checks[$request.checkId] (Get-VerificationEnvironment $selected.root) $storage
+        $toolchains = Get-CirnetToolchainsEnvironment $selected.root
+        $environment = Get-VerificationEnvironment $selected.root $toolchains
+        $product = New-CirnetProductPlan $profile $profile.checks[$request.checkId] $environment $storage $toolchains
         $plan = $product.plan
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized product fingerprint changed. Preview the check again.' }
@@ -1634,9 +1646,10 @@ function Invoke-CirnetIndependentVerification {
         if ($request.checkId -cnotin $script:checks.Keys) { throw 'Select a supported native software check or choose a reviewed product profile.' }
         $compiler = Get-VerificationCompiler $Engine
         $sources = Get-VerificationSnapshot $selected $Revision
-        $environment = Get-VerificationEnvironment $selected.root
+        $toolchains = Get-CirnetToolchainsEnvironment $selected.root
+        $environment = Get-VerificationEnvironment $selected.root $toolchains
         $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
-        $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage
+        $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage $toolchains
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized command and source fingerprint changed. Preview the check again.' }
         $allocated = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build -Create

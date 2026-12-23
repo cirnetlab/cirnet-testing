@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Added
+
+- Show resolved Toolchains environments in Dashboard and record the Toolchains lock in opt-in verification provenance.
+
 ### Changed
 
 - Share a searchable local revision picker across Dashboard configuration.

@@ -351,6 +351,12 @@ and the [user-attested Codex recovery](../../reports/task-continuity/native-code
 The latter covers checkpoint and build-session recovery observed in that task.
 Exercise combined native Superpowers recovery separately.
 
+### Resolve a managed toolchain environment
+
+Install the [CIRNET Toolchains client](https://github.com/cirnetlab/cirnet-toolchains). Set `CIRNET_TOOLCHAINS_EXE` to the reviewed client and, for a custom state root, set `CIRNET_TOOLCHAINS_ROOT` before starting Dashboard. In **Tools & Environments**, open **Managed environment** and select **Resolve environment**. The tab displays the active repository's resolution or the installed inventory when a repository has not been selected.
+
+Set `CIRNET_TESTING_MANAGED_TOOLS=1` to use the resolved search paths for verification preview and execution. Testing still selects the compiler and commands from the reviewed verification profile. A managed run records the Toolchains lock in `provenance.resolvedToolchains`, including manifest digests, the ordered search paths and exact tool identities. Testing filters checkout-relative paths and records its effective environment hash separately. Review a new preview if the fingerprint changes.
+
 ### Reuse a task's artifact session
 
 At the start of every new or resumed Agent session, resolve Storage and

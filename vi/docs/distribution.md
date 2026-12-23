@@ -337,6 +337,12 @@ và [nghiệm thu Codex do người dùng xác nhận](../../reports/task-contin
 Nghiệm thu đó ghi nhận khôi phục checkpoint và phiên build trong tác vụ đã quan
 sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowers.
 
+### Phân giải môi trường Toolchains được quản lý
+
+Cài [client CIRNET Toolchains](https://github.com/cirnetlab/cirnet-toolchains). Đặt `CIRNET_TOOLCHAINS_EXE` tới client đã rà soát và đặt `CIRNET_TOOLCHAINS_ROOT` nếu dùng thư mục trạng thái tùy chỉnh, trước khi mở Dashboard. Trong **Công cụ và môi trường**, mở **Môi trường được quản lý** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho.
+
+Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng đường dẫn tìm kiếm đã phân giải khi xem trước và thực thi xác minh. Testing tiếp tục chọn trình biên dịch và lệnh theo hồ sơ xác minh đã rà soát. Lượt chạy được quản lý lưu bản khóa Toolchains trong `provenance.resolvedToolchains`, gồm mã băm manifest, thứ tự đường dẫn và danh tính chính xác của công cụ. Testing lọc đường dẫn bên trong checkout và lưu riêng mã băm môi trường thực tế. Rà soát lại bản xem trước khi mã băm thay đổi.
+
 ### Dùng lại phiên artifact của task
 
 Khi mở hoặc tiếp tục mỗi phiên Agent, phân giải Storage và xác thực
@@ -876,4 +882,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 028609570d5a438208cd147bf28b7dc36c7b047e5dcf8a07ec29d194c6c4d5e9 -->
+<!-- source-sha256: bcdf28b8d992dcc333e11719e08e0e86713a2a54d7635a02c3058471db7b376d -->

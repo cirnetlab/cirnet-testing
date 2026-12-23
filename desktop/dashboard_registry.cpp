@@ -1771,6 +1771,16 @@ struct ToolsWorkspace::State : QObject {
                                        "Chưa có tác vụ gợi ý cho công cụ này. Chọn tác vụ đã được chủ kho rà soát trong trình chỉnh sửa."));
         });
         tabs->addTab(tools, {});
+        auto *environmentPage = new QWidget;
+        auto *environmentLayout = new QVBoxLayout(environmentPage);
+        environmentRead = new QPushButton;
+        environmentRead->setObjectName("managedToolchainsRefresh");
+        environmentLayout->addWidget(environmentRead, 0, Qt::AlignLeft);
+        environmentInfo = new DashboardCodeView;
+        environmentInfo->setObjectName("managedToolchainsResult");
+        environmentInfo->setReadOnly(true);
+        environmentLayout->addWidget(environmentInfo, 1);
+        connect(environmentRead, &QPushButton::clicked, this, [this] { readManagedEnvironment(); });
 
         auto *editor = new QWidget;
         auto *editorLayout = new QVBoxLayout(editor);
@@ -1840,6 +1850,7 @@ struct ToolsWorkspace::State : QObject {
         editorLayout->addWidget(split, 1);
         editorLayout->addLayout(loadbar);
         tabs->addTab(editor, {});
+        tabs->addTab(environmentPage, {});
 
         connect(toolSearch, &QLineEdit::textChanged, toolProxy, &QSortFilterProxyModel::setFilterFixedString);
         connect(toolTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { showTool(); });
@@ -1906,6 +1917,8 @@ struct ToolsWorkspace::State : QObject {
             drafts[worktreeKey] = checks;
         const bool different = !samePath(selected.path, repository.path) || selected.revision != repository.revision;
         selected = repository;
+        if (environmentProcess) environmentProcess->cancel();
+        environmentInfo->clear();
         invalidate();
         history = {};
         if (different) {
@@ -1920,6 +1933,48 @@ struct ToolsWorkspace::State : QObject {
         refreshChecks();
         refreshTools();
         inspectHistory();
+    }
+
+    void readManagedEnvironment()
+    {
+        const auto path = selected.path;
+        const auto configured = qEnvironmentVariable("CIRNET_TOOLCHAINS_EXE");
+        auto executable = configured;
+        if (executable.isEmpty())
+            executable = QStandardPaths::findExecutable("cirnet-toolchains");
+        if (executable.isEmpty() || !QFileInfo(executable).isAbsolute() || !QFileInfo(executable).isFile()) {
+            environmentInfo->setPlainText(txt("Set CIRNET_TOOLCHAINS_EXE to the installed Toolchains client.",
+                                               "Đặt CIRNET_TOOLCHAINS_EXE tới client Toolchains đã cài."));
+            return;
+        }
+        if (environmentProcess) environmentProcess->cancel();
+        QJsonObject action{{"action", path.isEmpty() ? "inventory" : "resolve"}};
+        if (!path.isEmpty()) action.insert("repository", path);
+        DashboardCommand command;
+        command.program = executable;
+        command.arguments = {"request", "--start"};
+        command.input = QJsonDocument(QJsonObject{{"version", 1}, {"request", action}}).toJson(QJsonDocument::Compact);
+        command.timeoutMs = 85000;
+        command.parseJson = true;
+        environmentInfo->setPlainText(txt("Resolving local toolchains…", "Đang phân giải toolchain cục bộ…"));
+        environmentProcess = new DashboardProcess(std::move(command), this);
+        connect(environmentProcess, &DashboardProcess::completed, this,
+                [this, path, process = environmentProcess](const auto &result) {
+            process->deleteLater();
+            if (environmentProcess != process) return;
+            environmentProcess.clear();
+            if (path != selected.path) return;
+            const auto reply = result.json;
+            if (result.failure != DashboardCommandResult::Failure::None
+                || result.exitCode != 0 || reply.value("version").toInt() != 1 || !reply.value("ok").toBool()) {
+                const auto error = reply.value("error").toObject().value("message").toString();
+                environmentInfo->setPlainText(error.isEmpty()
+                    ? txt("The Toolchains client did not return a valid response.", "Client Toolchains không trả về phản hồi hợp lệ.")
+                    : error);
+                return;
+            }
+            environmentInfo->setPlainText(QString::fromUtf8(QJsonDocument(reply.value("result").toObject()).toJson()));
+        });
     }
 
     void browseFile(QLineEdit *editor, const QString &title)
@@ -2568,6 +2623,8 @@ struct ToolsWorkspace::State : QObject {
         vietnamese = vi;
         tabs->setTabText(0, txt("Installed tools", "Công cụ đã cài"));
         tabs->setTabText(1, txt("Product profile editor", "Soạn hồ sơ sản phẩm"));
+        tabs->setTabText(2, txt("Managed environment", "Môi trường được quản lý"));
+        environmentRead->setText(txt("Resolve environment", "Phân giải môi trường"));
         toolSearch->setPlaceholderText(txt("Filter tool, path or readiness", "Lọc công cụ, đường dẫn hoặc khả năng chạy"));
         toolSearch->setAccessibleName(toolSearch->placeholderText());
         scan->setText(txt("Scan", "Quét"));
@@ -2629,6 +2686,9 @@ struct ToolsWorkspace::State : QObject {
     QHash<QString, QString> toolBindings;
     QJsonArray toolHistory, toolChecks;
     QPointer<DashboardProcess> toolRead;
+    QPointer<DashboardProcess> environmentProcess;
+    QPushButton *environmentRead = nullptr;
+    QPlainTextEdit *environmentInfo = nullptr;
     bool toolObserved = false;
     QSet<QString> readyChecks;
     QByteArray verifiedDraft;

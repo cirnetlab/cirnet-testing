@@ -545,7 +545,7 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
     [ordered]@{ arguments = $arguments; parser = $parser; tools = @(); inputs = $inputs; effects = $effects; benchmark = $benchmark }
 }
 
-function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage) {
+function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage, $Toolchains = $null) {
     $adapter = $script:adapters[$Check.adapter]
     $executable = Get-ProductExecutable $Check.executable $adapter.executable
     $null = Read-ProductSource $Profile $Check.ownerGuide
@@ -630,6 +630,7 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage)
         $plan.commands[0].repetitions = $plan.benchmark.warmupCount + $plan.benchmark.sampleCount
     }
     if ($plan.benchmark) { $plan.profile.benchmarkConfigurationSha256 = $Profile.benchmarkConfigurationSha256 }
+    if ($Toolchains) { $plan.resolvedToolchains = $Toolchains }
     $plan.fingerprint = Get-ContinuityValueHash $plan
     [ordered]@{ plan = $plan; inputs = $operation.inputs; inventory = $Profile.inventory
         companions = $Profile.companions; environment = $Environment }
