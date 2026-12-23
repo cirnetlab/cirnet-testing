@@ -6,6 +6,7 @@ Import-Module (Join-Path $PSScriptRoot '../shared/Bundle.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Checkpoint.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Repository.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Adapters.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Toolchains.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 
 $script:adapters = [ordered]@{
@@ -548,6 +549,7 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
 function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage, $Toolchains = $null) {
     $adapter = $script:adapters[$Check.adapter]
     $executable = Get-ProductExecutable $Check.executable $adapter.executable
+    if ($Toolchains) { Assert-ToolchainsTool $Toolchains $adapter.executable $executable.sha256 }
     $null = Read-ProductSource $Profile $Check.ownerGuide
     $manifest = Read-ProductSource $Profile $adapter.manifest
     $executionRoot = Get-CirnetVerificationExecutionRoot $Profile.repository
@@ -582,6 +584,10 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage,
             }
         }
         Get-ProductWebCommand $Profile $Check $Environment
+    }
+    if ($Toolchains -and $Environment['RUSTC']) {
+        $usedRust = @($operation.tools | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'rustc' })
+        if ($usedRust.Count -eq 1) { Assert-ToolchainsTool $Toolchains 'rustc' $usedRust[0].sha256 }
     }
     $inputs = @(foreach ($inputTree in $operation.inputs) {
         [ordered]@{ path = $inputTree.path; sha256 = $inputTree.sha256; target = $inputTree.target; count = $inputTree.count }
@@ -636,11 +642,11 @@ function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage,
         companions = $Profile.companions; environment = $Environment }
 }
 
-function Get-CirnetProductCapabilities($Profile, [string]$Storage, [scriptblock]$EnvironmentFactory) {
+function Get-CirnetProductCapabilities($Profile, [string]$Storage, [scriptblock]$EnvironmentFactory, $Toolchains = $null) {
     foreach ($check in $Profile.checks.Values) {
         $adapter = $script:adapters[$check.adapter]
         try {
-            $null = New-CirnetProductPlan $Profile $check (& $EnvironmentFactory $Profile.repository) $Storage
+            $null = New-CirnetProductPlan $Profile $check (& $EnvironmentFactory $Profile.repository) $Storage $Toolchains
             $availability = 'AVAILABLE'
             $reason = 'The reviewed manifest selector and local prerequisites are available. Preview before authorizing execution.'
         }

@@ -159,11 +159,30 @@ function Get-VerificationEnvironment([string]$Repository, $Toolchains = $null) {
         if ($value) { $environment[$name] = $value }
     }
     if ($Toolchains) {
-        $paths = @($Toolchains.path_prepend | Where-Object {
-            [IO.Path]::IsPathFullyQualified($_) -and !(Test-ContinuityInside $Repository ([IO.Path]::GetFullPath($_)))
+        $paths = @(foreach ($item in $Toolchains.path_prepend) {
+            $path = ConvertFrom-ToolchainsLocalPath $item
+            if (!(Test-ContinuityInside $Repository $path)) { $path }
         })
         if ($environment['PATH']) { $paths += $environment['PATH'].Split([IO.Path]::PathSeparator) }
         $environment['PATH'] = ($paths | Select-Object -Unique) -join [IO.Path]::PathSeparator
+        foreach ($name in @('INCLUDE','LIB','LIBPATH','VCINSTALLDIR','VCToolsInstallDir','WindowsSdkDir','QTDIR','Qt6_DIR')) {
+            if (!$Toolchains.variables[$name]) { continue }
+            $entries = @(foreach ($item in $Toolchains.variables[$name].Split([IO.Path]::PathSeparator)) {
+                $path = ConvertFrom-ToolchainsLocalPath $item
+                if (Test-ContinuityInside $Repository $path) { throw "Managed $name is inside the source checkout." }
+                $path
+            })
+            $environment[$name] = $entries -join [IO.Path]::PathSeparator
+        }
+        if ($Toolchains.variables['WindowsSDKVersion'] -match '^\d+\.\d+\.\d+\.\d+\\$') {
+            $environment.WindowsSDKVersion = $Toolchains.variables['WindowsSDKVersion']
+        }
+        if ($Toolchains.variables['RUSTC']) {
+            $path = ConvertFrom-ToolchainsLocalPath $Toolchains.variables['RUSTC']
+            if (Test-ContinuityInside $Repository $path) { throw 'Managed RUSTC is inside the source checkout.' }
+            $environment.RUSTC = $path
+        }
+        if ($Toolchains.variables['GOTOOLCHAIN'] -ceq 'local') { $environment.GOTOOLCHAIN = 'local' }
     }
     $environment
 }
@@ -1587,7 +1606,10 @@ function Invoke-CirnetIndependentVerification {
         }
         $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
         if ($Action -ceq 'Discover') {
-            $capabilities = @(Get-CirnetProductCapabilities $profile $storage { param($root) Get-VerificationEnvironment $root })
+            $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision
+            $capabilities = @(Get-CirnetProductCapabilities $profile $storage {
+                param($root) Get-VerificationEnvironment $root $toolchains
+            } $toolchains)
             return New-VerificationResponse 'PASS' @{ repository = $selected.root; revision = $Revision; capabilities = $capabilities }
         }
         if (!$profile.checks.Contains($request.checkId) -or $request.checkId -cnotin $profile.checks.Keys) {
@@ -1597,7 +1619,7 @@ function Invoke-CirnetIndependentVerification {
             $request.fingerprint -isnot [string] -or $request.fingerprint -cnotmatch '^[a-f0-9]{64}\z')) {
             throw 'Execution requires explicit owner authorization and the preview fingerprint.'
         }
-        $toolchains = Get-CirnetToolchainsEnvironment $selected.root
+        $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision
         $environment = Get-VerificationEnvironment $selected.root $toolchains
         $product = New-CirnetProductPlan $profile $profile.checks[$request.checkId] $environment $storage $toolchains
         $plan = $product.plan
@@ -1612,7 +1634,9 @@ function Invoke-CirnetIndependentVerification {
         $availability = 'AVAILABLE'
         try {
             $null = Get-VerificationSnapshot $selected $Revision
-            $null = Get-VerificationCompiler $Engine
+            $compiler = Get-VerificationCompiler $Engine
+            $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision
+            if ($toolchains) { Assert-ToolchainsTool $toolchains 'rustc' $compiler.sha256 }
         }
         catch { $availability = 'BLOCKED'; $reason = $_.Exception.Message }
         $capabilities = @(
@@ -1646,9 +1670,13 @@ function Invoke-CirnetIndependentVerification {
         if ($request.checkId -cnotin $script:checks.Keys) { throw 'Select a supported native software check or choose a reviewed product profile.' }
         $compiler = Get-VerificationCompiler $Engine
         $sources = Get-VerificationSnapshot $selected $Revision
-        $toolchains = Get-CirnetToolchainsEnvironment $selected.root
+        $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision
         $environment = Get-VerificationEnvironment $selected.root $toolchains
         $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
+        if ($toolchains) {
+            Assert-ToolchainsTool $toolchains 'rustc' $compiler.sha256
+            $environment.RUSTC = $compiler.path
+        }
         $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage $toolchains
         if ($Action -ceq 'Preview') { return New-VerificationResponse 'PASS' $plan }
         if ($request.fingerprint -cne $plan.fingerprint) { throw 'The authorized command and source fingerprint changed. Preview the check again.' }

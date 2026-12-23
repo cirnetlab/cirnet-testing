@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Resolve managed verification environments from the selected commit and validate reviewed executable identities before execution.
+
 ### Added
 
 - Show resolved Toolchains environments in Dashboard and record the Toolchains lock in opt-in verification provenance.

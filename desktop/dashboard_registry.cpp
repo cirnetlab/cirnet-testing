@@ -1949,7 +1949,11 @@ struct ToolsWorkspace::State : QObject {
         }
         if (environmentProcess) environmentProcess->cancel();
         QJsonObject action{{"action", path.isEmpty() ? "inventory" : "resolve"}};
-        if (!path.isEmpty()) action.insert("repository", path);
+        if (!path.isEmpty()) {
+            action.insert("repository", path);
+            static const QRegularExpression commit(QStringLiteral("\\A[a-f0-9]{40}\\z"));
+            if (commit.match(selected.revision).hasMatch()) action.insert("revision", selected.revision);
+        }
         DashboardCommand command;
         command.program = executable;
         command.arguments = {"request", "--start"};

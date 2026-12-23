@@ -18,6 +18,15 @@ int main(int argc, char **argv)
         return index < 0 ? QString{} : arguments.value(index + 1);
     };
 
+    if (arguments.mid(1) == QStringList{"request", "--start"}) {
+        QFile input;
+        if (!input.open(stdin, QIODevice::ReadOnly)) return 2;
+        const auto envelope = QJsonDocument::fromJson(input.readAll()).object();
+        const auto request = envelope.value("request").toObject();
+        if (envelope.value("version").toInt() != 1 || request.value("action").toString() != "resolve") return 2;
+        const auto reply = QJsonDocument(QJsonObject{{"version", 1}, {"ok", true}, {"result", request}}).toJson(QJsonDocument::Compact);
+        return std::fwrite(reply.constData(), 1, reply.size(), stdout) == size_t(reply.size()) ? 0 : 2;
+    }
     const auto action = get("-Action");
     const auto fixtureRoot = QDir(get("-Repository"));
     if (QFileInfo(get("-File")).fileName() == "storage.ps1") {

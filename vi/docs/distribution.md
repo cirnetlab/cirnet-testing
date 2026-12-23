@@ -341,7 +341,7 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 Cài [client CIRNET Toolchains](https://github.com/cirnetlab/cirnet-toolchains). Đặt `CIRNET_TOOLCHAINS_EXE` tới client đã rà soát và đặt `CIRNET_TOOLCHAINS_ROOT` nếu dùng thư mục trạng thái tùy chỉnh, trước khi mở Dashboard. Trong **Công cụ và môi trường**, mở **Môi trường được quản lý** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho.
 
-Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng đường dẫn tìm kiếm đã phân giải khi xem trước và thực thi xác minh. Testing tiếp tục chọn trình biên dịch và lệnh theo hồ sơ xác minh đã rà soát. Lượt chạy được quản lý lưu bản khóa Toolchains trong `provenance.resolvedToolchains`, gồm mã băm manifest, thứ tự đường dẫn và danh tính chính xác của công cụ. Testing lọc đường dẫn bên trong checkout và lưu riêng mã băm môi trường thực tế. Rà soát lại bản xem trước khi mã băm thay đổi.
+Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để phân giải đúng commit Git đã chọn khi xác minh và benchmark. Testing áp dụng đường dẫn tìm kiếm, thiết lập SDK và biến công cụ có phạm vi. Hồ sơ đã rà soát tiếp tục quyết định trình biên dịch và lệnh. Testing kiểm tra nội dung tệp thực thi đã chọn có khớp danh tính đã phân giải hay không. Lượt chạy được quản lý lưu bản khóa Toolchains trong `provenance.resolvedToolchains`, gồm mã băm manifest, thứ tự đường dẫn và danh tính chính xác của công cụ. Testing lọc đường dẫn bên trong checkout và lưu riêng mã băm môi trường thực tế. Rà soát lại bản xem trước khi mã băm thay đổi.
 
 ### Dùng lại phiên artifact của task
 
@@ -882,4 +882,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: bcdf28b8d992dcc333e11719e08e0e86713a2a54d7635a02c3058471db7b376d -->
+<!-- source-sha256: 2f9a3ebf3bb920ca0725a53d7ad69a58aa242805154ba1075dd38833bf39ead8 -->

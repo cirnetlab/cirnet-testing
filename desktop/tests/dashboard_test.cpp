@@ -128,6 +128,7 @@ private slots:
     void planningToolbar();
     void planningTree();
     void repositoryRegistry();
+    void managedToolchainsRevision();
     void shellAndMonitoring();
     void localizedTextLayout_data();
     void localizedTextLayout();
@@ -5343,6 +5344,33 @@ void DashboardTest::planningTree()
     const auto labels = detail->findChildren<QLabel *>();
     QVERIFY(std::any_of(labels.cbegin(), labels.cend(),
         [](const auto *label) { return label->text().contains("Reverification needed"); }));
+}
+
+void DashboardTest::managedToolchainsRevision()
+{
+    const auto original = qgetenv("CIRNET_TOOLCHAINS_EXE");
+    const auto restore = qScopeGuard([&] {
+        if (original.isNull()) qunsetenv("CIRNET_TOOLCHAINS_EXE");
+        else qputenv("CIRNET_TOOLCHAINS_EXE", original);
+    });
+    auto executable = QCoreApplication::applicationDirPath() + "/dashboard_ipc_fixture";
+#ifdef Q_OS_WIN
+    executable += ".exe";
+#endif
+    QVERIFY(qputenv("CIRNET_TOOLCHAINS_EXE", QFile::encodeName(executable)));
+    QSettings preferences(root_.filePath("toolchains.ini"), QSettings::IniFormat);
+    ToolsWorkspace page(connection_, preferences, false);
+    const QString path = root_.path();
+    const QString revision(40, 'b');
+    page.setRepository({path, revision, {}});
+    auto *resolve = page.findChild<QPushButton *>("managedToolchainsRefresh");
+    auto *result = page.findChild<QPlainTextEdit *>("managedToolchainsResult");
+    QVERIFY(resolve && result);
+    resolve->click();
+    QTRY_VERIFY_WITH_TIMEOUT(result->toPlainText().contains(revision), 6000);
+    const auto request = QJsonDocument::fromJson(result->toPlainText().toUtf8()).object();
+    QCOMPARE(request.value("repository").toString(), path);
+    QCOMPARE(request.value("revision").toString(), revision);
 }
 
 void DashboardTest::repositoryRegistry()
