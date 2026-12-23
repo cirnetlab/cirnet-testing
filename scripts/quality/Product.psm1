@@ -546,10 +546,17 @@ function Get-ProductWebCommand($Profile, $Check, $Environment) {
     [ordered]@{ arguments = $arguments; parser = $parser; tools = @(); inputs = $inputs; effects = $effects; benchmark = $benchmark }
 }
 
+function Get-CirnetProductTool($Check) {
+    $script:adapters[$Check.adapter].executable
+}
+
 function New-CirnetProductPlan($Profile, $Check, $Environment, [string]$Storage, $Toolchains = $null) {
     $adapter = $script:adapters[$Check.adapter]
     $executable = Get-ProductExecutable $Check.executable $adapter.executable
-    if ($Toolchains) { Assert-ToolchainsTool $Toolchains $adapter.executable $executable.sha256 }
+    if ($Toolchains) {
+        Assert-ToolchainsTool $Toolchains $adapter.executable $executable.sha256
+        $executable = Get-ProductExecutable (Get-ToolchainsExecutable $Toolchains $adapter.executable) $adapter.executable
+    }
     $null = Read-ProductSource $Profile $Check.ownerGuide
     $manifest = Read-ProductSource $Profile $adapter.manifest
     $executionRoot = Get-CirnetVerificationExecutionRoot $Profile.repository
@@ -984,6 +991,6 @@ function New-CirnetSoftwareProfile($Repository, [string]$Revision) {
     @{ path = $path; checks = $checks.Count; relatedRepositories = $related.ToArray() }
 }
 
-Export-ModuleMember -Function Get-CirnetVerificationExecutionRoot, Copy-CirnetVerificationFile,
+Export-ModuleMember -Function Get-CirnetProductTool, Get-CirnetVerificationExecutionRoot, Copy-CirnetVerificationFile,
     New-CirnetSoftwareProfile, Read-CirnetProductProfile, New-CirnetProductPlan, Get-CirnetProductCapabilities,
     Initialize-CirnetProductRun, Get-CirnetProductMeasurement

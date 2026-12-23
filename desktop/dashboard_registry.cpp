@@ -147,6 +147,31 @@ QJsonObject readObject(const QString &path, qint64 limit = 65536)
     return QJsonDocument::fromJson(input.read(limit + 1)).object();
 }
 
+QString toolchainsClient()
+{
+    auto executable = qEnvironmentVariable("CIRNET_TOOLCHAINS_EXE");
+    auto expected = qEnvironmentVariable("CIRNET_TOOLCHAINS_SHA256");
+    if (executable.isEmpty()) {
+        auto root = qEnvironmentVariable("CIRNET_TOOLCHAINS_ROOT");
+        if (root.isEmpty()) {
+            const auto appData = qEnvironmentVariable("LOCALAPPDATA");
+            if (appData.isEmpty()) return {};
+            root = QDir(appData).filePath("CIRNETLAB/Toolchains");
+        }
+        const auto selection = readObject(QDir(root).filePath("client.json"));
+        expected = selection.value("sha256").toString();
+        static const QRegularExpression digest(QStringLiteral("\\A[a-f0-9]{64}\\z"));
+        if (selection.value("schema").toInt() != 1 || !digest.match(expected).hasMatch()) return {};
+        executable = QDir(root).filePath("clients/" + expected + "/cirnet-toolchains" + suffix);
+    }
+    executable = localExecutable(executable);
+    if (executable.isEmpty() || expected.isEmpty()) return executable;
+    QFile file(executable);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return file.open(QIODevice::ReadOnly) && hash.addData(&file) && hash.result().toHex() == expected.toLatin1()
+        ? executable : QString{};
+}
+
 QLabel *note(const char *name)
 {
     auto *result = new QLabel;
@@ -1938,21 +1963,21 @@ struct ToolsWorkspace::State : QObject {
     void readManagedEnvironment()
     {
         const auto path = selected.path;
-        const auto configured = qEnvironmentVariable("CIRNET_TOOLCHAINS_EXE");
-        auto executable = configured;
-        if (executable.isEmpty())
-            executable = QStandardPaths::findExecutable("cirnet-toolchains");
-        if (executable.isEmpty() || !QFileInfo(executable).isAbsolute() || !QFileInfo(executable).isFile()) {
-            environmentInfo->setPlainText(txt("Set CIRNET_TOOLCHAINS_EXE to the installed Toolchains client.",
-                                               "Đặt CIRNET_TOOLCHAINS_EXE tới client Toolchains đã cài."));
+        const auto revision = selected.revision;
+        const auto executable = toolchainsClient();
+        if (executable.isEmpty()) {
+            environmentInfo->setPlainText(txt("Toolchains client unavailable or its checksum changed. Run Setup.ps1 or review CIRNET_TOOLCHAINS_EXE.",
+                                               "Client Toolchains không khả dụng hoặc mã băm đã đổi. Chạy Setup.ps1 hoặc kiểm tra CIRNET_TOOLCHAINS_EXE."));
             return;
         }
         if (environmentProcess) environmentProcess->cancel();
         QJsonObject action{{"action", path.isEmpty() ? "inventory" : "resolve"}};
         if (!path.isEmpty()) {
             action.insert("repository", path);
-            static const QRegularExpression commit(QStringLiteral("\\A[a-f0-9]{40}\\z"));
-            if (commit.match(selected.revision).hasMatch()) action.insert("revision", selected.revision);
+            if (exactRevision(revision)) {
+                action.insert("revision", revision);
+                action.insert("verification", true);
+            }
         }
         DashboardCommand command;
         command.program = executable;
@@ -1963,11 +1988,11 @@ struct ToolsWorkspace::State : QObject {
         environmentInfo->setPlainText(txt("Resolving local toolchains…", "Đang phân giải toolchain cục bộ…"));
         environmentProcess = new DashboardProcess(std::move(command), this);
         connect(environmentProcess, &DashboardProcess::completed, this,
-                [this, path, process = environmentProcess](const auto &result) {
+                [this, path, revision, process = environmentProcess](const auto &result) {
             process->deleteLater();
             if (environmentProcess != process) return;
             environmentProcess.clear();
-            if (path != selected.path) return;
+            if (path != selected.path || revision != selected.revision) return;
             const auto reply = result.json;
             if (result.failure != DashboardCommandResult::Failure::None
                 || result.exitCode != 0 || reply.value("version").toInt() != 1 || !reply.value("ok").toBool()) {

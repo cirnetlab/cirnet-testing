@@ -16,13 +16,40 @@ function Assert-ToolchainsTool($Environment, [string]$Name, [string]$Digest) {
     }
 }
 
-function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision) {
-    if ($env:CIRNET_TESTING_MANAGED_TOOLS -cne '1') { return }
-    $client = $env:CIRNET_TOOLCHAINS_EXE
-    if (!$client -or ![IO.Path]::IsPathFullyQualified($client) -or ![IO.File]::Exists($client)) {
-        throw 'Set CIRNET_TOOLCHAINS_EXE to the installed, reviewed Toolchains client.'
+function Get-ToolchainsExecutable($Environment, [string]$Name) {
+    $tools = @($Environment['tools'] | Where-Object { $_['tool'] -ceq $Name })
+    if ($tools.Count -ne 1) { throw "Toolchains did not resolve a unique $Name executable." }
+    ConvertFrom-ToolchainsLocalPath $tools[0]['executable']
+}
+
+function Get-ToolchainsClient {
+    $expected = $env:CIRNET_TOOLCHAINS_SHA256
+    if ($env:CIRNET_TOOLCHAINS_EXE) {
+        $client = ConvertFrom-ToolchainsLocalPath $env:CIRNET_TOOLCHAINS_EXE
+    } else {
+        $root = if ($env:CIRNET_TOOLCHAINS_ROOT) { $env:CIRNET_TOOLCHAINS_ROOT }
+            elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'CIRNETLAB/Toolchains' }
+        if (!$root) { throw 'Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.' }
+        $record = Join-Path (ConvertFrom-ToolchainsLocalPath $root) 'client.json'
+        if (![IO.File]::Exists($record)) { throw 'Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.' }
+        $selection = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json -AsHashtable
+        if ($selection['schema'] -ne 1 -or $selection['sha256'] -cnotmatch '^[a-f0-9]{64}\z') {
+            throw 'Invalid installed Toolchains client selection.'
+        }
+        $expected = $selection['sha256']
+        $name = $IsWindows ? 'cirnet-toolchains.exe' : 'cirnet-toolchains'
+        $client = Join-Path $root "clients/$expected/$name"
     }
-    $info = [Diagnostics.ProcessStartInfo]::new($client)
+    if (![IO.File]::Exists($client)) { throw 'The selected Toolchains client is missing.' }
+    $actual = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($expected -and $actual -cne $expected) { throw 'The selected Toolchains client checksum changed.' }
+    @{ path = $client; sha256 = $actual }
+}
+
+function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision, [string[]]$AdditionalTool) {
+    if ($env:CIRNET_TESTING_MANAGED_TOOLS -cne '1') { return }
+    $client = Get-ToolchainsClient
+    $info = [Diagnostics.ProcessStartInfo]::new($client.path)
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true
@@ -36,6 +63,7 @@ function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision)
     $request = @{ version = 1; request = @{
         action = 'resolve'; repository = $Repository; revision = $Revision; verification = $true
     } }
+    if ($AdditionalTool) { $request.request.additional_tools = $AdditionalTool }
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $info
     try {
@@ -74,7 +102,18 @@ function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision)
             throw "The resolved $($tool['tool']) identity changed. Refresh the Toolchains environment."
         }
     }
+    foreach ($tool in $environment['tools']) {
+        if (!$tool['entrypoints']) { continue }
+        foreach ($entry in $tool['entrypoints'].GetEnumerator()) {
+            $path = ConvertFrom-ToolchainsLocalPath $entry.Key
+            if (![IO.File]::Exists($path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.Value) {
+                throw "The resolved $($tool['tool']) entry point changed. Refresh the Toolchains environment."
+            }
+        }
+    }
+    foreach ($name in $AdditionalTool) { $null = Get-ToolchainsExecutable $environment $name }
+    $environment['client'] = $client
     return $environment
 }
 
-Export-ModuleMember -Function Get-CirnetToolchainsEnvironment, Assert-ToolchainsTool, ConvertFrom-ToolchainsLocalPath
+Export-ModuleMember -Function Get-CirnetToolchainsEnvironment, Assert-ToolchainsTool, ConvertFrom-ToolchainsLocalPath, Get-ToolchainsExecutable

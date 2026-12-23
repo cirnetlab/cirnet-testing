@@ -161,9 +161,13 @@ function Get-VerificationEnvironment([string]$Repository, $Toolchains = $null) {
     if ($Toolchains) {
         $paths = @(foreach ($item in $Toolchains.path_prepend) {
             $path = ConvertFrom-ToolchainsLocalPath $item
-            if (!(Test-ContinuityInside $Repository $path)) { $path }
+            if (Test-ContinuityInside $Repository $path) { throw 'Managed PATH is inside the source checkout.' }
+            $path
         })
-        if ($environment['PATH']) { $paths += $environment['PATH'].Split([IO.Path]::PathSeparator) }
+        if ($IsWindows -and $env:SystemRoot) { $paths += (Join-Path $env:SystemRoot 'System32'), $env:SystemRoot }
+        foreach ($name in @('INCLUDE','LIB','LIBPATH','VCINSTALLDIR','VCToolsInstallDir','WindowsSdkDir','WindowsSDKVersion','QTDIR','Qt6_DIR','RUSTC','GOTOOLCHAIN')) {
+            $environment.Remove($name)
+        }
         $environment['PATH'] = ($paths | Select-Object -Unique) -join [IO.Path]::PathSeparator
         foreach ($name in @('INCLUDE','LIB','LIBPATH','VCINSTALLDIR','VCToolsInstallDir','WindowsSdkDir','QTDIR','Qt6_DIR')) {
             if (!$Toolchains.variables[$name]) { continue }
@@ -183,6 +187,12 @@ function Get-VerificationEnvironment([string]$Repository, $Toolchains = $null) {
             $environment.RUSTC = $path
         }
         if ($Toolchains.variables['GOTOOLCHAIN'] -ceq 'local') { $environment.GOTOOLCHAIN = 'local' }
+        if ($IsWindows -and $Toolchains.variables['GIT_CONFIG_COUNT'] -ceq '1' -and
+            $Toolchains.variables['GIT_CONFIG_KEY_0'] -ceq 'core.longpaths' -and $Toolchains.variables['GIT_CONFIG_VALUE_0'] -ceq 'true') {
+            $environment.GIT_CONFIG_COUNT = '1'
+            $environment.GIT_CONFIG_KEY_0 = 'core.longpaths'
+            $environment.GIT_CONFIG_VALUE_0 = 'true'
+        }
     }
     $environment
 }
@@ -1619,7 +1629,7 @@ function Invoke-CirnetIndependentVerification {
             $request.fingerprint -isnot [string] -or $request.fingerprint -cnotmatch '^[a-f0-9]{64}\z')) {
             throw 'Execution requires explicit owner authorization and the preview fingerprint.'
         }
-        $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision
+        $toolchains = Get-CirnetToolchainsEnvironment $selected.root $Revision (Get-CirnetProductTool $profile.checks[$request.checkId])
         $environment = Get-VerificationEnvironment $selected.root $toolchains
         $product = New-CirnetProductPlan $profile $profile.checks[$request.checkId] $environment $storage $toolchains
         $plan = $product.plan
@@ -1675,6 +1685,11 @@ function Invoke-CirnetIndependentVerification {
         $storage = Get-VerificationStorage $StorageRoot $selected $RelatedRepository -Build
         if ($toolchains) {
             Assert-ToolchainsTool $toolchains 'rustc' $compiler.sha256
+            $managedCompiler = Get-VerificationCompiler (Get-ToolchainsExecutable $toolchains 'rustc')
+            if ($IsWindows -and $managedCompiler.linker.sha256 -cne $compiler.linker.sha256) {
+                throw 'The reviewed Rust linker differs from the managed compiler kit.'
+            }
+            $compiler = $managedCompiler
             $environment.RUSTC = $compiler.path
         }
         $plan = New-VerificationPlan $selected $Revision $compiler $sources $request.checkId $environment $storage $toolchains

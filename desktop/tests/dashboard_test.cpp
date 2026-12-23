@@ -5349,15 +5349,42 @@ void DashboardTest::planningTree()
 void DashboardTest::managedToolchainsRevision()
 {
     const auto original = qgetenv("CIRNET_TOOLCHAINS_EXE");
+    const auto originalRoot = qgetenv("CIRNET_TOOLCHAINS_ROOT");
+    const auto originalHash = qgetenv("CIRNET_TOOLCHAINS_SHA256");
     const auto restore = qScopeGuard([&] {
-        if (original.isNull()) qunsetenv("CIRNET_TOOLCHAINS_EXE");
-        else qputenv("CIRNET_TOOLCHAINS_EXE", original);
+        for (const auto &[name, value] : {std::pair{"CIRNET_TOOLCHAINS_EXE", original},
+                 std::pair{"CIRNET_TOOLCHAINS_ROOT", originalRoot}, std::pair{"CIRNET_TOOLCHAINS_SHA256", originalHash}}) {
+            if (value.isNull()) qunsetenv(name);
+            else qputenv(name, value);
+        }
     });
     auto executable = QCoreApplication::applicationDirPath() + "/dashboard_ipc_fixture";
 #ifdef Q_OS_WIN
     executable += ".exe";
 #endif
-    QVERIFY(qputenv("CIRNET_TOOLCHAINS_EXE", QFile::encodeName(executable)));
+    QTemporaryDir deployment(QDir::temp().filePath("c-XXXXXX"));
+    QVERIFY(deployment.isValid());
+    QFile file(executable);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QVERIFY(hash.addData(&file));
+    file.close();
+    const auto digest = QString::fromLatin1(hash.result().toHex());
+    const QDir state(deployment.path());
+    const auto directory = "clients/" + digest;
+    QVERIFY(state.mkpath(directory));
+    auto client = state.filePath(directory + "/cirnet-toolchains");
+#ifdef Q_OS_WIN
+    client += ".exe";
+#endif
+    QVERIFY(QFile::copy(executable, client));
+    QFile selection(state.filePath("client.json"));
+    QVERIFY(selection.open(QIODevice::WriteOnly));
+    QVERIFY(selection.write(QJsonDocument(QJsonObject{{"schema", 1}, {"sha256", digest}}).toJson()) > 0);
+    selection.close();
+    qunsetenv("CIRNET_TOOLCHAINS_EXE");
+    qunsetenv("CIRNET_TOOLCHAINS_SHA256");
+    QVERIFY(qputenv("CIRNET_TOOLCHAINS_ROOT", QFile::encodeName(state.path())));
     QSettings preferences(root_.filePath("toolchains.ini"), QSettings::IniFormat);
     ToolsWorkspace page(connection_, preferences, false);
     const QString path = root_.path();
@@ -5367,10 +5394,15 @@ void DashboardTest::managedToolchainsRevision()
     auto *result = page.findChild<QPlainTextEdit *>("managedToolchainsResult");
     QVERIFY(resolve && result);
     resolve->click();
-    QTRY_VERIFY_WITH_TIMEOUT(result->toPlainText().contains(revision), 6000);
+    QTRY_VERIFY2_WITH_TIMEOUT(result->toPlainText().contains(revision), qPrintable(result->toPlainText()), 6000);
     const auto request = QJsonDocument::fromJson(result->toPlainText().toUtf8()).object();
     QCOMPARE(request.value("repository").toString(), path);
     QCOMPARE(request.value("revision").toString(), revision);
+    QVERIFY(request.value("verification").toBool());
+    QVERIFY(qputenv("CIRNET_TOOLCHAINS_EXE", QFile::encodeName(executable)));
+    QVERIFY(qputenv("CIRNET_TOOLCHAINS_SHA256", QByteArray(64, '0')));
+    resolve->click();
+    QVERIFY(result->toPlainText().contains("checksum changed"));
 }
 
 void DashboardTest::repositoryRegistry()
