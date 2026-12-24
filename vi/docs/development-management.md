@@ -870,10 +870,10 @@ commit. Kho gốc được giữ để đối chiếu nguồn gốc và phục h
 
 Sổ kế hoạch ánh xạ NV-003 và NV-004 vào các bản ghi draft chỉ để review. NV-005
 giữ trạng thái approved với phạm vi đã ghim, ưu tiên đo kiểm. Hồ sơ cũ giữ
-nguyên trạng thái, nghiệm thu và bằng chứng gốc. Dùng [Project Instructions hiện hành](../../agent-chat.md)
-khi trỏ Agent được phép sang Testing. Phiên mới cần xác định đúng revision
-đã phát hành, đọc lộ trình, kế hoạch và tiến độ, rồi tra một ID cũ cùng mục lịch
-sử theo ngày.
+nguyên trạng thái, nghiệm thu và bằng chứng gốc. Đọc [chỉ dẫn kho mã Testing](../AGENTS.md)
+khi hướng dẫn Agent đã được cấp quyền làm việc với Testing. Phiên mới cần xác
+định đúng revision đã phát hành, đọc lộ trình, kế hoạch và tiến độ, rồi tra
+một ID cũ cùng mục lịch sử theo ngày.
 
 Khi cần hoàn nguyên, tạm dừng ghi kế hoạch thông thường và giữ tất cả revision
 Testing cùng các sự kiện đã được cho phép. Đối chiếu mọi thay đổi sau chuyển
@@ -893,4 +893,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: d262affed30ce9a1ce2848bbbaeceb6236c183be257c425e3b456cb4659d82cb -->
+<!-- source-sha256: 533ee7d91f88fbe6dc232aa59a258dd3b1a13a5e6a229f1cc5e6558ab3b9c1b6 -->

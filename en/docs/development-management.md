@@ -879,7 +879,7 @@ for provenance and recovery.
 The ledger maps NV-003 and NV-004 to review-only plans in draft status and
 preserves NV-005 as approved for its pinned measure-first scope. The legacy
 specifications retain their original lifecycle, acceptance and evidence.
-Review the [current Project Instructions](../../agent-chat.md) when pointing
+Review [Testing's repository instructions](../AGENTS.md) when directing
 an authorized Agent to Testing. A fresh session should resolve the exact
 published revision, read the roadmap, plan and progress, and retrieve a
 legacy ID and a dated archive entry.
