@@ -61,51 +61,66 @@ jobs:
           arch: win64_msvc2022_64
           dir: ${{ runner.temp }}
 
-      - name: Set up Toolchains for Testing
+      - name: Run Toolchains and Dashboard as a standard Windows user
         run: |
-          Start-Transcript -Path "$env:CIRNET_SMOKE_LOGS/toolchains.log"
-          try {
-            $env:QTDIR = $env:QT_ROOT_DIR
-            $testing = (Resolve-Path cirnet-testing).Path
-            $setup = ./cirnet-toolchains/Setup.ps1 -BuildFromSource -Root $env:CIRNET_TOOLCHAINS_ROOT `
-              -Repository $testing -AdditionalTool git,pwsh,cmake,cargo,qt
-            $setup | ConvertTo-Json -Depth 32 | Set-Content "$env:CIRNET_SMOKE_LOGS/toolchains.json"
-            if (@($setup.repositories).Count -ne 1 -or !$setup.repositories[0].ready) {
-              throw 'Toolchains did not prepare Testing. See toolchains.json and toolchains.log.'
-            }
-          } finally { Stop-Transcript }
-
-      - name: Fetch Cargo dependencies and build Dashboard
-        working-directory: cirnet-testing
-        run: |
-          Start-Transcript -Path "$env:CIRNET_SMOKE_LOGS/build.log"
-          try {
-            $env:QTDIR = $env:QT_ROOT_DIR
-            $storage = ./scripts/continuity/storage.ps1 -Action AllocateArtifacts -Purpose windows-smoke | ConvertFrom-Json -AsHashtable
-            if ($storage.status -ne 'PASS') { throw $storage.reason }
-            Import-Module ./scripts/quality/Toolchains.psm1 -Force
-            $tools = Get-CirnetToolchainsEnvironment -Repository $PWD.ProviderPath -AdditionalTool git,cmake,cargo,qt -Build
-            $cargo = Get-ToolchainsExecutable $tools 'cargo'
-            # The launcher builds offline, so populate Cargo's cache first.
-            & $cargo fetch --locked --manifest-path management/task-engine-poc/Cargo.toml
-            if ($LASTEXITCODE) { throw "Cargo fetch failed ($LASTEXITCODE)." }
-            ./Start-Dashboard.ps1 -Build -ManagedTools -QtRoot $env:QT_ROOT_DIR
-          } finally { Stop-Transcript }
-
-      - name: Open Dashboard and find checks
-        working-directory: cirnet-testing
-        run: |
-          $env:QTDIR = $env:QT_ROOT_DIR
-          $receipt = ./Start-Dashboard.ps1 -Check
-          Import-Module ./scripts/quality/Toolchains.psm1 -Force
-          $tools = Get-CirnetToolchainsEnvironment -Repository $PWD.ProviderPath -Revision $receipt.Revision -AdditionalTool rustc
-          $rustc = Get-ToolchainsExecutable $tools 'rustc'
+          $settings = Join-Path $env:CIRNET_SMOKE_LOGS 'job.json'
+          $testing = (Resolve-Path cirnet-testing).Path
+          $toolchains = (Resolve-Path cirnet-toolchains).Path
           $shell = (Get-Process -Id $PID).Path
-          # Windows PowerShell includes the .NET Framework UI Automation assemblies.
-          & powershell.exe -NoProfile -NonInteractive -File .github/scripts/windows-dashboard-smoke.ps1 `
-            -Dashboard $receipt.Dashboard -Core $receipt.Core -Repository $PWD.ProviderPath `
-            -Revision $receipt.Revision -Rustc $rustc -Shell $shell -Output $env:CIRNET_SMOKE_LOGS
-          exit $LASTEXITCODE
+          @{
+            testing = $testing
+            toolchains = $toolchains
+            state = $env:CIRNET_TOOLCHAINS_ROOT
+            storage = $env:CIRNET_STORAGE
+            logs = $env:CIRNET_SMOKE_LOGS
+            qt = $env:QT_ROOT_DIR
+            git = (Get-Command git -CommandType Application).Source
+            cmake = (Get-Command cmake -CommandType Application).Source
+          } | ConvertTo-Json | Set-Content -LiteralPath $settings
+
+          $script = Join-Path $testing '.github/scripts/windows-dashboard-job.ps1'
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            & $shell -NoProfile -NonInteractive -File $script -Settings $settings
+            exit $LASTEXITCODE
+          }
+
+          # The native Toolchains service requires a standard user token.
+          $password = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + 'Z!9') -AsPlainText -Force
+          $user = New-LocalUser -Name 'cirnet-smoke' -Password $password
+          $process = $null
+          try {
+            $users = 'S-1-5-32-545'
+            if (!(Get-LocalGroupMember -SID $users | Where-Object SID -EQ $user.SID)) {
+              Add-LocalGroupMember -SID $users -Member $user
+            }
+            $null = New-Item -ItemType Directory -Path $env:CIRNET_TOOLCHAINS_ROOT
+            foreach ($folder in @($testing, $toolchains, $env:QT_ROOT_DIR)) {
+              icacls.exe $folder /grant "*$($user.SID):(OI)(CI)RX" /Q
+              if ($LASTEXITCODE) { throw "Could not grant read access to $folder." }
+            }
+            foreach ($folder in @($env:CIRNET_TOOLCHAINS_ROOT, $env:CIRNET_STORAGE, $env:CIRNET_SMOKE_LOGS)) {
+              icacls.exe $folder /grant "*$($user.SID):(OI)(CI)M" /Q
+              if ($LASTEXITCODE) { throw "Could not grant write access to $folder." }
+            }
+            $credential = [PSCredential]::new("$env:COMPUTERNAME\$($user.Name)", $password)
+            $process = Start-Process $shell -Credential $credential -LoadUserProfile -PassThru `
+              -WorkingDirectory $testing -ArgumentList "-NoProfile -NonInteractive -File `"$script`" -Settings `"$settings`"" `
+              -RedirectStandardOutput "$env:CIRNET_SMOKE_LOGS/job.stdout.log" `
+              -RedirectStandardError "$env:CIRNET_SMOKE_LOGS/job.stderr.log"
+            if (!$process.WaitForExit(30 * 60 * 1000)) {
+              taskkill.exe /PID $process.Id /T /F
+              throw 'The Windows smoke process timed out.'
+            }
+            if ($process.ExitCode) {
+              Get-Content "$env:CIRNET_SMOKE_LOGS/job.stderr.log" | Select-Object -Last 25
+              throw "The standard-user smoke process failed ($($process.ExitCode)). See the evidence artifact."
+            }
+            Get-Content "$env:CIRNET_SMOKE_LOGS/job.stdout.log" | Select-Object -Last 12
+          } finally {
+            if ($process) { $process.Dispose() }
+            Remove-LocalUser -SID $user.SID
+          }
 
       - name: Upload Windows smoke evidence
         if: ${{ always() }}
@@ -113,8 +128,10 @@ jobs:
         with:
           name: windows-dashboard-smoke-${{ github.run_attempt }}
           if-no-files-found: warn
+          include-hidden-files: true
           retention-days: 14
           path: |
             ${{ runner.temp }}/cirnet-smoke-logs
             ${{ runner.temp }}/cirnet-smoke-storage/.cirnet-build-output/**/logs/dashboard-*.log
+            ${{ runner.temp }}/cirnet-smoke-toolchains/service.log
             ${{ runner.temp }}/cirnet-smoke-toolchains/logs/**
