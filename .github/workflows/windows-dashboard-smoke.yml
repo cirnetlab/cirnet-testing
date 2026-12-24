@@ -2,8 +2,6 @@ name: Windows Dashboard smoke test
 
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/windows-dashboard-smoke]
 
 permissions:
   contents: read
