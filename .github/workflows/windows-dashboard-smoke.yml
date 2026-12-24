@@ -74,8 +74,8 @@ jobs:
             storage = $env:CIRNET_STORAGE
             logs = $env:CIRNET_SMOKE_LOGS
             qt = $env:QT_ROOT_DIR
-            git = (Get-Command git -CommandType Application).Source
-            cmake = (Get-Command cmake -CommandType Application).Source
+            git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+            cmake = (Get-Command cmake -CommandType Application | Select-Object -First 1).Source
           } | ConvertTo-Json | Set-Content -LiteralPath $settings
 
           $script = Join-Path $testing '.github/scripts/windows-dashboard-job.ps1'
