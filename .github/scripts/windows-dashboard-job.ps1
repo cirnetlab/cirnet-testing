@@ -29,7 +29,12 @@ try {
     }
 
     Write-Output 'Setting up Toolchains for Testing.'
+    $managed = Join-Path $config.state 'managed'
+    $development = Join-Path $config.state 'development'
+    $testingTools = Join-Path $config.state 'testing'
+    $null = New-Item -ItemType Directory -Force -Path $managed, $development, $testingTools
     $setup = & (Join-Path $config.toolchains 'Setup.ps1') -BuildFromSource -Root $config.state `
+        -ExistingRoot $config.qt -ManagedRoot $managed -DevelopmentRoot $development -TestingRoot $testingTools `
         -Repository $config.testing -AdditionalTool git,pwsh,cmake,cargo,qt
     $setup | ConvertTo-Json -Depth 32 | Set-Content (Join-Path $config.logs 'toolchains.json')
     if (@($setup.repositories).Count -ne 1 -or !$setup.repositories[0].ready) {
