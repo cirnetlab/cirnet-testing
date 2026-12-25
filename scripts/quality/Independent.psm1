@@ -106,6 +106,8 @@ function Get-VerificationCompiler([string]$Engine) {
         }
         $compiler.linker = [ordered]@{ path = $linker; sha256 = Get-CirnetHash -Path $linker }
     }
+    elseif ($IsMacOS) { $compiler.host = 'aarch64-apple-darwin' }
+    elseif ($IsLinux) { $compiler.host = 'x86_64-unknown-linux-gnu' }
     $compiler
 }
 
@@ -1442,7 +1444,7 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
                         break commands
                     }
                     if ($Plan.compiler.host -and $version -cnotmatch ('(?m)^host: ' + [regex]::Escape($Plan.compiler.host) + '\s*$')) {
-                        Set-VerificationResult $report 'BLOCKED' 'Unavailable' 'Select an installed Rust MSVC toolchain for this Windows check.'
+                        Set-VerificationResult $report 'BLOCKED' 'Unavailable' 'Select the native Rust toolchain for this platform.'
                         $completed = $false
                         break commands
                     }

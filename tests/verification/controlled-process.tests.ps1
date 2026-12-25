@@ -181,7 +181,7 @@ function Assert-Input {
 
 
 function Assert-LinuxStartupCancellation {
-    if (!$IsLinux) { return }
+    if (!$IsLinux -and !$IsMacOS) { return }
     $module = Import-Module (Join-Path $repo 'scripts/shared/ControlledProcess.psm1') -PassThru
     $runner = & $module { Get-ProcessRunner }
     $worker = Join-Path $fixture 'slow-worker.ps1'
@@ -211,13 +211,13 @@ function Assert-LinuxStartupCancellation {
             throw "Expected cancellation before target launch, got $($result.State)."
         }
         Assert-Stopped $marker
-        Write-Host 'PASS Linux startup cancellation'
+        Write-Host 'PASS Unix startup cancellation'
     }
     finally { $operation.Dispose() }
 }
 
 function Assert-LongLinuxTemp {
-    if (-not $IsLinux) { Write-Host 'NOT_RUN long-linux-temp (Linux socket path fixture)'; return }
+    if ($IsWindows) { Write-Host 'NOT_RUN long-unix-temp (Unix socket path fixture)'; return }
     $longTemp = Join-Path $fixture ('temp-' + ('a' * 90))
     $null = [IO.Directory]::CreateDirectory($longTemp)
     $probe = Join-Path $fixture 'long-linux-temp.ps1'
@@ -264,7 +264,8 @@ $unrelated = [Diagnostics.Process]::Start($node, '-e "setTimeout(() => {}, 60000
 try {
     Assert-Measurement 'parent-exits-before-grandchild' parent interrupted NOT_RUN 5
     Assert-Measurement 'grandchild-inherits-stdout' parent interrupted NOT_RUN 5 -Stdio inherit -Capture
-    Assert-Measurement 'detached-grandchild' parent interrupted NOT_RUN 5 -Detached
+    if ($IsMacOS) { Write-Host 'NOT_RUN detached-grandchild (Darwin supervision requires group membership)' }
+    else { Assert-Measurement 'detached-grandchild' parent interrupted NOT_RUN 5 -Detached }
     Assert-Measurement 'timeout' timeout interrupted NOT_RUN 1
     Assert-Measurement 'normal-exit' 0 finished PASS 5
     Assert-Measurement 'failure-exit' 7 finished FAIL 5

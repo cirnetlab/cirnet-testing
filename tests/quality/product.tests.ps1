@@ -63,7 +63,7 @@ test('native test with reviewed Git artifact context', () => {
   assert.equal(resolve(git('-C', root, 'rev-parse', '--show-toplevel')), resolve(root));
   writeFileSync(resolve(process.env.CIRNET_ARTIFACTS_DIR, 'sample.txt'), 'abc');
   if (process.platform !== 'win32') {
-    const dependency = 'node_modules/@esbuild/linux-x64/bin/esbuild';
+    const dependency = 'node_modules/@esbuild/' + process.platform + '-' + process.arch + '/bin/esbuild';
     assert.equal(execFileSync(resolve(dependency), { encoding: 'utf8' }).trim(), 'esbuild fixture');
     assert.equal(statSync(resolve(root, dependency)).mode & 0o111, 0);
     assert.equal(statSync(resolve('node_modules/reviewed-input.txt')).mode & 0o111, 0);
@@ -119,7 +119,8 @@ test('benchmark fixture receives verified, local artifact inputs', () => {
     $dependency = Join-Path $dependencies 'reviewed-input.txt'
     [IO.File]::WriteAllText($dependency, 'first revision')
     if (!$IsWindows) {
-        $binary = Join-Path $dependencies '@esbuild/linux-x64/bin/esbuild'
+        $platform = $IsMacOS ? 'darwin-arm64' : 'linux-x64'
+        $binary = Join-Path $dependencies "@esbuild/$platform/bin/esbuild"
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($binary))
         [IO.File]::WriteAllText($binary, "#!/bin/sh`nprintf 'esbuild fixture\n'`n")
         & chmod 0644 $binary $dependency

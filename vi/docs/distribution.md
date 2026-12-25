@@ -4,10 +4,18 @@
 mỗi ngôn ngữ dùng cùng version. Phiên bản sản phẩm tách riêng. Version 0.2.0
 là candidate vì đổi tên skill mặc định và thêm định dạng phân phối local.
 
+## CI native và kiểm chứng được quản lý
+
+CI chạy kiểm tra native trên Windows Server 2025 x64 với MSVC, Ubuntu 26.04 LTS x64 và macOS 26 ARM64. Workflow ghim Toolchains và CLI theo commit, kiểm tra máy và Rust, chạy Protocol V1 và đóng gói checker và Task Engine kèm SHA-256. Kiểm thử Qt cần SDK tương thích. Gói vận hành Dashboard vẫn dành riêng cho Windows.
+
+Testing tìm client đã chọn trong LocalAppData, thư mục dữ liệu XDG hoặc Library/Application Support trên macOS. Đường dẫn client và trạng thái chỉ định trực tiếp được ưu tiên. Trên Darwin, lệnh và tiến trình con phải ở trong nhóm tiến trình đã cấp. Tiến trình tự tách nhóm nằm ngoài phạm vi giám sát. Dùng kho hỗ trợ hoán đổi tệp nguyên tử.
+
+Chỉ job `macos-26` chưa được cấp máy, chưa chạy bước nào và có đủ hai thông báo thiếu runner của GitHub mới được tự động thử lại. Giới hạn ba lượt tính cả lượt thủ công. Khi hết lượt, hệ thống báo BLOCKED và giữ trạng thái CI thất bại. Xác minh CI native và nghiệm thu vận hành là hai quyết định riêng.
+
 ## Chuẩn bị bundle local
 
 Chạy checker toolkit trước. Dùng PowerShell 7, Git và thư mục output do bạn sở hữu.
-Lệnh tạo bundle dùng trình chạy Git có quản lý trên Windows và Linux. Lệnh dừng
+Lệnh tạo bundle dùng trình chạy Git có quản lý trên Windows, Linux và macOS. Lệnh dừng
 nếu trình chạy chưa xác nhận được Git đã kết thúc và đã thu đầy đủ đầu ra.
 Với bundle release, chọn revision đã review trùng HEAD sạch của checkout.
 Ví dụ thứ hai tạo bundle development từ checkout dirty.
@@ -47,7 +55,7 @@ không khám phá được Skill liên quan, đọc định nghĩa tiếng Anh t
 [chuẩn tổ chức repo](../rules/repository-organization.md) và
 [chính sách tài liệu](../policies/documentation.md). Xác minh gói và kiểm tra
 cài đặt cô lập chứng minh tệp sẵn có và có nguồn gốc xác định. Các lượt kiểm
-tra trên Windows và Ubuntu đối chiếu manifest, hash payload và chu trình cài
+tra trên Windows, Ubuntu và macOS đối chiếu manifest, hash payload và chu trình cài
 đặt rồi khôi phục trên layout tệp cô lập của Codex, Claude Code và Antigravity.
 Để kiểm tra Agent thực sự phát hiện nội dung đã cài, xem [thiết lập](setup.md).
 
@@ -339,7 +347,7 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 ### Phân giải môi trường Toolchains được quản lý
 
-Cài [client CIRNET Toolchains](https://github.com/cirnetlab/cirnet-toolchains) qua `Setup.ps1`. Dashboard và quy trình kiểm chứng được quản lý xác minh SHA-256 trước khi dùng lại client đã lưu. Nếu dùng thư mục trạng thái tùy chỉnh, đặt `CIRNET_TOOLCHAINS_ROOT` trước khi mở Dashboard. Để chọn tệp thực thi đã rà soát, đặt `CIRNET_TOOLCHAINS_EXE` và ghim SHA-256 chữ thường bằng `CIRNET_TOOLCHAINS_SHA256`. Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng Toolchains cho kiểm chứng độc lập. Trình kiểm chứng giữ nguyên phép kiểm đã được chủ sở hữu phê duyệt và commit chính xác, xác minh tệp thực thi cùng entry point đã chọn và ghi môi trường đã kích hoạt vào bằng chứng nguồn gốc. Trong **Công cụ và môi trường**, mở **Môi trường được quản lý** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho.
+Cài [client CIRNET Toolchains](https://github.com/cirnetlab/cirnet-toolchains) qua `Setup.ps1` hoặc `bash ./setup.sh --auto`. Dashboard và quy trình kiểm chứng được quản lý xác minh SHA-256 trước khi dùng lại client đã lưu. Nếu dùng thư mục trạng thái tùy chỉnh, đặt `CIRNET_TOOLCHAINS_ROOT` trước khi mở Dashboard. Để chọn tệp thực thi đã rà soát, đặt `CIRNET_TOOLCHAINS_EXE` và ghim SHA-256 chữ thường bằng `CIRNET_TOOLCHAINS_SHA256`. Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng Toolchains cho kiểm chứng độc lập. Trình kiểm chứng giữ nguyên phép kiểm đã được chủ sở hữu phê duyệt và commit chính xác, xác minh tệp thực thi cùng entry point đã chọn và ghi môi trường đã kích hoạt vào bằng chứng nguồn gốc. Trong **Công cụ và môi trường**, mở **Môi trường được quản lý** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho.
 
 Để build Dashboard từ mã nguồn, cấp phát công cụ cho checkout này qua Toolchains rồi chạy `./Start-Dashboard.ps1 -Build -ManagedTools`. Trình khởi chạy dùng Qt MSVC, CMake, Cargo, MSVC x64 và Windows SDK đã phân giải. Biên nhận runtime ghi môi trường Toolchains và các tệp đã triển khai. Dùng `./Start-Dashboard.ps1 -Check` để xác minh runtime và `./Start-Dashboard.ps1` để mở Dashboard. Để thiết lập, dò workspace hoặc khôi phục kho kiểm thử còn giữ lại sau khi reset hệ điều hành, xem [hướng dẫn Toolchains](https://github.com/cirnetlab/cirnet-toolchains/blob/master/docs/vi/index.md).
 
@@ -884,4 +892,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 218e01d41f03432cb9b05b3d83ba14279ad8406204e9277d046d6c760a2e46e5 -->
+<!-- source-sha256: ce5554a831187a07d0d98732d34808cf115bfcca1158d23d79e2c4e778c17875 -->

@@ -77,7 +77,7 @@ namespace Cirnet
                 {
                     if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                         return RunWindows(info, seconds * 1000, stdoutLimit, stderrLimit, input, cancellation.Token, stdoutPath, stderrPath);
-                    if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                    if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
                         return RunLinux(info, seconds * 1000, stdoutLimit, stderrLimit, shell, worker, workerType, workerAssembly,
                             input, cancellation.Token, stdoutPath, stderrPath);
                     return new Result(Outcome.StartFailed);
@@ -384,7 +384,7 @@ namespace Cirnet
         {
             // Subreaping keeps all orphaned descendants in this isolated worker,
             // including descendants that change sessions or process groups.
-            bool isolated = Linux.setsid() >= 0 && Linux.prctl(36, 1, 0, 0, 0) == 0;
+            bool isolated = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || (Linux.setsid() >= 0 && Linux.prctl(36, 1, 0, 0, 0) == 0);
             using (var control = new NamedPipeClientStream(".", name, PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             using (var configuration = new StreamReader(control, new UTF8Encoding(false), false, 4096, true))
@@ -528,6 +528,85 @@ namespace Cirnet
                 }
             }
 
+            // Darwin has no child subreaper. Create the group before exec and keep
+            // the leader waitable until the last group signal to prevent PID reuse.
+            [DllImport("libc")] private static extern int posix_spawnattr_init(out IntPtr attr);
+            [DllImport("libc")] private static extern int posix_spawnattr_destroy(ref IntPtr attr);
+            [DllImport("libc")] private static extern int posix_spawnattr_setflags(ref IntPtr attr, short flags);
+            [DllImport("libc")] private static extern int posix_spawnattr_setpgroup(ref IntPtr attr, int group);
+            [DllImport("libc", EntryPoint = "posix_spawn")]
+            private static extern int SpawnGroup(out int pid, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+                IntPtr actions, ref IntPtr attr, IntPtr argv, IntPtr envp);
+            [StructLayout(LayoutKind.Sequential, Size = 128)]
+            private struct DarwinSignal { public int Signo, Error, Code, Pid; }
+            [DllImport("libc", SetLastError = true)]
+            private static extern int waitid(int type, int pid, ref DarwinSignal signal, int options);
+            [DllImport("/usr/lib/libproc.dylib")]
+            private static extern int proc_listpids(uint type, int group, [Out] int[] buffer, int bytes);
+
+            private static Result RunDarwin(LinuxRequest request, Task disconnect, IntPtr argv, IntPtr envp)
+            {
+                int root;
+                if (posix_spawnattr_init(out var attr) != 0) return new Result(Outcome.StartFailed);
+                try
+                {
+                    const short SetProcessGroup = 2;
+                    if (posix_spawnattr_setflags(ref attr, SetProcessGroup) != 0 ||
+                        posix_spawnattr_setpgroup(ref attr, 0) != 0 ||
+                        SpawnGroup(out root, request.Path, IntPtr.Zero, ref attr, argv, envp) != 0)
+                        return new Result(Outcome.StartFailed);
+                }
+                finally { posix_spawnattr_destroy(ref attr); }
+                if (request.RedirectInput) close(0);
+                var clock = Stopwatch.StartNew();
+                var members = new int[16];
+                long? exited = null;
+                var reason = Outcome.CleanupUnconfirmed;
+                const int ByPid = 1, ExitedNoHangNoWait = 4 | 1 | 32;
+                const uint ProcessGroupOnly = 2;
+                while (true)
+                {
+                    if (disconnect.IsCompleted) { reason = Outcome.Cancelled; break; }
+                    var signal = new DarwinSignal();
+                    if (waitid(ByPid, root, ref signal, ExitedNoHangNoWait) != 0)
+                    {
+                        if (Marshal.GetLastWin32Error() == Interrupted) continue;
+                        break;
+                    }
+                    if (signal.Pid == root)
+                    {
+                        exited ??= clock.ElapsedMilliseconds;
+                        int bytes = proc_listpids(ProcessGroupOnly, root, members, members.Length * sizeof(int));
+                        if (bytes < 0) break;
+                        if (!members.Take(bytes / sizeof(int)).Any(pid => pid > 0 && pid != root))
+                        {
+                            reason = Outcome.Finished;
+                            break;
+                        }
+                        if (clock.ElapsedMilliseconds - exited.Value >= ExitGraceMilliseconds)
+                        {
+                            reason = Outcome.DescendantsOutlivedParent;
+                            break;
+                        }
+                    }
+                    if (clock.ElapsedMilliseconds >= request.Timeout) { reason = Outcome.TimedOut; break; }
+                    Thread.Sleep(PollMilliseconds);
+                }
+
+                if (reason != Outcome.Finished) kill(-root, 9);
+                clock.Restart();
+                int? code = null;
+                while (clock.ElapsedMilliseconds < CleanupMilliseconds)
+                {
+                    if (!code.HasValue && waitpid(root, out int status, 1) == root)
+                        code = (status & 127) == 0 ? (status >> 8) & 255 : 128 + (status & 127);
+                    if (code.HasValue && kill(-root, 0) < 0 && Marshal.GetLastWin32Error() == 3)
+                        return new Result(reason, reason == Outcome.Finished ? code : null);
+                    Thread.Sleep(PollMilliseconds);
+                }
+                return new Result(Outcome.CleanupUnconfirmed);
+            }
+
             internal static Result Run(LinuxRequest request, Task disconnect)
             {
                 var clock = Stopwatch.StartNew();
@@ -536,6 +615,7 @@ namespace Cirnet
                 using (var envp = new Utf8Vector(request.Environment))
                 {
                     if (disconnect.IsCompleted) return new Result(Outcome.Cancelled);
+                    if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return RunDarwin(request, disconnect, argv.Pointer, envp.Pointer);
                     if (posix_spawn(out root, request.Path, IntPtr.Zero, IntPtr.Zero, argv.Pointer, envp.Pointer) != 0)
                         return new Result(Outcome.StartFailed);
                 }

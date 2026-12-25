@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add native Windows x64, Ubuntu 26.04 x64 and macOS 26 ARM64 checks with pinned Toolchains and CLI, verified release files and bounded runner allocation retries. Support Darwin process groups, atomic exchange and platform-specific client paths.
+
 - Build and package the Dashboard through the resolved Qt MSVC, CMake and Rust environment and retain its executable identities in the runtime receipt.
 
 ### Fixed

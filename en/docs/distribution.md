@@ -5,10 +5,18 @@ in each language changelog use the same version. Product versions are separate.
 Version 0.2.0 is a candidate because it changes the default skill names and adds
 the local distribution format.
 
+## Native CI and managed verification
+
+Windows Server 2025 x64 with MSVC, Ubuntu 26.04 LTS x64 and macOS 26 ARM64 run the native checks. The workflow pins Toolchains and CLI by commit, validates the host and Rust, exercises Protocol V1 and stages the checker and Task Engine with SHA-256 checksums. Qt tests require a compatible SDK. Operational Dashboard packages remain Windows-only.
+
+Testing discovers the selected client under LocalAppData, XDG data or Library/Application Support on macOS. Explicit client and state paths take priority. Darwin commands and descendants must remain in their assigned process group. Detached descendants are outside supervision. Use storage supporting atomic file exchange.
+
+Only an unassigned `macos-26` job with no steps and both GitHub capacity diagnostics can retry automatically. Three total attempts include manual runs. Exhaustion reports BLOCKED and keeps CI failed. Native CI verification and production acceptance are separate decisions.
+
 ## Prepare a local bundle
 
 Run the toolkit checker first. Use PowerShell 7, Git and an output directory you own.
-Package creation uses the managed Git runner on Windows and Linux. If the
+Package creation uses the managed Git runner on Windows, Linux and macOS. If the
 runner cannot confirm completion and output collection, packaging stops.
 For a release bundle, select a reviewed revision equal to the clean checkout
 HEAD. The second example creates a development bundle from a dirty checkout.
@@ -52,7 +60,7 @@ discovery, read its English definition in the approved checkout under
 [organization standard](../rules/repository-organization.md) and
 [documentation policy](../policies/documentation.md). Package verification
 and isolated installation checks establish file availability and provenance.
-The Windows and Ubuntu checks verify the package manifest, payload hashes and
+The Windows, Ubuntu and macOS checks verify the package manifest, payload hashes and
 round trips through isolated Codex, Claude Code and Antigravity file layouts.
 For evidence of actual Agent discovery, follow [setup](setup.md).
 
@@ -353,7 +361,7 @@ Exercise combined native Superpowers recovery separately.
 
 ### Resolve a managed toolchain environment
 
-Install the [CIRNET Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) through `Setup.ps1`. Dashboard and managed verification reuse the saved client after checking its SHA-256. For a custom state root, set `CIRNET_TOOLCHAINS_ROOT` before starting Dashboard. To select a reviewed executable explicitly, set `CIRNET_TOOLCHAINS_EXE` and pin its lowercase SHA-256 with `CIRNET_TOOLCHAINS_SHA256`. Set `CIRNET_TESTING_MANAGED_TOOLS=1` to use Toolchains for independent verification. The verifier retains owner-approved checks and exact revisions, validates the selected tool binaries and entry points, and records the activated environment in provenance. In **Tools & Environments**, open **Managed environment** and select **Resolve environment**. The tab displays the active repository's resolution or the installed inventory when a repository has not been selected.
+Install the [CIRNET Toolchains client](https://github.com/cirnetlab/cirnet-toolchains) through `Setup.ps1` or `bash ./setup.sh --auto`. Dashboard and managed verification reuse the saved client after checking its SHA-256. For a custom state root, set `CIRNET_TOOLCHAINS_ROOT` before starting Dashboard. To select a reviewed executable explicitly, set `CIRNET_TOOLCHAINS_EXE` and pin its lowercase SHA-256 with `CIRNET_TOOLCHAINS_SHA256`. Set `CIRNET_TESTING_MANAGED_TOOLS=1` to use Toolchains for independent verification. The verifier retains owner-approved checks and exact revisions, validates the selected tool binaries and entry points, and records the activated environment in provenance. In **Tools & Environments**, open **Managed environment** and select **Resolve environment**. The tab displays the active repository's resolution or the installed inventory when a repository has not been selected.
 
 For a source Dashboard build, provision this checkout through Toolchains and run `./Start-Dashboard.ps1 -Build -ManagedTools`. The launcher uses the resolved Qt MSVC kit, CMake, Cargo, MSVC x64 and Windows SDK. The runtime receipt captures the Toolchains environment and the deployed files. Use `./Start-Dashboard.ps1 -Check` to verify the runtime and `./Start-Dashboard.ps1` to launch it. For Setup, workspace discovery or recovery of retained testing storage after an OS reset, follow the [Toolchains onboarding guide](https://github.com/cirnetlab/cirnet-toolchains/blob/master/docs/en/index.md).
 

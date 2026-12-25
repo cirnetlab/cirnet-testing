@@ -61,7 +61,7 @@ function New-CirnetProviderProcess([string]$Executable, [string[]]$Arguments, [s
     }
     $temp = [IO.Directory]::CreateDirectory((Join-Path $Profile 'temp')).FullName
     foreach ($name in @('TMP', 'TEMP', 'TMPDIR')) { $info.Environment[$name] = $temp }
-    if ($IsLinux) {
+    if ($IsLinux -or $IsMacOS) {
         $searchPaths = @('/usr/bin', '/bin', [IO.Path]::GetDirectoryName($Executable))
         $node = Find-CirnetProviderApplication node
         if ($node) { $searchPaths += [IO.Path]::GetDirectoryName($node) }
@@ -186,8 +186,8 @@ function Get-CirnetAgentProvider {
     $provider.availability = 'unavailable'
     if ($Synthetic) {
         $provider.mode = 'synthetic'
-        $provider.reason = 'The fixed synthetic probe and controlled runner require a Rules source checkout on Windows or Linux.'
-        if (($IsWindows -or $IsLinux) -and [IO.File]::Exists((Get-CirnetProbeShim))) {
+        $provider.reason = 'The fixed synthetic probe and controlled runner require a Rules source checkout on Windows, Linux or macOS.'
+        if (($IsWindows -or $IsLinux -or $IsMacOS) -and [IO.File]::Exists((Get-CirnetProbeShim))) {
             $provider.version = 'fixture-v1'
             $provider.availability = 'available'
             $provider.capabilities.controlledExecution = $true

@@ -763,18 +763,22 @@ function New-CapturePath([string]$Path, [string]$Role) {
     Resolve-CirnetPath -Root ([IO.Path]::GetDirectoryName($Path)) -Relative $name
 }
 
-function Invoke-LinuxRename([string]$Source, [string]$Destination, [switch]$Exchange) {
-    if (-not ('Cirnet.Distribution.LinuxTransactionRename' -as [type])) {
+function Invoke-UnixRename([string]$Source, [string]$Destination, [switch]$Exchange) {
+    if (-not ('Cirnet.Distribution.UnixTransactionRename' -as [type])) {
         Add-Type -TypeDefinition @'
 using System.Runtime.InteropServices;
 
 namespace Cirnet.Distribution
 {
-    public static class LinuxTransactionRename
+    public static class UnixTransactionRename
     {
         [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
         private static extern int RenameAt2(int sourceDirectory,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string source, int destinationDirectory,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string destination, uint flags);
+
+        [DllImport("libc", EntryPoint = "renamex_np", SetLastError = true)]
+        private static extern int RenameDarwin([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string destination, uint flags);
 
         public static int Rename(string source, string destination, bool exchange)
@@ -782,7 +786,10 @@ namespace Cirnet.Distribution
             const int workingDirectory = -100;
             const uint noReplace = 1;
             const uint exchangePaths = 2;
-            int result = RenameAt2(workingDirectory, source, workingDirectory, destination,
+            const uint darwinExclusive = 4;
+            int result = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? RenameDarwin(source, destination, exchange ? exchangePaths : darwinExclusive)
+                : RenameAt2(workingDirectory, source, workingDirectory, destination,
                 exchange ? exchangePaths : noReplace);
             return result == 0 ? 0 : Marshal.GetLastWin32Error();
         }
@@ -790,7 +797,7 @@ namespace Cirnet.Distribution
 }
 '@
     }
-    $errorCode = [Cirnet.Distribution.LinuxTransactionRename]::Rename($Source, $Destination, [bool]$Exchange)
+    $errorCode = [Cirnet.Distribution.UnixTransactionRename]::Rename($Source, $Destination, [bool]$Exchange)
     if ($errorCode -ne 0) {
         $reason = [ComponentModel.Win32Exception]::new($errorCode).Message
         throw "Atomic transaction rename failed from '$Source' to '$Destination' (errno ${errorCode}: $reason)."
@@ -798,16 +805,16 @@ namespace Cirnet.Distribution
 }
 
 function Move-TransactionFile([string]$Source, [string]$Destination) {
-    if ($IsLinux) { Invoke-LinuxRename $Source $Destination }
+    if ($IsLinux -or $IsMacOS) { Invoke-UnixRename $Source $Destination }
     else { [IO.File]::Move($Source, $Destination) }
 }
 
 function Replace-TransactionFile([string]$Source, [string]$Destination, [string]$Capture) {
-    if ($IsLinux) {
+    if ($IsLinux -or $IsMacOS) {
         # On Linux .NET backs up the destination separately from overwriting it.
         # Exchange both names atomically using a capture that recovery can find.
         Move-TransactionFile $Source $Capture
-        Invoke-LinuxRename $Capture $Destination -Exchange
+        Invoke-UnixRename $Capture $Destination -Exchange
     } elseif ($IsWindows) {
         # ReplaceFile preserves destination metadata but can overwrite a new
         # file between its two renames. Use it only on private siblings.
@@ -823,14 +830,14 @@ function Get-ChangeArtifacts($Paths, $BeforeHash, $AfterHash) {
     $stageHash = if ($null -eq $AfterHash) { Get-BytesHash ([byte[]]::new(0)) } else { $AfterHash }
     @{ Path = $Paths.Stage; Hash = $stageHash }
     @{ Path = $Paths.Undo; Hash = $BeforeHash }
-    # A Linux exchange can be interrupted while its capture contains either
+    # A Unix exchange can be interrupted while its capture contains either
     # the prepared input or the displaced output. Both hashes are in the receipt.
     foreach ($path in Get-CapturedPaths $Paths.Undo 'displaced') {
-        $hash = if ($IsLinux -or $path.EndsWith('.publish')) { @($BeforeHash, $AfterHash) } else { $BeforeHash }
+        $hash = if ($IsLinux -or $IsMacOS -or $path.EndsWith('.publish')) { @($BeforeHash, $AfterHash) } else { $BeforeHash }
         @{ Path = $path; Hash = $hash }
     }
     foreach ($path in Get-CapturedPaths $Paths.Undo 'rollback') {
-        $hash = if ($IsLinux -or $path.EndsWith('.publish')) { @($BeforeHash, $AfterHash) } else { $AfterHash }
+        $hash = if ($IsLinux -or $IsMacOS -or $path.EndsWith('.publish')) { @($BeforeHash, $AfterHash) } else { $AfterHash }
         @{ Path = $path; Hash = $hash }
     }
 }

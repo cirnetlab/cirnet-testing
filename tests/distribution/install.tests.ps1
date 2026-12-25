@@ -134,8 +134,8 @@ if ($data.PauseAfter -ge 0) {
             if ($null -ne $bytes) { return ,$bytes }
         }
         if ($script:fixtureOptions.Boundary -in @('LinuxBeforeExchange', 'LinuxAfterExchange')) {
-            $script:fixtureLinuxRename = (Get-Item Function:Invoke-LinuxRename).ScriptBlock
-            function script:Invoke-LinuxRename([string]$Source, [string]$Destination, [switch]$Exchange) {
+            $script:fixtureLinuxRename = (Get-Item Function:Invoke-UnixRename).ScriptBlock
+            function script:Invoke-UnixRename([string]$Source, [string]$Destination, [switch]$Exchange) {
                 $selected = $Exchange -and $Destination -ceq $script:fixtureOptions.BoundaryPath
                 if ($selected -and $script:fixtureOptions.Boundary -eq 'LinuxBeforeExchange') { Wait-FixtureBoundary }
                 & $script:fixtureLinuxRename $Source $Destination -Exchange:$Exchange
@@ -805,7 +805,7 @@ try {
         'recovery resumes after interruption during rollback capture' = { Test-InterruptedCapture -DuringRollback }
         'recovery resumes after interruption during cleanup capture' = { Test-InterruptedCapture }
     }
-    if ($IsLinux) {
+    if ($IsLinux -or $IsMacOS) {
         $transactionCases['recovery resumes after staging an exchange input'] = { Test-InterruptedLinuxExchange }
         $transactionCases['recovery checks displaced bytes after an interrupted exchange'] = { Test-InterruptedLinuxExchange -After }
     }

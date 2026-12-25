@@ -21,8 +21,8 @@ function Get-ProcessRunner {
         $compiled = $domain.GetData($typeName)
         if ($null -ne $compiled) { return $compiled }
         $workerAssembly = $null
-        if ($IsLinux) {
-            # Reuse the compiler output across the isolated Linux subreapers.
+        if ($IsLinux -or $IsMacOS) {
+            # Reuse the compiler output across the isolated Unix workers.
             $assemblyPath = Join-Path '/tmp' ('.cirnet-worker-' + [guid]::NewGuid().ToString('N') + '.dll')
             try {
                 Add-Type -TypeDefinition $definition -OutputAssembly $assemblyPath

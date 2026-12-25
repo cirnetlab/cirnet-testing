@@ -143,6 +143,8 @@ function Get-ProductExecutable([string]$Path, [string]$Name) {
 
 function Get-CirnetVerificationExecutionRoot([string]$Repository) {
     $localBase = if ($IsWindows) { [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData) }
+        elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support' }
+        elseif ($IsLinux -and $env:XDG_DATA_HOME -and [IO.Path]::IsPathFullyQualified($env:XDG_DATA_HOME)) { $env:XDG_DATA_HOME }
         else { Join-Path $HOME '.local/share' }
     if (!$localBase -or ($IsWindows -and $localBase -match '^[\\/]{2}')) {
         throw 'A local application data directory is required for verification execution.'

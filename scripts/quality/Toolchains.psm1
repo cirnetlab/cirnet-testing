@@ -28,10 +28,16 @@ function Get-ToolchainsClient {
         $client = ConvertFrom-ToolchainsLocalPath $env:CIRNET_TOOLCHAINS_EXE
     } else {
         $root = if ($env:CIRNET_TOOLCHAINS_ROOT) { $env:CIRNET_TOOLCHAINS_ROOT }
+            elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support/CIRNETLAB/Toolchains/macos-arm64' }
+            elseif ($IsLinux) {
+                $data = if ($env:XDG_DATA_HOME -and [IO.Path]::IsPathFullyQualified($env:XDG_DATA_HOME)) { $env:XDG_DATA_HOME }
+                    else { Join-Path $HOME '.local/share' }
+                Join-Path $data 'cirnetlab/toolchains/linux-x64'
+            }
             elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'CIRNETLAB/Toolchains' }
-        if (!$root) { throw 'Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.' }
+        if (!$root) { throw 'Initialize Toolchains with Setup.ps1 or setup.sh, or set CIRNET_TOOLCHAINS_EXE.' }
         $record = Join-Path (ConvertFrom-ToolchainsLocalPath $root) 'client.json'
-        if (![IO.File]::Exists($record)) { throw 'Run Toolchains Setup.ps1 or set CIRNET_TOOLCHAINS_EXE.' }
+        if (![IO.File]::Exists($record)) { throw 'Initialize Toolchains with Setup.ps1 or setup.sh, or set CIRNET_TOOLCHAINS_EXE.' }
         $selection = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json -AsHashtable
         if ($selection['schema'] -ne 1 -or $selection['sha256'] -cnotmatch '^[a-f0-9]{64}\z') {
             throw 'Invalid installed Toolchains client selection.'
