@@ -419,7 +419,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     layout->addWidget(summary_);
     summary_->setVisible(monitor_);
 
-    auto *split = new QSplitter(Qt::Vertical);
+    auto *split = new DashboardSplitter(Qt::Vertical);
     table_ = new QTableView;
     table_->setObjectName("activityRuns");
     state_->attachPlaceholder(table_->viewport());

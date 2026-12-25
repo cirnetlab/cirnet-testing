@@ -1429,10 +1429,9 @@ public:
         settings_ = action(layout, {}, settings);
         settings_->setObjectName("checkpointSettings");
 
-        split_ = new QSplitter(Qt::Horizontal);
+        split_ = new DashboardSplitter(Qt::Horizontal);
         split_->setObjectName("checkpointSplitter");
         split_->setChildrenCollapsible(false);
-        split_->setHandleWidth(9);
         list_ = new QListWidget;
         list_->setObjectName("checkpointList");
         list_->setWordWrap(true);
@@ -2236,9 +2235,9 @@ public:
     }
 };
 
-class EvidenceSplit final : public QSplitter {
+class EvidenceSplit final : public DashboardSplitter {
 public:
-    using QSplitter::QSplitter;
+    using DashboardSplitter::DashboardSplitter;
 
 protected:
     void resizeEvent(QResizeEvent *event) override
@@ -2274,7 +2273,6 @@ void evidenceChecksList(QVBoxLayout *layout, const QJsonArray &checks, const QJs
     auto *split = new EvidenceSplit(Qt::Horizontal);
     split->setObjectName("qualityComparisonSplit");
     split->setChildrenCollapsible(false);
-    split->setHandleWidth(10);
     auto *master = new QFrame;
     master->setObjectName("panel");
     auto *listBody = stack(master, 8);

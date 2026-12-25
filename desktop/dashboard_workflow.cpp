@@ -3693,7 +3693,7 @@ public:
         summary_->setObjectName("verificationSummary");
         summary_->hide();
 
-        auto *tabs = new QTabWidget;
+        auto *tabs = new DashboardTabWidget;
         tabs_ = tabs;
         auto *results = new QWidget;
         auto *resultsLayout = new QVBoxLayout(results);
@@ -3739,13 +3739,11 @@ public:
                 setDashboardDisclosureIcon(benchmarkDetails_, open);
             });
             resultsLayout->addWidget(scroll, 1);
-            tabs->addTab(results, dashboardFeatureIcon(QStyle::SP_ComputerIcon, this),
-                          copy_("Measurements", "Kết quả đo"));
+            tabs->addNavigationTab(results, copy_("Measurements", "Kết quả đo"), DashboardGlyph::Benchmark);
         } else {
             buildTestingChecks(resultsLayout, commands);
             tabs->setObjectName("testingWorkspaceTabs");
-            tabs->addTab(results, dashboardFeatureIcon(QStyle::SP_DialogApplyButton, this),
-                          copy_("Checks", "Phép kiểm"));
+            tabs->addNavigationTab(results, copy_("Checks", "Phép kiểm"), DashboardGlyph::Testing);
         }
         auto *history = new QWidget;
         auto *historyLayout = new QVBoxLayout(history);
@@ -3799,9 +3797,8 @@ public:
         } else {
             buildTestingReports(historyLayout, historyActions);
         }
-        tabs->addTab(history, dashboardFeatureIcon(QStyle::SP_FileDialogDetailedView, this),
-                          benchmark ? copy_("Compare saved runs", "So sánh các lượt đo")
-                                       : copy_("Test reports", "Báo cáo kiểm thử"));
+        tabs->addNavigationTab(history, benchmark ? copy_("Compare saved runs", "So sánh các lượt đo")
+                                                  : copy_("Test reports", "Báo cáo kiểm thử"), DashboardGlyph::Evidence);
         if (!benchmark_) buildTestingSession(tabs);
         if (benchmark_) {
             tabs->setObjectName("benchmarkWorkspaceTabs");
@@ -4102,7 +4099,7 @@ private:
 
     void buildTestingChecks(QVBoxLayout *layout, DashboardControlRow *commands)
     {
-        testingSplit_ = new QSplitter(Qt::Horizontal);
+        testingSplit_ = new DashboardSplitter(Qt::Horizontal);
         testingSplit_->setObjectName("testingWorkspaceSplit");
         testingSplit_->setChildrenCollapsible(false);
         auto *explorerPanel = new QFrame;
@@ -4467,7 +4464,7 @@ private:
         else static_cast<DashboardStatus *>(status_)->setStatus(state, message);
     }
 
-    void buildTestingSession(QTabWidget *tabs)
+    void buildTestingSession(DashboardTabWidget *tabs)
     {
         auto *page = new QWidget;
         auto *layout = new QVBoxLayout(page);
@@ -4512,8 +4509,7 @@ private:
         eventResult->setPlaceholderText(copy_("Select an MCP call to see its result.",
                                              "Chọn một lượt gọi MCP để xem kết quả."));
         layout->addWidget(eventResult, 2);
-        tabs->addTab(page, dashboardFeatureIcon(QStyle::SP_MessageBoxInformation, this),
-                          copy_("AI session", "Phiên AI"));
+        tabs->addNavigationTab(page, copy_("AI session", "Phiên AI"), DashboardGlyph::Pulse);
 
         connect(table, &QTableWidget::currentCellChanged, eventResult, [this, table, eventResult](int row) {
             const auto *cell = row >= 0 ? table->item(row, 0) : nullptr;
@@ -4694,7 +4690,7 @@ private:
             menu.exec(columns->mapToGlobal(QPoint(0, columns->height())));
         });
         reportsStack_ = new QStackedWidget;
-        reportSplit_ = new QSplitter(Qt::Vertical);
+        reportSplit_ = new DashboardSplitter(Qt::Vertical);
         reportSplit_->setChildrenCollapsible(false);
         reportSplit_->addWidget(reportsTable_);
         reportsStack_->addWidget(reportSplit_);
@@ -7127,7 +7123,7 @@ private:
         older_->hide();
         layout->addLayout(scope);
 
-        split_ = new QSplitter(Qt::Horizontal);
+        split_ = new DashboardSplitter(Qt::Horizontal);
         split_->setObjectName("progressSplitter");
         split_->setChildrenCollapsible(false);
         updates_ = new QListWidget;
@@ -7761,7 +7757,6 @@ private:
         detailScroll_ = planningScroll(details, "progressDetailScroll");
         layout->addWidget(detailScroll_, 1);
         split_->addWidget(details);
-        split_->setHandleWidth(9);
         applySplitShare();
         connect(split_, &QSplitter::splitterMoved, this, [this] {
             const auto sizes = split_->sizes();

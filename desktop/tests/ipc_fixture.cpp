@@ -24,7 +24,11 @@ int main(int argc, char **argv)
         const auto envelope = QJsonDocument::fromJson(input.readAll()).object();
         const auto request = envelope.value("request").toObject();
         if (envelope.value("version").toInt() != 1 || request.value("action").toString() != "resolve") return 2;
-        const auto reply = QJsonDocument(QJsonObject{{"version", 1}, {"ok", true}, {"result", request}}).toJson(QJsonDocument::Compact);
+        auto result = request;
+        result.insert("tools", QJsonArray{QJsonObject{{"tool", "rustc"}, {"version", "1.99.1"},
+            {"source", "fixture"}, {"executable", "bin/rustc"}}});
+        result.insert("missing", QJsonObject{{"cmake", QJsonObject{}}});
+        const auto reply = QJsonDocument(QJsonObject{{"version", 1}, {"ok", true}, {"result", result}}).toJson(QJsonDocument::Compact);
         return std::fwrite(reply.constData(), 1, reply.size(), stdout) == size_t(reply.size()) ? 0 : 2;
     }
     const auto action = get("-Action");

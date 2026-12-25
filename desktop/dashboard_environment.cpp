@@ -29,16 +29,12 @@ QList<QStringList> environmentRows(const QJsonObject &result, bool inventory, bo
     return rows;
 }
 
-QString environmentSummary(const QList<QStringList> &rows, bool vi)
+EnvironmentCounts environmentCounts(const QList<QStringList> &rows)
 {
-    if (rows.isEmpty())
-        return vi ? "Không có thông tin công cụ. Xem phản hồi kỹ thuật."
-                  : "No tool details returned. See the technical response.";
-    int missing = 0;
+    qsizetype missing = 0;
     for (const auto &row : rows)
-        if (row.last().isEmpty()) ++missing;
-    return QString(vi ? "Đã tìm thấy %1   ·   Còn thiếu %2" : "%1 detected   ·   %2 missing")
-        .arg(rows.size() - missing).arg(missing);
+        if (row.value(4).isEmpty()) ++missing;
+    return {rows.size() - missing, missing};
 }
 
 }

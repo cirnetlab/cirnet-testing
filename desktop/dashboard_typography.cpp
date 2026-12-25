@@ -3,6 +3,8 @@
 #include <QAbstractItemView>
 #include <QFocusEvent>
 #include <QHelpEvent>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainterPath>
 #include <QStyleOptionTab>
 #include <QToolButton>
@@ -286,6 +288,130 @@ void DashboardTabWidget::initStyleOption(QStyleOptionTabWidgetFrame *option) con
     QTabWidget::initStyleOption(option);
     option->tabBarSize.setWidth(qMax(0, contentsRect().width() - qMax(0, option->leftCornerWidgetSize.width())
                                     - qMax(0, option->rightCornerWidgetSize.width())));
+}
+
+namespace {
+
+constexpr int splitterHandleWidth = 12;
+
+class DashboardSplitHandle final : public QSplitterHandle {
+public:
+    DashboardSplitHandle(Qt::Orientation orientation, QSplitter *parent)
+        : QSplitterHandle(orientation, parent)
+    {
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(tr("Resize panels"));
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const bool active = dragging_ || underMouse() || hasFocus();
+        const int breadth = active ? 5 : 3;
+        const auto length = qMin(48, (orientation() == Qt::Horizontal ? height() : width()) - 8);
+        if (length <= 0) return;
+        const QSize size = orientation() == Qt::Horizontal ? QSize(breadth, length) : QSize(length, breadth);
+        const QRectF grip(QPointF((width() - size.width()) / 2.0, (height() - size.height()) / 2.0), size);
+        auto ink = palette().color(QPalette::Highlight);
+        if (dragging_) ink = ink.lighter(125);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ink);
+        painter.drawRoundedRect(grip, breadth / 2.0, breadth / 2.0);
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) dragging_ = false;
+        switch (event->type()) {
+        case QEvent::Enter:
+        case QEvent::Leave:
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+        case QEvent::UngrabMouse:
+        case QEvent::Hide:
+            update();
+            break;
+        default:
+            break;
+        }
+        return QSplitterHandle::event(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            dragging_ = true;
+            update();
+        }
+        QSplitterHandle::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QSplitterHandle::mouseReleaseEvent(event);
+        dragging_ = false;
+        update();
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const bool horizontal = orientation() == Qt::Horizontal;
+        const int previous = horizontal ? Qt::Key_Left : Qt::Key_Up;
+        const int next = horizontal ? Qt::Key_Right : Qt::Key_Down;
+        if (event->key() != previous && event->key() != next) {
+            QSplitterHandle::keyPressEvent(event);
+            return;
+        }
+        const int direction = event->key() == previous ? -1 : 1;
+        moveSplitter((horizontal ? x() : y()) + direction * (event->modifiers() & Qt::ShiftModifier ? 32 : 8));
+        event->accept();
+    }
+
+private:
+    bool dragging_ = false;
+};
+
+}
+
+DashboardSplitter::DashboardSplitter(Qt::Orientation orientation, QWidget *parent)
+    : QSplitter(orientation, parent)
+{
+    setHandleWidth(splitterHandleWidth);
+}
+
+bool DashboardSplitter::restoreState(const QByteArray &state)
+{
+    const bool restored = QSplitter::restoreState(state);
+    // Older preferences may include the former visual width alongside pane sizes.
+    setHandleWidth(splitterHandleWidth);
+    return restored;
+}
+
+QSplitterHandle *DashboardSplitter::createHandle()
+{
+    return new DashboardSplitHandle(orientation(), this);
+}
+
+DashboardDisclosure::DashboardDisclosure(const char *name)
+{
+    setObjectName(name);
+    setProperty("dashboardDisclosure", true);
+    setCheckable(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setDashboardDisclosureIcon(this, false);
+    connect(this, &QToolButton::toggled, this, [this](bool expanded) {
+        setDashboardDisclosureIcon(this, expanded);
+    });
+}
+
+void DashboardDisclosure::setContent(QWidget *content)
+{
+    content->setVisible(isChecked());
+    connect(this, &QToolButton::toggled, content, &QWidget::setVisible);
 }
 
 DashboardControlRow::DashboardControlRow(QWidget *parent) : QLayout(parent)

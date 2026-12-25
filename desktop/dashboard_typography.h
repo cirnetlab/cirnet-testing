@@ -6,7 +6,9 @@
 #include <QLayout>
 #include <QPlainTextEdit>
 #include <QTextDocument>
+#include <QSplitter>
 #include <QTabBar>
+#include <QToolButton>
 #include <QTabWidget>
 
 #include "dashboard_icons.h"
@@ -113,6 +115,21 @@ public:
 
 protected:
     void initStyleOption(QStyleOptionTabWidgetFrame *option) const override;
+};
+
+class DashboardSplitter : public QSplitter {
+public:
+    explicit DashboardSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);
+    bool restoreState(const QByteArray &state);
+
+protected:
+    QSplitterHandle *createHandle() override;
+};
+
+class DashboardDisclosure final : public QToolButton {
+public:
+    explicit DashboardDisclosure(const char *name);
+    void setContent(QWidget *content);
 };
 
 class DashboardCodeView final : public QPlainTextEdit {

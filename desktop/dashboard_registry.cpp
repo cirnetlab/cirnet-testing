@@ -222,7 +222,7 @@ QTableView *catalog(QSortFilterProxyModel *proxy, const char *name)
     view->setSelectionBehavior(QAbstractItemView::SelectRows);
     view->setSelectionMode(QAbstractItemView::SingleSelection);
     view->setSortingEnabled(true);
-    view->setAlternatingRowColors(true);
+    view->setShowGrid(false);
     view->setWordWrap(false);
     view->verticalHeader()->hide();
     return view;
@@ -568,7 +568,7 @@ struct RepositoryWorkspace::State : QObject {
         review->addStretch();
         inspector->setWidget(body);
 
-        splitter = new QSplitter(Qt::Vertical);
+        splitter = new DashboardSplitter(Qt::Vertical);
         splitter->setObjectName("repositorySplitter");
         splitter->setChildrenCollapsible(false);
         splitter->addWidget(table);
@@ -1499,7 +1499,7 @@ struct RepositoryWorkspace::State : QObject {
     RepositoryListModel *model = nullptr;
     RepositoryFilter *proxy = nullptr;
     QTableView *table = nullptr;
-    QSplitter *splitter = nullptr;
+    DashboardSplitter *splitter = nullptr;
     QLineEdit *search = nullptr;
     QAction *searchIcon = nullptr;
     QComboBox *filterState = nullptr;
@@ -1750,7 +1750,7 @@ struct ToolsWorkspace::State : QObject {
     {
         page->setObjectName("toolsWorkspace");
         auto *layout = new QVBoxLayout(page);
-        layout->setContentsMargins(8, 6, 8, 8);
+        layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(10);
         auto heading = [](const char *name) {
             auto *label = note(name);
@@ -1768,16 +1768,11 @@ struct ToolsWorkspace::State : QObject {
             area->setMinimumHeight(115);
             return area;
         };
-        binding = note("profileRepositoryBinding");
-        auto *context = new DashboardControlRow;
-        context->addWidget(binding, 1);
-        repositoryLink = action(context, "toolsRepository");
-        connect(repositoryLink, &QPushButton::clicked, this, [this] { emit page->destinationRequested("Repositories"); });
-        layout->addLayout(context);
-        tabs = new QTabWidget;
+        tabs = new DashboardTabWidget;
         layout->addWidget(tabs);
         auto *tools = new QWidget;
         auto *toolsLayout = new QVBoxLayout(tools);
+        toolsLayout->setContentsMargins(0, 11, 0, 0);
         auto *controls = new DashboardControlRow;
         toolSearch = new QLineEdit;
         toolSearch->setObjectName("toolSearch");
@@ -1795,16 +1790,12 @@ struct ToolsWorkspace::State : QObject {
         toolProxy = new DashboardTools::ToolFilter(this);
         toolProxy->setSourceModel(toolModel);
         toolTable = catalog(toolProxy, "toolTable");
-        toolTable->setAlternatingRowColors(false);
-        toolTable->setShowGrid(false);
         DashboardTools::installStatusIndicators(toolTable);
-        toolTable->verticalHeader()->setDefaultSectionSize(48);
         toolTable->sortByColumn(0, Qt::AscendingOrder);
         toolTable->horizontalHeader()->setStretchLastSection(true);
         new DashboardColumns(toolTable, settings, "workspace/toolInventoryWidths", {175, 128, 150, 165});
         inventory->addWidget(toolTable);
         auto *details = new QWidget;
-        details->setObjectName("toolInspector");
         auto *info = new QVBoxLayout(details);
         info->setContentsMargins(14, 10, 14, 10);
         info->setSpacing(12);
@@ -1827,19 +1818,23 @@ struct ToolsWorkspace::State : QObject {
         version = action(actions, "toolValidate");
         useTool = action(actions, "toolOpenProductProfile");
         info->addLayout(actions);
-        diagnostics = action(info, "toolDiagnostics");
-        diagnostics->setCheckable(true);
+        diagnostics = new DashboardDisclosure("toolDiagnostics");
+        info->addWidget(diagnostics);
+        auto *evidenceBody = new QWidget;
+        auto *evidenceLayout = new QVBoxLayout(evidenceBody);
+        evidenceLayout->setContentsMargins(10, 0, 0, 0);
         evidence = note("toolEvidence");
         evidence->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        info->addWidget(evidence);
-        evidence->hide();
-        reportsLink = action(info, "toolsReports");
-        reportsLink->hide();
-        connect(diagnostics, &QPushButton::toggled, reportsLink, &QWidget::setVisible);
+        evidenceLayout->addWidget(evidence);
+        reportsLink = action(evidenceLayout, "toolsReports");
+        info->addWidget(evidenceBody);
+        diagnostics->setContent(evidenceBody);
         connect(reportsLink, &QPushButton::clicked, this, [this] { emit page->destinationRequested("Evidence"); });
-        connect(diagnostics, &QPushButton::toggled, evidence, &QWidget::setVisible);
         info->addStretch();
-        inventory->addWidget(scroll(details));
+        auto *inspector = scroll(details);
+        inspector->setObjectName("toolInspector");
+        inspector->setProperty("dashboardSurface", true);
+        inventory->addWidget(inspector);
         inventory->setSizes({690, 355});
         inventory->restoreState(settings.value("workspace/toolsSplit").toByteArray());
         connect(inventory, &QSplitter::splitterMoved, this, [this, inventory] {
@@ -1863,9 +1858,10 @@ struct ToolsWorkspace::State : QObject {
             profileStatus->setText(txt("No suggested workload for this tool. Select a reviewed owner workload in the editor.",
                                        "Chưa có tác vụ gợi ý cho công cụ này. Chọn tác vụ đã được chủ kho rà soát trong trình chỉnh sửa."));
         });
-        tabs->addTab(tools, {});
+        tabs->addNavigationTab(tools, {}, DashboardGlyph::Tools);
         auto *environmentPage = new QWidget;
         auto *environmentLayout = new QVBoxLayout(environmentPage);
+        environmentLayout->setContentsMargins(0, 11, 0, 0);
         environmentRead = new QPushButton;
         environmentRead->setObjectName("managedToolchainsRefresh");
         auto *envBar = new DashboardControlRow;
@@ -1880,36 +1876,47 @@ struct ToolsWorkspace::State : QObject {
         environmentSummary->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         environmentSummary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         environmentLayout->addWidget(environmentSummary);
+        auto *statusRow = new DashboardControlRow;
+        detectedCount = note("environmentDetected");
+        missingCount = note("environmentMissing");
+        for (auto *badge : {detectedCount, missingCount}) {
+            badge->setWordWrap(false);
+            badge->setProperty("statusChip", badge == detectedCount ? "positive" : "warning");
+            badge->hide();
+            statusRow->addWidget(badge);
+        }
+        statusRow->addStretch();
+        environmentLayout->addLayout(statusRow);
         environmentModel = new RegistryModel(this, 0);
         auto *proxy = new QSortFilterProxyModel(this);
         proxy->setSourceModel(environmentModel);
         environmentTable = catalog(proxy, "environmentTools");
-        environmentTable->setShowGrid(false);
-        environmentTable->setAlternatingRowColors(false);
-        environmentTable->verticalHeader()->setDefaultSectionSize(46);
         environmentTable->sortByColumn(0, Qt::AscendingOrder);
         new DashboardColumns(environmentTable, settings, "workspace/environmentWidths", {165, 150, 145, 175, 310});
         environmentLayout->addWidget(environmentTable, 2);
         environmentTable->hide();
         environmentEmpty = new QWidget;
         environmentLayout->addWidget(environmentEmpty, 1);
-        environmentRaw = action(environmentLayout, "environmentRaw");
-        environmentRaw->setCheckable(true);
+        environmentRaw = new DashboardDisclosure("environmentRaw");
+        environmentLayout->addWidget(environmentRaw);
         environmentRaw->hide();
         environmentInfo = new DashboardCodeView;
         environmentInfo->setObjectName("managedToolchainsResult");
         environmentInfo->setReadOnly(true);
         environmentLayout->addWidget(environmentInfo, 1);
-        environmentInfo->hide();
-        connect(environmentRaw, &QPushButton::toggled, environmentInfo, &QWidget::setVisible);
+        environmentRaw->setContent(environmentInfo);
         connect(environmentInfo, &QPlainTextEdit::textChanged, this, [this] {
             const auto message = environmentInfo->toPlainText();
-            if (!message.startsWith('{')) environmentSummary->setText(message);
+            if (!message.startsWith('{')) {
+                environmentSummary->setText(message);
+                environmentSummary->show();
+            }
         });
         connect(environmentRead, &QPushButton::clicked, this, [this] { readManagedEnvironment(); });
 
         auto *editor = new QWidget;
         auto *editorLayout = new QVBoxLayout(editor);
+        editorLayout->setContentsMargins(0, 11, 0, 0);
         profileStatus = note("productProfileStatus");
         auto *recommendations = new DashboardControlRow;
         suggestionTitle = heading("suggestionTitle");
@@ -1947,8 +1954,8 @@ struct ToolsWorkspace::State : QObject {
         selectorLabel->setBuddy(selector);
         form->addRow(selectorLabel, selector);
         left->addLayout(form);
-        advanced = action(left, "profileAdvanced");
-        advanced->setCheckable(true);
+        advanced = new DashboardDisclosure("profileAdvanced");
+        left->addWidget(advanced);
         auto *extra = new QWidget;
         auto *pathsForm = new QFormLayout(extra);
         pathsForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -1957,9 +1964,8 @@ struct ToolsWorkspace::State : QObject {
         guide = input(pathsForm, &guideLabel, "productProfileOwnerGuide", &guideBrowse, "productProfileOwnerGuideBrowse");
         dependencies = input(pathsForm, &dependencyLabel, "productProfileDependencyRoot", &dependencyBrowse, "productProfileDependencyBrowse");
         browsers = input(pathsForm, &browserLabel, "productProfileBrowserRoot", &browserBrowse, "productProfileBrowserBrowse");
-        extra->hide();
         left->addWidget(extra);
-        connect(advanced, &QPushButton::toggled, extra, &QWidget::setVisible);
+        advanced->setContent(extra);
         auto *edit = new DashboardControlRow;
         update = action(edit, "productProfileStoreCheck");
         remove = action(edit, "productProfileRemoveCheck");
@@ -1979,7 +1985,8 @@ struct ToolsWorkspace::State : QObject {
         validate = action(loadbar, "productProfileValidate");
         preview = action(loadbar, "productProfilePreview");
         save = action(loadbar, "productProfileSave");
-        auto *outputPage = new QWidget;
+        auto *outputPage = new QFrame;
+        outputPage->setProperty("dashboardSurface", true);
         auto *right = new QVBoxLayout(outputPage);
         right->setContentsMargins(12, 8, 8, 8);
         reviewTitle = heading("reviewTitle");
@@ -1989,33 +1996,28 @@ struct ToolsWorkspace::State : QObject {
         review->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         review->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         right->addWidget(scroll(review), 1);
-        profileRaw = action(right, "profileRaw");
-        profileRaw->setCheckable(true);
+        profileRaw = new DashboardDisclosure("profileRaw");
+        right->addWidget(profileRaw);
         previewText = new DashboardCodeView;
         previewText->setObjectName("productProfileResult");
         previewText->setReadOnly(true);
         right->addWidget(previewText, 1);
-        previewText->hide();
-        connect(profileRaw, &QPushButton::toggled, previewText, &QWidget::setVisible);
-        split->addWidget(scroll(formPage));
+        profileRaw->setContent(previewText);
+        auto *profileForm = scroll(formPage);
+        profileForm->setProperty("dashboardSurface", true);
+        split->addWidget(profileForm);
         split->addWidget(outputPage);
         split->setSizes({565, 435});
         editorLayout->addWidget(split, 1);
         editorLayout->addLayout(loadbar);
-        tabs->addTab(environmentPage, {});
-        tabs->addTab(editor, {});
+        tabs->addNavigationTab(environmentPage, {}, DashboardGlyph::Layers);
+        tabs->addNavigationTab(editor, {}, DashboardGlyph::Edit);
 
         auto filter = [this] {
             toolProxy->setCriteria(statusFilter->currentData().toInt(), toolSearch->text());
             if (!toolTable->currentIndex().isValid()) toolTable->setCurrentIndex(toolProxy->index(0, 0));
             showTool();
         };
-        for (auto *button : {advanced, diagnostics, profileRaw, environmentRaw}) {
-            setDashboardDisclosureIcon(button, false);
-            connect(button, &QPushButton::toggled, this, [button](bool expanded) {
-                setDashboardDisclosureIcon(button, expanded);
-            });
-        }
         refresh->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, Qt::white));
         environmentRead->setIcon(dashboardOutlineIcon(DashboardGlyph::Layers, Qt::white));
         connect(toolSearch, &QLineEdit::textChanged, this, filter);
@@ -2094,6 +2096,8 @@ struct ToolsWorkspace::State : QObject {
         environmentInfo->clear();
         environmentSummary->setText(environmentHint());
         environmentTable->hide();
+        detectedCount->hide();
+        missingCount->hide();
         environmentEmpty->show();
         environmentRaw->setChecked(false);
         environmentRaw->hide();
@@ -2109,7 +2113,7 @@ struct ToolsWorkspace::State : QObject {
         } else if (!selected.profile.isEmpty() && checks.isEmpty()) {
             loadProfile(selected.profile);
         }
-        refreshBinding();
+        refreshWorkloads();
         const auto key = selected.path + '\n' + selected.revision;
         refreshChecks(edits.contains(key) ? edits.value(key).position : (checks.isEmpty() ? 0 : 1));
         if (edits.contains(key)) {
@@ -2139,6 +2143,8 @@ struct ToolsWorkspace::State : QObject {
     void readManagedEnvironment()
     {
         environmentTable->hide();
+        detectedCount->hide();
+        missingCount->hide();
         environmentEmpty->show();
         environmentRaw->setChecked(false);
         environmentRaw->hide();
@@ -2197,7 +2203,16 @@ struct ToolsWorkspace::State : QObject {
         environmentTable->setVisible(!rows.isEmpty());
         environmentEmpty->setVisible(rows.isEmpty());
         environmentRaw->show();
-        environmentSummary->setText(DashboardTools::environmentSummary(rows, vietnamese));
+        const auto counts = DashboardTools::environmentCounts(rows);
+        detectedCount->setText(txt("Detected %1", "Đã tìm thấy %1").arg(counts.detected));
+        missingCount->setText(txt("Missing %1", "Còn thiếu %1").arg(counts.missing));
+        detectedCount->setVisible(!rows.isEmpty());
+        missingCount->setVisible(!rows.isEmpty());
+        environmentSummary->setText(rows.isEmpty()
+            ? txt("No tool details returned. See the technical response.",
+                  "Không có thông tin công cụ. Xem phản hồi kỹ thuật.")
+            : QString{});
+        environmentSummary->setVisible(rows.isEmpty());
     }
 
     void browseFile(QLineEdit *editor, const QString &title)
@@ -2479,8 +2494,8 @@ struct ToolsWorkspace::State : QObject {
         const QString error = toolErrors.value(QString::fromLatin1(tool.id));
         if (!error.isEmpty())
             lines << error;
-        evidence->setText(txt("Execution evidence", "Bằng chứng thực thi") + "\n" +
-            toolObservation.evidence.value(tool.id, txt("No matching run", "Chưa có lượt chạy phù hợp")));
+        evidence->setText(toolObservation.evidence.value(tool.id,
+            txt("No matching run", "Chưa có lượt chạy phù hợp")));
         toolInfo->setText(lines.join("\n\n"));
     }
 
@@ -2617,17 +2632,6 @@ struct ToolsWorkspace::State : QObject {
         applySuggestion->setEnabled(suggestions->currentIndex() >= 0 && !formDirty && !checking);
     }
 
-    void refreshBinding()
-    {
-        refreshWorkloads();
-        binding->setToolTip(QDir::toNativeSeparators(selected.path) + "\n" + selected.revision);
-        binding->setText(exactRevision(selected.revision)
-            ? QFileInfo(selected.path).fileName() + "    ·    " + selected.revision.left(10) + "    ·    " +
-                txt("Pinned revision", "Commit đã ghim")
-            : txt("Select a validated repository and exact revision in Repositories.",
-                  "Chọn kho mã đã xác minh và revision chính xác trong Kho mã."));
-    }
-
     void invalidProfile(const QString &message)
     {
         profileStatus->setText(message);
@@ -2648,8 +2652,11 @@ struct ToolsWorkspace::State : QObject {
     {
         previewText->clear();
         profileRaw->setChecked(false);
-        review->setText(txt("Choose a suggested workload or enter a check. Add it to the draft, then validate the profile before saving.",
-                            "Chọn tác vụ gợi ý hoặc nhập phép kiểm. Thêm vào bản nháp rồi xác minh hồ sơ trước khi lưu."));
+        review->setText(exactRevision(selected.revision)
+            ? txt("Add a check to the draft, then validate the profile before saving.",
+                  "Thêm phép kiểm vào bản nháp rồi xác minh hồ sơ trước khi lưu.")
+            : txt("Select a repository and an exact revision in Repositories.",
+                  "Chọn kho mã và commit chính xác trong Kho mã."));
     }
 
     void refreshChecks(int position = 0)
@@ -2937,17 +2944,16 @@ struct ToolsWorkspace::State : QObject {
         tabs->setTabText(1, txt("Environment", "Môi trường"));
         tabs->setTabText(2, txt("Product Profiles", "Hồ sơ sản phẩm"));
         suggestionTitle->setText(txt("Suggested workload", "Tác vụ gợi ý"));
-        configureTitle->setText(txt("1   Configure checks", "1   Cấu hình phép kiểm"));
-        reviewTitle->setText(txt("2   Validate and review", "2   Xác minh và rà soát"));
+        configureTitle->setText(txt("Configure checks", "Cấu hình phép kiểm"));
+        reviewTitle->setText(txt("Validate and review", "Xác minh và rà soát"));
         advanced->setText(txt("Advanced paths", "Đường dẫn nâng cao"));
         discard->setText(txt("Discard edits", "Bỏ chỉnh sửa"));
         environmentTitle->setText(txt("Local toolchains", "Toolchain cục bộ"));
-        repositoryLink->setText(txt("Repositories", "Kho mã"));
         reportsLink->setText(txt("Reports & Evidence", "Báo cáo và bằng chứng"));
         environmentModel->setHeaders({txt("Tool", "Công cụ"), txt("Status", "Trạng thái"), txt("Version", "Phiên bản"),
                                       txt("Source", "Nguồn"), txt("Executable", "Tệp thực thi")});
-        if (!environmentTable->isHidden())
-            displayEnvironment(QJsonDocument::fromJson(environmentInfo->toPlainText().toUtf8()).object());
+        const auto response = QJsonDocument::fromJson(environmentInfo->toPlainText().toUtf8());
+        if (response.isObject()) displayEnvironment(response.object());
         environmentRaw->setText(txt("Technical response", "Phản hồi kỹ thuật"));
         profileRaw->setText(environmentRaw->text());
         diagnostics->setText(txt("Execution evidence", "Bằng chứng thực thi"));
@@ -2991,7 +2997,7 @@ struct ToolsWorkspace::State : QObject {
         preview->setText(txt("Preview command", "Xem trước lệnh"));
         applySuggestion->setText(txt("Use suggestion", "Dùng gợi ý"));
         useTool->setText(txt("Open Product Profiles", "Mở hồ sơ sản phẩm"));
-        save->setText(txt("3   Save and associate…", "3   Lưu và gắn hồ sơ…"));
+        save->setText(txt("Save and associate…", "Lưu và gắn hồ sơ…"));
         toolModel->setHeaders({txt("Tool", "Công cụ"), txt("Version", "Phiên bản"),
                                txt("On this device", "Trên máy"), txt("Project", "Dự án")});
         const auto chosen = adapter->currentData().toString();
@@ -3003,7 +3009,7 @@ struct ToolsWorkspace::State : QObject {
         }
         if (!chosen.isEmpty())
             adapter->setCurrentIndex(adapter->findData(chosen));
-        refreshBinding();
+        refreshWorkloads();
         if (checkList->count() == 0)
             refreshChecks();
         else
@@ -3040,7 +3046,7 @@ struct ToolsWorkspace::State : QObject {
     RegistryModel *toolModel = nullptr;
     DashboardTools::ToolFilter *toolProxy = nullptr;
     QTableView *toolTable = nullptr;
-    QTabWidget *tabs = nullptr;
+    DashboardTabWidget *tabs = nullptr;
     struct Edit {
         int position, adapter;
         QString id, selector, program, guide, dependencies, browsers;
@@ -3049,15 +3055,16 @@ struct ToolsWorkspace::State : QObject {
     RegistryModel *environmentModel;
     QTableView *environmentTable;
     QWidget *environmentEmpty;
-    QPushButton *repositoryLink, *reportsLink;
+    QPushButton *reportsLink;
+    QLabel *detectedCount, *missingCount;
     QTime lastScan;
     QComboBox *statusFilter;
     QLineEdit *toolPath;
     QLabel *toolInfo, *toolName, *toolState, *scanStatus, *evidence;
     QLabel *configureTitle, *reviewTitle, *review, *suggestionTitle, *environmentTitle, *environmentSummary;
-    QPushButton *diagnostics, *environmentRaw, *profileRaw, *advanced, *discard;
+    DashboardDisclosure *diagnostics, *environmentRaw, *profileRaw, *advanced;
+    QPushButton *discard;
     QPlainTextEdit *previewText = nullptr;
-    QLabel *binding = nullptr;
     QLabel *profileStatus = nullptr;
     QComboBox *suggestions = nullptr;
     QPushButton *applySuggestion = nullptr;

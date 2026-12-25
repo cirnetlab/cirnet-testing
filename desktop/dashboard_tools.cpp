@@ -35,11 +35,10 @@ void installStatusIndicators(QTableView *table)
 }
 
 AdaptiveSplit::AdaptiveSplit(const char *name, int threshold)
-    : QSplitter(Qt::Horizontal), threshold_(threshold)
+    : DashboardSplitter(Qt::Horizontal), threshold_(threshold)
 {
     setObjectName(name);
     setChildrenCollapsible(false);
-    setHandleWidth(12);
 }
 
 void AdaptiveSplit::resizeEvent(QResizeEvent *event)

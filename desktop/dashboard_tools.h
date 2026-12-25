@@ -4,7 +4,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QSortFilterProxyModel>
-#include <QSplitter>
+#include "dashboard_typography.h"
 #include <QTableView>
 
 namespace DashboardTools {
@@ -18,7 +18,11 @@ struct Readiness {
 Readiness readiness(const QJsonArray &checks, const QSet<QString> &readyIds,
                     const QString &adapter, const QString &executable);
 QList<QStringList> environmentRows(const QJsonObject &result, bool inventory, bool vi);
-QString environmentSummary(const QList<QStringList> &rows, bool vi);
+struct EnvironmentCounts {
+    qsizetype detected;
+    qsizetype missing;
+};
+EnvironmentCounts environmentCounts(const QList<QStringList> &rows);
 void installStatusIndicators(QTableView *table);
 QString reviewSummary(const QJsonObject &result, bool preview, bool vi);
 
@@ -38,7 +42,7 @@ private:
     QList<int> flags_;
 };
 
-class AdaptiveSplit final : public QSplitter {
+class AdaptiveSplit final : public DashboardSplitter {
 public:
     AdaptiveSplit(const char *name, int threshold);
 protected:

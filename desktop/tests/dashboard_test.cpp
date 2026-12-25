@@ -343,6 +343,9 @@ void DashboardTest::navigationAndFiltering()
     filter->setText("in-review");
     QCOMPARE(table->model()->rowCount(), 1);
     QCOMPARE(table->model()->index(0, 0).data().toString(), "Integration");
+    QTRY_VERIFY(window.findChild<QLabel *>("taskTableStatus")->isHidden());
+    const int gap = table->mapTo(&window, QPoint(0, 0)).y() - filter->mapTo(&window, QPoint(0, filter->height())).y();
+    QVERIFY2(gap >= 0 && gap <= 16, qPrintable(QString::number(gap)));
     auto *detail = window.findChild<QTextBrowser *>("detail");
     QVERIFY(detail->isReadOnly());
     QVERIFY(detail->toPlainText().contains("in-review"));
@@ -5364,8 +5367,9 @@ void DashboardTest::toolsWorkspaceLayout()
                                                           {"missing", QJsonObject{{"clang", QJsonObject{}}}}}, false, true);
     QCOMPARE(inventory.size(), 2);
     QCOMPARE(resolved.size(), 2);
-    QCOMPARE(DashboardTools::environmentSummary(inventory, false), "1 detected   ·   1 missing");
-    QVERIFY(DashboardTools::environmentSummary(resolved, true).contains("Còn thiếu 1"));
+    QCOMPARE(DashboardTools::environmentCounts(inventory).detected, 1);
+    QCOMPARE(DashboardTools::environmentCounts(resolved).missing, 1);
+    QCOMPARE(DashboardTools::environmentCounts({}).detected, 0);
     QVERIFY(DashboardTools::environmentRows({}, false, false).isEmpty());
     const auto preview = DashboardTools::reviewSummary({{"commands", QJsonArray{QJsonObject{
         {"executable", "bin/cargo"}, {"arguments", QJsonArray{"test", "--offline"}}}}}}, true, false);
@@ -5378,10 +5382,19 @@ void DashboardTest::toolsWorkspaceLayout()
     page.resize(1220, 680);
     page.show();
     auto *tabs = page.findChild<QTabWidget *>();
+    QVERIFY(qobject_cast<DashboardTabWidget *>(tabs));
     QCOMPARE(tabs->tabText(0), "Tools");
     QCOMPARE(tabs->tabText(1), "Environment");
     page.showProfiles();
     QCOMPARE(tabs->currentIndex(), 2);
+    auto *advanced = page.findChild<QToolButton *>("profileAdvanced");
+    auto *executable = page.findChild<QLineEdit *>("productProfileExecutable");
+    QVERIFY(advanced && executable && !executable->isVisible());
+    advanced->setFocus();
+    QTest::keyClick(advanced, Qt::Key_Space);
+    QVERIFY(advanced->isChecked() && executable->isVisible());
+    QTest::keyClick(advanced, Qt::Key_Space);
+    QVERIFY(!executable->isVisible());
     auto *field = page.findChild<QLineEdit *>("productProfileCheckId");
     auto *output = page.findChild<QPlainTextEdit *>("productProfileResult");
     output->setPlainText("stale");
@@ -5433,32 +5446,64 @@ void DashboardTest::toolsWorkspaceLayout()
     auto *split = page.findChild<QSplitter *>("toolSplit");
     QVERIFY(split);
     QTRY_COMPARE(split->orientation(), Qt::Horizontal);
+    auto *handle = split->handle(1);
+    const int paneWidth = split->sizes().front();
+    handle->setFocus();
+    QTest::keyClick(handle, Qt::Key_Left);
+    QVERIFY(split->sizes().front() < paneWidth);
     page.resize(770, 600);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(page.width() <= 770);
     const auto folder = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
     if (!folder.isEmpty()) {
-        QSettings settings(root_.filePath("tools-shots.ini"), QSettings::IniFormat);
-        settings.setValue("light", true);
-        Dashboard window(connection_, settings);
-        window.resize(1366, 768);
-        window.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&window));
-        window.findChild<QListWidget *>("navigation")->setCurrentRow(12);
-        auto *tools = window.findChild<ToolsWorkspace *>();
-        QVERIFY(tools);
-        auto *views = tools->findChild<QTabWidget *>();
-        QTRY_VERIFY_WITH_TIMEOUT(tools->findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
-        for (int i = 0; i < 3; ++i) {
-            views->setCurrentIndex(i);
-            QCoreApplication::processEvents();
-            QVERIFY(window.grab().save(QDir(folder).filePath(QString("tools-%1.png").arg(i))));
+        for (const bool vi : {false, true}) {
+            const QString locale = vi ? "vi" : "en";
+            QSettings settings(root_.filePath("tools-shots-" + locale + ".ini"), QSettings::IniFormat);
+            settings.setValue("appearance/mode", vi ? "dark" : "light");
+            settings.setValue("vietnamese", vi);
+            settings.setValue("autoRefresh", false);
+            Dashboard window(connection_, settings);
+            window.resize(1366, 768);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            auto *nav = window.findChild<QListWidget *>("navigation");
+            nav->setCurrentRow(12);
+            auto *tools = window.findChild<ToolsWorkspace *>();
+            QVERIFY(tools);
+            auto *views = tools->findChild<DashboardTabWidget *>();
+            QTRY_VERIFY_WITH_TIMEOUT(tools->findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
+            for (const bool compact : {false, true}) {
+                const QString width = compact ? "compact" : "wide";
+                // Stay inside the Windows work area at 125% scale.
+                const QSize requested = compact ? QSize(1000, 720) : QSize(1600, 840);
+                window.resize(requested);
+                for (int i = 0; i < views->count(); ++i) {
+                    views->setCurrentIndex(i);
+                    if (i == 2) tools->findChild<QToolButton *>("profileAdvanced")->setChecked(compact);
+                    QCoreApplication::processEvents();
+                    QCOMPARE(window.size(), requested);
+                    QVERIFY(window.grab().save(QDir(folder).filePath(
+                        QString("tools-%1-%2-%3.png").arg(locale, width).arg(i))));
+                }
+            }
+            window.resize(1366, 768);
+            nav->setCurrentRow(10);
+            auto *archive = window.findChild<DashboardTabWidget *>("archiveTabs");
+            QVERIFY(archive);
+            archive->setCurrentIndex(2);
+            auto *history = window.findChild<QTableView *>("records");
+            QTRY_COMPARE(history->model()->rowCount(), 2);
+            QTRY_VERIFY(window.findChild<QLabel *>("taskTableStatus")->isHidden());
+            QVERIFY(window.grab().save(QDir(folder).filePath("archive-" + locale + ".png")));
+            nav->setCurrentRow(6);
+            auto *testing = window.findChild<DashboardTabWidget *>("testingWorkspaceTabs");
+            QVERIFY(testing && testing->isVisible());
+            QVERIFY(window.grab().save(QDir(folder).filePath("testing-" + locale + ".png")));
+            nav->setCurrentRow(8);
+            auto *reports = window.findChild<DashboardTabWidget *>("reportTabs");
+            QVERIFY(reports && reports->isVisible());
+            QVERIFY(window.grab().save(QDir(folder).filePath("reports-" + locale + ".png")));
         }
-        window.resize(1920, 1080);
-        tools->retranslate(true);
-        views->setCurrentIndex(0);
-        QCoreApplication::processEvents();
-        QVERIFY(window.grab().save(QDir(folder).filePath("tools-wide.png")));
     }
 }
 
@@ -5502,12 +5547,20 @@ void DashboardTest::managedToolchainsRevision()
     qunsetenv("CIRNET_TOOLCHAINS_SHA256");
     QVERIFY(qputenv("CIRNET_TOOLCHAINS_ROOT", QFile::encodeName(state.path())));
     QSettings preferences(root_.filePath("toolchains.ini"), QSettings::IniFormat);
-    ToolsWorkspace page(connection_, preferences, false);
+    preferences.setValue("appearance/mode", "light");
+    Dashboard window(connection_, preferences);
+    window.findChild<QListWidget *>("navigation")->setCurrentRow(12);
+    auto *page = window.findChild<ToolsWorkspace *>();
+    QVERIFY(page);
+    page->findChild<DashboardTabWidget *>()->setCurrentIndex(1);
+    window.resize(1366, 768);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
     const QString path = root_.path();
     const QString revision(40, 'b');
-    page.setRepository({path, revision, {}});
-    auto *resolve = page.findChild<QPushButton *>("managedToolchainsRefresh");
-    auto *result = page.findChild<QPlainTextEdit *>("managedToolchainsResult");
+    page->setRepository({path, revision, {}});
+    auto *resolve = page->findChild<QPushButton *>("managedToolchainsRefresh");
+    auto *result = page->findChild<QPlainTextEdit *>("managedToolchainsResult");
     QVERIFY(resolve && result);
     resolve->click();
     QTRY_VERIFY2_WITH_TIMEOUT(result->toPlainText().contains(revision), qPrintable(result->toPlainText()), 6000);
@@ -5515,6 +5568,34 @@ void DashboardTest::managedToolchainsRevision()
     QCOMPARE(request.value("repository").toString(), path);
     QCOMPARE(request.value("revision").toString(), revision);
     QVERIFY(request.value("verification").toBool());
+    auto *detected = page->findChild<QLabel *>("environmentDetected");
+    auto *missing = page->findChild<QLabel *>("environmentMissing");
+    QCOMPARE(detected->text(), "Detected 1");
+    QCOMPARE(missing->text(), "Missing 1");
+    QVERIFY(detected->isVisible() && missing->isVisible());
+    QCOMPARE(page->findChild<QTableView *>("environmentTools")->model()->rowCount(), 2);
+    page->retranslate(true);
+    QCOMPARE(missing->text(), "Còn thiếu 1");
+    page->retranslate(false);
+    auto *disclosure = page->findChild<QToolButton *>("environmentRaw");
+    QVERIFY(disclosure && !result->isVisible());
+    QTest::mouseClick(disclosure, Qt::LeftButton);
+    QVERIFY(result->isVisible());
+    auto *bar = result->verticalScrollBar();
+    const QRect viewportBefore = result->viewport()->geometry();
+    result->setFocus();
+    QTRY_VERIFY(bar->property("dashboardScrollFocus").toBool());
+    QCOMPARE(result->viewport()->geometry(), viewportBefore);
+    disclosure->setFocus();
+    QTRY_VERIFY(!bar->property("dashboardScrollFocus").toBool());
+    QCOMPARE(result->viewport()->geometry(), viewportBefore);
+    const auto screenshots = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
+    if (!screenshots.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(window.grab().save(QDir(screenshots).filePath("environment-resolved.png")));
+    }
+    QTest::mouseClick(disclosure, Qt::LeftButton);
+    QVERIFY(!result->isVisible());
     QVERIFY(qputenv("CIRNET_TOOLCHAINS_EXE", QFile::encodeName(executable)));
     QVERIFY(qputenv("CIRNET_TOOLCHAINS_SHA256", QByteArray(64, '0')));
     resolve->click();
@@ -5693,10 +5774,9 @@ void DashboardTest::repositoryRegistry()
     nav->setCurrentRow(12);
     auto *tools = window.findChild<ToolsWorkspace *>();
     QVERIFY(tools && tools->isVisible());
-    auto *toolsBinding = tools->findChild<QLabel *>("profileRepositoryBinding");
-    QVERIFY(toolsBinding && toolsBinding->text().contains(pinned.left(10)));
-    QVERIFY(toolsBinding->toolTip().contains(pinned));
-    QVERIFY(toolsBinding->toolTip().contains(QDir::toNativeSeparators(registry->selection().path)));
+    QVERIFY(!tools->findChild<QLabel *>("profileRepositoryBinding"));
+    QVERIFY(!tools->findChild<QPushButton *>("toolsRepository"));
+    QCOMPARE(registry->selection().revision, pinned);
     nav->setCurrentRow(0);
     auto *overviewRepository = window.findChild<QComboBox *>("overviewRepository");
     auto *coverage = window.findChild<QToolButton *>("overviewCoverage");

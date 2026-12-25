@@ -459,9 +459,8 @@ public:
             refresh();
         });
 
-        split_ = new QSplitter(Qt::Horizontal);
+        split_ = new DashboardSplitter(Qt::Horizontal);
         split_->setObjectName("referenceSplitter");
-        split_->setHandleWidth(9);
         split_->setChildrenCollapsible(false);
         tree_ = new QTreeWidget;
         tree_->setObjectName("referenceTree");
@@ -1405,6 +1404,28 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     setCentralWidget(root);
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *before, QWidget *after) {
+        const auto scrollBar = [this](QWidget *focus) -> QScrollBar * {
+            if (!focus || !isAncestorOf(focus)) return nullptr;
+            for (auto *widget = focus; widget; widget = widget->parentWidget()) {
+                if (auto *area = qobject_cast<QAbstractScrollArea *>(widget))
+                    return area->verticalScrollBar();
+            }
+            return nullptr;
+        };
+        auto *previous = scrollBar(before);
+        auto *current = scrollBar(after);
+        if (previous == current) return;
+        const auto update = [](QScrollBar *bar, bool focused) {
+            if (!bar) return;
+            bar->setProperty("dashboardScrollFocus", focused);
+            bar->style()->unpolish(bar);
+            bar->style()->polish(bar);
+            bar->update();
+        };
+        update(previous, false);
+        update(current, true);
+    });
     auto *loading = new DashboardLoadingState(this);
     auto *loadingBar = new DashboardLoadingBar(root);
     connect(loading, &DashboardLoadingState::loadingChanged, loadingBar, &DashboardLoadingBar::setLoading);
@@ -1714,9 +1735,8 @@ QWidget *Dashboard::makeRecordWorkspace()
     taskStatus_ = new DashboardStatus("taskTableStatus");
     layout->addWidget(taskStatus_);
 
-    recordsSplit_ = new QSplitter(Qt::Horizontal);
+    recordsSplit_ = new DashboardSplitter(Qt::Horizontal);
     recordsSplit_->setChildrenCollapsible(false);
-    recordsSplit_->setHandleWidth(9);
     layout->addWidget(recordsSplit_, 1);
     recordLists_ = new QStackedWidget;
     recordLists_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
@@ -3268,7 +3288,6 @@ void Dashboard::readRecords()
     const bool tasks = key == "Tasks";
     recordLists_->setCurrentWidget(tasks ? static_cast<QWidget *>(table_) : documents_);
     const bool pinned = pinnedArchiveReader();
-    taskStatus_->setVisible(tasks || pinned);
     stateFilter_->setVisible(tasks || pinned);
     recordColumns_->setVisible(tasks);
     filter_->setMaximumWidth(pinned ? 280 : QWIDGETSIZE_MAX);
@@ -3497,6 +3516,7 @@ void Dashboard::updateTaskLoading()
     if (pageKey() != "Tasks" && !pinnedArchiveReader()) {
         taskFiltering_ = false;
         taskStatus_->setStatus(State::Idle, {});
+        taskStatus_->hide();
         return;
     }
     const auto key = pageKey();
@@ -3517,6 +3537,7 @@ void Dashboard::updateTaskLoading()
     } else {
         taskStatus_->setStatus(responses_.contains(key) ? State::Success : State::Idle, {});
     }
+    taskStatus_->setVisible(!taskStatus_->text().isEmpty());
 }
 
 const Dashboard::Record *Dashboard::selectedRecord() const
@@ -4120,12 +4141,8 @@ void Dashboard::applyAppearance()
         QListWidget#checkpointList::item { padding: 8px 6px; border: 0; border-bottom: 1px solid @line@; }
         QListWidget#checkpointList::item:hover { background: @soft@; }
         QListWidget#checkpointList::item:selected { background: @selection@; color: @selectionInk@; }
-        QTreeWidget#referenceTree, QFrame#referenceReaderPanel {
+        QTreeWidget#referenceTree, QFrame#referenceReaderPanel, QWidget[dashboardSurface="true"] {
             background: @panel@; color: @ink@; border: 1px solid @line@; border-radius: 8px;
-        }
-        QTreeWidget#referenceTree QHeaderView::section {
-            background: @panel@; color: @ink@; border: 0; border-bottom: 1px solid @line@;
-            padding: 8px 10px; font-weight: 650;
         }
         QTreeWidget#referenceTree::item { padding: 5px 4px; border: 0; }
         QTreeWidget#referenceTree::item:hover { background: @soft@; }
@@ -4187,17 +4204,6 @@ void Dashboard::applyAppearance()
         QWidget#planDetailView QPushButton#planRelatedRecord[childRow="true"] { border-bottom: 1px solid @line@; }
         QWidget#planDetailView QPushButton#planRelatedRecord[childRow="true"]:focus { border-color: @focus@; }
         QTabWidget#planDetailTabs::pane { border: 0; border-top: 1px solid @line@; }
-        QTabWidget#planDetailTabs QTabBar::tab {
-            padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; font-weight: 650;
-        }
-        QTabWidget#planDetailTabs QTabBar::tab:selected { color: @accent@; background: @selection@; font-weight: 650; }
-        QTabWidget#planDetailTabs QTabBar::tab:focus { border-color: @focus@; }
-        QTabWidget#planDetailTabs QTabBar QToolButton::left-arrow {
-            image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 12px; height: 12px;
-        }
-        QTabWidget#planDetailTabs QTabBar QToolButton::right-arrow {
-            image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 12px; height: 12px;
-        }
         QLabel#planDetailLabel { font-weight: 650; }
         QPushButton[planTypeCard="true"] { min-height: 38px; }
         QPushButton[planTypeCard="true"]:checked { background: @selection@; border-color: @focus@; }
@@ -4258,21 +4264,29 @@ void Dashboard::applyAppearance()
             color: @accent@; font-weight: 650; padding: 6px 0;
         }
         QWidget#toolsWorkspace QLabel#toolName { color: @ink@; font-size: @panelTitleSize@; }
-        QWidget#toolsWorkspace QTableView::item { border-bottom: 1px solid @line@; }
         QWidget#toolsWorkspace QLabel#profileReview { padding: 10px; }
         QWidget#toolsWorkspace QLabel#environmentSummary { background: @soft@; border-radius: 8px; }
         QWidget#toolsWorkspace QLabel#toolState, QWidget#toolsWorkspace QLabel#productProfileStatus {
             background: @soft@; border-radius: 7px; padding: 10px;
         }
-        QWidget#toolsWorkspace QLabel#toolScanStatus, QWidget#toolsWorkspace QLabel#profileRepositoryBinding {
+        QWidget#toolsWorkspace QLabel#toolScanStatus {
             color: @muted@; padding: 2px 6px;
         }
-        QWidget#toolsWorkspace QScrollArea, QWidget#toolsWorkspace QScrollArea > QWidget > QWidget {
-            background: @panel@; border: none;
+        QScrollArea[dashboardSurface="true"] > QWidget > QWidget { background: @panel@; }
+        QToolButton[dashboardDisclosure="true"] {
+            text-align: left; color: @ink@; background: @soft@;
+            border: 1px solid @line@; border-radius: 7px; padding: @controlPadding@;
         }
-        QWidget#toolsWorkspace QPushButton:checked {
-            color: @accent@; border-color: @accent@; background: @selection@;
+        QToolButton[dashboardDisclosure="true"]:hover, QToolButton[dashboardDisclosure="true"]:checked {
+            background: @selection@;
         }
+        QToolButton[dashboardDisclosure="true"]:focus { border-color: @focus@; }
+        QLabel[statusChip] {
+            background: @panel@; border: 1px solid @line@; border-radius: 8px;
+            font-weight: 650; padding: 5px 10px;
+        }
+        QLabel[statusChip="positive"] { color: @good@; }
+        QLabel[statusChip="warning"] { color: @warn@; }
         QLabel#badge { color: @muted@; background: @soft@; border-radius: 6px; padding: 3px 7px; }
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
@@ -4290,7 +4304,7 @@ void Dashboard::applyAppearance()
             background: @selection@; border-left-color: @accent@;
         }
         QSplitter::handle { background: transparent; }
-        QSplitter::handle:hover { background: @line@; border-radius: 4px; }
+        QRubberBand { background: @selection@; border: 1px solid @accent@; }
         QLineEdit, QComboBox, QPushButton, QToolButton#settingsAdvanced, QToolButton#planningGitDetails,
         QToolButton#verificationConfiguration, QToolButton#benchmarkTechnicalDetails, QMenu {
             background: @panel@; border: 1px solid @line@; border-radius: 7px; padding: @controlPadding@;
@@ -4383,7 +4397,9 @@ void Dashboard::applyAppearance()
         QListWidget#planningPendingRecords::item { min-height: 28px; padding: 2px 7px; }
         QTreeWidget#benchmarkCommandPreview::item { padding: 4px 8px; }
         QTreeWidget#benchmarkCommandPreview::item:selected { background: @selection@; color: @ink@; }
-        QTableView::item { padding-left: 7px; }
+        QTableView::item { padding-left: 7px; border-bottom: 1px solid @line@; }
+        QTableView::item:hover:!selected { background: @soft@; }
+        QHeaderView::section:horizontal:hover { background: @selection@; }
         QTableView::item:selected, QTreeWidget#roadmapTree::item:selected, QListWidget#documents::item:selected {
             background: @selection@; color: @ink@;
         }
@@ -4452,7 +4468,6 @@ void Dashboard::applyAppearance()
             border-bottom: 2px solid transparent; padding: 7px 13px; }
         QTabBar::tab:hover { color: @ink@; background: @soft@; }
         QTabBar::tab:selected { color: @ink@; border-bottom-color: @accent@; font-weight: 650; }
-        QTabWidget#storageTabs QTabBar::tab { font-weight: 600; }
         QTabBar::tab:focus { background: @selection@; }
         DashboardTabBar {
             qproperty-densityHeight: @navigationTabHeight@;
@@ -4465,23 +4480,25 @@ void Dashboard::applyAppearance()
         DashboardTabBar QToolButton { background: transparent; border: 1px solid transparent; }
         DashboardTabBar QToolButton:hover:enabled { background: @selection@; border-radius: 5px; }
         DashboardTabBar QToolButton:focus { border-color: @focus@; }
-        DashboardTabBar QToolButton::left-arrow {
+        QTabBar QToolButton::left-arrow {
             image: url(:/cirnet/icons/chevron-left-@chevron@.svg); width: 12px; height: 12px;
         }
-        DashboardTabBar QToolButton::right-arrow {
+        QTabBar QToolButton::right-arrow {
             image: url(:/cirnet/icons/chevron-right-@chevron@.svg); width: 12px; height: 12px;
         }
         QWidget#activityReportViewer QLabel#activityReportTitle { font-size: @planRecordTitleSize@; font-weight: 720; }
-        QTabWidget#activityReportSections QTabBar::tab { background: @panel@; }
-        QTabWidget#activityReportSections QTabBar::tab:hover { background: @soft@; }
-        QTabWidget#activityReportSections QTabBar::tab:focus { background: @selection@; }
         QScrollBar:horizontal { height: 10px; background: transparent; margin: 0; }
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
-        QScrollBar:vertical { width: 11px; background: transparent; margin: 0; }
-        QScrollBar::handle:vertical { background: @line@; min-height: 24px; border-radius: 5px; }
-        QComboBox QScrollBar::handle:vertical { background: @muted@; }
+        QScrollBar:vertical { width: 13px; background: transparent; margin: 0; }
+        QScrollBar::handle:vertical {
+            background: @muted@; min-height: 24px; border-radius: 2px; margin: 0 4px;
+        }
+        QScrollBar::handle:vertical:hover, QScrollBar::handle:vertical:pressed,
+        QScrollBar::handle:vertical:focus, QScrollBar[dashboardScrollFocus="true"]::handle:vertical {
+            background: @muted@; border-radius: 4px; margin: 0 2px;
+        }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
     )");
