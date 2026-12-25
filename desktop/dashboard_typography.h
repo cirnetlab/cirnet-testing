@@ -19,9 +19,12 @@ inline bool dashboardFontEvent(QEvent::Type type)
     return type == QEvent::Polish || type == QEvent::FontChange || type == QEvent::StyleChange;
 }
 
+class QAbstractScrollArea;
+class QScrollBar;
 class QTableView;
 
-void installDashboardStyle();
+QScrollBar *dashboardVerticalScrollBar(QAbstractScrollArea *area);
+void enableDashboardOverlayScrollBar(QAbstractScrollArea *area);
 
 class DashboardTableRowDelegate : public QStyledItemDelegate {
 public:

@@ -380,6 +380,7 @@ public:
         const auto makeTable = [this, &copy, &preferences](QVBoxLayout *layout, const QString &name, const QString &title, const QStringList &headers) {
             layout->addWidget(caption(title, "panelTitle"));
             auto *table = new QTableWidget(0, headers.size());
+            enableDashboardOverlayScrollBar(table);
             table->setObjectName(name);
             table->setAccessibleName(title);
             table->setMinimumHeight(130);
@@ -5467,6 +5468,7 @@ private:
             layout->addWidget(scroll, 2);
         }
         auto *table = new QTableWidget(history.size(), 4, dialog);
+        enableDashboardOverlayScrollBar(table);
         table->setHorizontalHeaderLabels({copy_("Finished (UTC)", "Kết thúc (UTC)"), copy_("Run", "Lượt chạy"), "p50 (ms)", "p95 (ms)"});
         new DashboardColumns(table, preferences_, "workspace/columns/benchmarkHistory", {170, 120, 95, 95});
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -5594,6 +5596,7 @@ private:
             const auto method = measurement.value("methodology").toString();
             if (!method.isEmpty()) samples_->addWidget(caption(method));
             auto *table = new QTreeWidget;
+            enableDashboardOverlayScrollBar(table);
             table->setObjectName("benchmarkCommandPreview");
             table->setRootIsDecorated(false);
             table->setAlternatingRowColors(true);
@@ -5653,6 +5656,7 @@ private:
         }
         if (result.isEmpty()) return;
         auto *details = new QTreeWidget;
+        enableDashboardOverlayScrollBar(details);
         details->setObjectName("verificationResultTree");
         details->setHeaderLabels({copy_("Observation", "Quan sát"), copy_("Details", "Chi tiết")});
         details->setWordWrap(true);
@@ -5732,6 +5736,7 @@ private:
         }
         layout->addLayout(distribution);
         auto *table = new QTableWidget(0, 2, dialog);
+        enableDashboardOverlayScrollBar(table);
         table->setObjectName("benchmarkSamples");
         table->setHorizontalHeaderLabels({copy_("Sample", "Mẫu"), copy_("Duration (ms)", "Thời gian (ms)")});
         new DashboardColumns(table, preferences_, "workspace/columns/benchmarkSamples", {95, 145});

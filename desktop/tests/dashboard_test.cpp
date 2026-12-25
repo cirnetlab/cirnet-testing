@@ -156,7 +156,7 @@ private:
 
 void DashboardTest::initTestCase()
 {
-    installDashboardStyle();
+    QApplication::setStyle("Fusion");
     QVERIFY(root_.isValid());
     const auto root = root_.filePath("Rules with spaces");
     QVERIFY(QDir().mkpath(QDir(root).filePath("desktop")));
@@ -671,9 +671,47 @@ void DashboardTest::workspaceSettingsAndResize()
     window.resize(770, 550);
     QCoreApplication::processEvents();
     QVERIFY(window.width() <= 800);
-    const auto *scroller = window.findChild<QScrollArea *>("settingsScroll");
+    auto *scroller = window.findChild<QScrollArea *>("settingsScroll");
     QVERIFY(scroller);
     QVERIFY(scroller->widget()->minimumWidth() <= scroller->viewport()->width());
+    auto *bar = scroller->verticalScrollBar();
+    QTRY_VERIFY(bar->isVisible() && bar->maximum() > 0);
+    bar->setValue(0);
+    const auto thumbRect = [bar] {
+        QStyleOptionSlider option;
+        option.initFrom(bar);
+        option.orientation = Qt::Vertical;
+        option.minimum = bar->minimum();
+        option.maximum = bar->maximum();
+        option.pageStep = bar->pageStep();
+        option.sliderPosition = bar->sliderPosition();
+        option.sliderValue = bar->value();
+        return bar->style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarSlider, bar);
+    };
+    const auto paintedThumbWidth = [&] {
+        const auto image = bar->grab().toImage();
+        const int y = qBound(0, qRound(thumbRect().center().y() * image.devicePixelRatio()), image.height() - 1);
+        const auto fill = image.pixel(image.width() / 2, y);
+        int width = 0;
+        for (int x = 0; x < image.width(); ++x)
+            if (image.pixel(x, y) == fill) ++width;
+        return width;
+    };
+    const QPoint outside(20, scroller->viewport()->height() / 2);
+    QTest::mouseMove(scroller->viewport(), outside);
+    const int restingWidth = paintedThumbWidth();
+    const auto thumbCenter = thumbRect().center();
+    QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier, thumbCenter);
+    QVERIFY(bar->isSliderDown());
+    QVERIFY(paintedThumbWidth() > restingWidth);
+    const QPoint target(thumbCenter.x(), bar->height() - 1);
+    QMouseEvent drag(QEvent::MouseMove, target, bar->mapToGlobal(target),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(bar, &drag);
+    QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier, target);
+    QVERIFY(!bar->isSliderDown() && bar->value() > 0);
+    QTest::mouseMove(scroller->viewport(), outside);
+    QTRY_COMPARE(paintedThumbWidth(), restingWidth);
     navigation->setCurrentRow(0);
     QVERIFY(window.findChild<QPushButton *>("configureWorkspace")->isVisible());
 }
@@ -2949,6 +2987,20 @@ void DashboardTest::referenceLibrary()
     QCOMPARE(search->maximumWidth(), 320);
     QTRY_VERIFY_WITH_TIMEOUT(browser->toPlainText().contains("Agent instructions"), 10000);
     QCOMPARE(tree->topLevelItemCount(), 5);
+    const int originalHeightLimit = tree->maximumHeight();
+    tree->setMaximumHeight(tree->header()->height() + 60);
+    auto *treeBar = dashboardVerticalScrollBar(tree);
+    QVERIFY(treeBar != tree->verticalScrollBar());
+    QTRY_VERIFY(treeBar->isVisible() && treeBar->maximum() > 0);
+    QCOMPARE(treeBar->geometry().top(), tree->viewport()->geometry().top());
+    QCOMPARE(tree->header()->geometry().right(), tree->viewport()->geometry().right());
+    QCOMPARE(tree->viewport()->geometry().right(), tree->contentsRect().right());
+    treeBar->setValue(treeBar->maximum());
+    QCOMPARE(tree->verticalScrollBar()->value(), treeBar->maximum());
+    treeBar->setValue(treeBar->minimum());
+    QCOMPARE(tree->visualItemRect(tree->topLevelItem(0)).top(), 0);
+    QVERIFY(tree->visualItemRect(tree->topLevelItem(0)).bottom() < tree->viewport()->height());
+    tree->setMaximumHeight(originalHeightLimit);
     for (int i = 0; i < 5; ++i) {
         QCOMPARE(tree->topLevelItem(i)->childCount(), i == 3 ? 2 : 1);
         QCOMPARE(tree->topLevelItem(i)->text(1), i == 3 ? QString("2") : QString("1"));
@@ -5485,7 +5537,7 @@ void DashboardTest::toolsWorkspaceLayout()
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(page.width() <= 770);
     search->clear();
-    auto *verticalScroll = table->verticalScrollBar();
+    auto *verticalScroll = dashboardVerticalScrollBar(table);
     const auto viewport = table->viewport();
     const auto header = table->horizontalHeader();
     QTRY_VERIFY(verticalScroll->isVisible() && verticalScroll->maximum() > 0);
@@ -5640,13 +5692,10 @@ void DashboardTest::managedToolchainsRevision()
     QVERIFY(disclosure && !result->isVisible());
     QTest::mouseClick(disclosure, Qt::LeftButton);
     QVERIFY(result->isVisible());
-    auto *bar = result->verticalScrollBar();
     const QRect viewportBefore = result->viewport()->geometry();
     result->setFocus();
-    QTRY_VERIFY(bar->property("dashboardScrollFocus").toBool());
     QCOMPARE(result->viewport()->geometry(), viewportBefore);
     disclosure->setFocus();
-    QTRY_VERIFY(!bar->property("dashboardScrollFocus").toBool());
     QCOMPARE(result->viewport()->geometry(), viewportBefore);
     const auto screenshots = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
     if (!screenshots.isEmpty()) {
@@ -5801,7 +5850,8 @@ void DashboardTest::repositoryRegistry()
     QCOMPARE(table->model()->index(table->currentIndex().row(), 3).data().toString(), pinned.left(10));
     auto *viewport = table->viewport();
     auto *header = table->horizontalHeader();
-    auto *scroll = table->verticalScrollBar();
+    auto *scroll = dashboardVerticalScrollBar(table);
+    QVERIFY(scroll != table->verticalScrollBar());
     const auto width = viewport->width();
     const auto defaultRowHeight = table->verticalHeader()->defaultSectionSize();
     table->verticalHeader()->setDefaultSectionSize(viewport->height() * 3 / 4);
@@ -5819,13 +5869,61 @@ void DashboardTest::repositoryRegistry()
     QTRY_VERIFY(window.isActiveWindow());
     registry->findChild<QLineEdit *>("repositorySearch")->setFocus();
     table->setFocus();
-    QTRY_VERIFY(scroll->property("dashboardScrollFocus").toBool());
     QCOMPARE(viewport->width(), width);
     QVERIFY(barBelowHeader());
-    scroll->setValue(scroll->maximum());
-    QVERIFY(scroll->value() > scroll->minimum());
-    scroll->setValue(scroll->minimum());
+    const auto slider = [](QScrollBar *bar) {
+        QStyleOptionSlider option;
+        option.initFrom(bar);
+        option.orientation = Qt::Vertical;
+        option.minimum = bar->minimum();
+        option.maximum = bar->maximum();
+        option.pageStep = bar->pageStep();
+        option.sliderPosition = bar->sliderPosition();
+        option.sliderValue = bar->value();
+        return option;
+    };
+    const auto assertStyled = [&slider](QScrollBar *bar) {
+        const auto option = slider(bar);
+        QCOMPARE(bar->width(), 13);
+        QCOMPARE(bar->style()->subControlRect(QStyle::CC_ScrollBar, &option,
+                     QStyle::SC_ScrollBarSubLine, bar).height(), 0);
+        QCOMPARE(bar->style()->subControlRect(QStyle::CC_ScrollBar, &option,
+                     QStyle::SC_ScrollBarAddLine, bar).height(), 0);
+    };
+    assertStyled(scroll);
+    QListWidget list(&window);
+    for (int i = 0; i < 20; ++i) list.addItem(QString::number(i));
+    list.resize(180, 110);
+    list.show();
+    QTRY_VERIFY(list.verticalScrollBar()->isVisible());
+    assertStyled(list.verticalScrollBar());
+    list.hide();
+
+    const auto dragTo = [&](int y) {
+        const auto option = slider(scroll);
+        const auto thumb = scroll->style()->subControlRect(QStyle::CC_ScrollBar, &option,
+                                                           QStyle::SC_ScrollBarSlider, scroll);
+        QVERIFY(!thumb.isEmpty());
+        QTest::mousePress(scroll, Qt::LeftButton, Qt::NoModifier, thumb.center());
+        const QPoint target(thumb.center().x(), y);
+        QMouseEvent move(QEvent::MouseMove, target, scroll->mapToGlobal(target),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(scroll, &move);
+        QTest::mouseRelease(scroll, Qt::LeftButton, Qt::NoModifier, target);
+    };
+    dragTo(scroll->height() - 1);
+    QCOMPARE(scroll->value(), scroll->maximum());
+    QCOMPARE(table->verticalScrollBar()->value(), scroll->maximum());
+    dragTo(0);
+    QCOMPARE(scroll->value(), scroll->minimum());
+    QCOMPARE(table->verticalScrollBar()->value(), scroll->minimum());
     QCOMPARE(table->rowAt(0), 0);
+    const QRect first = table->visualRect(table->model()->index(0, 0));
+    QCOMPARE(first.top(), 0);
+    QVERIFY(viewport->rect().contains(first));
+    const auto hoverEvidence = qEnvironmentVariable("CIRNET_DESKTOP_REGISTRY_EVIDENCE");
+    if (!hoverEvidence.isEmpty())
+        QVERIFY(window.grab().save(QDir(hoverEvidence).filePath("repository-scrollbar-at-top.png")));
 
     table->verticalHeader()->setDefaultSectionSize(defaultRowHeight);
     table->setHorizontalScrollBarPolicy(horizontalPolicy);
@@ -5852,7 +5950,6 @@ void DashboardTest::repositoryRegistry()
     const int statusColumn = 4;
     QVERIFY(viewport->rect().contains(rowCell(statusColumn).center()));
     QCOMPARE(sample(afterHover, statusColumn), hoverColor);
-    const auto hoverEvidence = qEnvironmentVariable("CIRNET_DESKTOP_REGISTRY_EVIDENCE");
     if (!hoverEvidence.isEmpty())
         QVERIFY(window.grab().save(QDir(hoverEvidence).filePath("repository-row-hover.png")));
     QCoreApplication::sendEvent(viewport, &leaveViewport);

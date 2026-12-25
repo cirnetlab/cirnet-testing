@@ -2,12 +2,12 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
-#include <QProxyStyle>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QTimer>
 #include <QTableView>
 #include <QEnterEvent>
 #include <QFocusEvent>
-#include <QHeaderView>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -21,36 +21,77 @@
 
 namespace {
 
-const QScrollBar *tableVerticalScrollBar(const QWidget *widget)
-{
-    const auto *bar = qobject_cast<const QScrollBar *>(widget);
-    if (!bar || bar->orientation() != Qt::Vertical) return nullptr;
-    for (auto *parent = bar->parentWidget(); parent; parent = parent->parentWidget()) {
-        if (const auto *area = qobject_cast<const QAbstractScrollArea *>(parent))
-            return qobject_cast<const QTableView *>(area) && area->verticalScrollBar() == bar ? bar : nullptr;
-    }
-    return nullptr;
-}
+constexpr auto overlayScrollBarName = "dashboardOverlayScrollBar";
 
-class DashboardStyle final : public QProxyStyle {
+class DashboardOverlayScrollBar final : public QScrollBar {
 public:
-    DashboardStyle() : QProxyStyle(QStringLiteral("Fusion")) {}
-
-    int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
-                  QStyleHintReturn *data) const override
+    explicit DashboardOverlayScrollBar(QAbstractScrollArea *area)
+        : QScrollBar(Qt::Vertical, area), area_(area), source_(area->verticalScrollBar())
     {
-        if (hint == SH_ScrollBar_Transient && tableVerticalScrollBar(widget)) return 1;
-        return QProxyStyle::styleHint(hint, option, widget, data);
+        setObjectName(overlayScrollBarName);
+        setFocusPolicy(source_->focusPolicy());
+        setTracking(source_->hasTracking());
+        setInvertedAppearance(source_->invertedAppearance());
+        setInvertedControls(source_->invertedControls());
+        // Keep Qt's model-facing scrollbar and its wheel, keyboard and scrollTo behavior.
+        // A styled peer paints over the viewport without reserving a header gutter.
+        area_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        area_->viewport()->installEventFilter(this);
+        area_->installEventFilter(this);
+        connect(source_, &QScrollBar::rangeChanged, this, [this] { scheduleLayout(); });
+        connect(source_, &QScrollBar::valueChanged, this, [this](int value) {
+            const QSignalBlocker blocker(this);
+            setValue(value);
+            scheduleLayout();
+        });
+        connect(this, &QScrollBar::valueChanged, source_, &QScrollBar::setValue);
+        connect(this, &QScrollBar::sliderPressed, source_, [source = source_] { source->setSliderDown(true); });
+        connect(this, &QScrollBar::sliderReleased, source_, [source = source_] { source->setSliderDown(false); });
+        hide();
+        scheduleLayout();
     }
 
-    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
     {
-        if (metric == PM_ScrollView_ScrollBarOverlap) {
-            // Use the styled extent so the table keeps its full width at every DPI.
-            if (const auto *bar = tableVerticalScrollBar(widget)) return bar->sizeHint().width();
+        switch (event->type()) {
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::Show:
+        case QEvent::StyleChange:
+        case QEvent::LayoutDirectionChange:
+            scheduleLayout();
+            break;
+        default:
+            break;
         }
-        return QProxyStyle::pixelMetric(metric, option, widget);
+        return false;
     }
+
+private:
+    void scheduleLayout()
+    {
+        if (layoutPending_) return;
+        layoutPending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            layoutPending_ = false;
+            const QSignalBlocker blocker(this);
+            setSingleStep(source_->singleStep());
+            setPageStep(source_->pageStep());
+            setRange(source_->minimum(), source_->maximum());
+            setValue(source_->value());
+            const QRect viewport = area_->viewport()->geometry();
+            const int extent = sizeHint().width();
+            const int left = area_->isRightToLeft() ? viewport.left() : viewport.right() - extent + 1;
+            setGeometry(left, viewport.top(), extent, viewport.height());
+            setVisible(maximum() > minimum() && !viewport.isEmpty());
+            raise();
+        });
+    }
+
+    QAbstractScrollArea *area_;
+    QScrollBar *source_;
+    bool layoutPending_ = false;
 };
 
 constexpr auto tableHoverPosition = "dashboardTableHoverPosition";
@@ -61,24 +102,13 @@ public:
     {
         table_->viewport()->setMouseTracking(true);
         table_->viewport()->installEventFilter(this);
-        table_->horizontalHeader()->installEventFilter(this);
-        table_->verticalScrollBar()->installEventFilter(this);
         connect(table_->verticalScrollBar(), &QScrollBar::valueChanged, table_->viewport(),
                 qOverload<>(&QWidget::update));
     }
 
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
+    bool eventFilter(QObject *, QEvent *event) override
     {
-        if (watched != table_->viewport()) {
-            if ((watched == table_->horizontalHeader() && event->type() == QEvent::Resize)
-                || (watched == table_->verticalScrollBar() && event->type() == QEvent::Show)) {
-                // Qt positions an overlay using the header geometry that is available
-                // when the scrollbar range changes. Recheck after the view lays out.
-                QCoreApplication::postEvent(table_, new QEvent(QEvent::LayoutRequest));
-            }
-            return false;
-        }
         switch (event->type()) {
         case QEvent::Enter:
             setPosition(static_cast<QEnterEvent *>(event)->position().toPoint());
@@ -120,6 +150,7 @@ void enableDashboardTableRowHover(QTableView *table, DashboardTableRowDelegate *
 {
     table->setItemDelegate(delegate ? delegate : new DashboardTableRowDelegate(table));
     new DashboardTableHover(table);
+    enableDashboardOverlayScrollBar(table);
 }
 
 void DashboardTableRowDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const
@@ -133,9 +164,17 @@ void DashboardTableRowDelegate::initStyleOption(QStyleOptionViewItem *option, co
     option->state.setFlag(QStyle::State_MouseOver, hovered);
 }
 
-void installDashboardStyle()
+QScrollBar *dashboardVerticalScrollBar(QAbstractScrollArea *area)
 {
-    QApplication::setStyle(new DashboardStyle);
+    if (auto *overlay = area->findChild<QScrollBar *>(overlayScrollBarName, Qt::FindDirectChildrenOnly))
+        return overlay;
+    return area->verticalScrollBar();
+}
+
+void enableDashboardOverlayScrollBar(QAbstractScrollArea *area)
+{
+    if (dashboardVerticalScrollBar(area) == area->verticalScrollBar())
+        new DashboardOverlayScrollBar(area);
 }
 
 int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text)

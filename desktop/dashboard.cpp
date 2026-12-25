@@ -472,6 +472,7 @@ public:
         tree_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         tree_->setExpandsOnDoubleClick(false);
         tree_->setUniformRowHeights(true);
+        enableDashboardOverlayScrollBar(tree_);
         split_->addWidget(tree_);
 
         auto *panel = new QFrame;
@@ -1404,28 +1405,6 @@ Dashboard::Dashboard(DashboardConnection connection, QSettings &preferences, QWi
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     setCentralWidget(root);
-    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *before, QWidget *after) {
-        const auto scrollBar = [this](QWidget *focus) -> QScrollBar * {
-            if (!focus || !isAncestorOf(focus)) return nullptr;
-            for (auto *widget = focus; widget; widget = widget->parentWidget()) {
-                if (auto *area = qobject_cast<QAbstractScrollArea *>(widget))
-                    return area->verticalScrollBar();
-            }
-            return nullptr;
-        };
-        auto *previous = scrollBar(before);
-        auto *current = scrollBar(after);
-        if (previous == current) return;
-        const auto update = [](QScrollBar *bar, bool focused) {
-            if (!bar) return;
-            bar->setProperty("dashboardScrollFocus", focused);
-            bar->style()->unpolish(bar);
-            bar->style()->polish(bar);
-            bar->update();
-        };
-        update(previous, false);
-        update(current, true);
-    });
     auto *loading = new DashboardLoadingState(this);
     auto *loadingBar = new DashboardLoadingBar(root);
     connect(loading, &DashboardLoadingState::loadingChanged, loadingBar, &DashboardLoadingBar::setLoading);
@@ -4493,12 +4472,11 @@ void Dashboard::applyAppearance()
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
-        QScrollBar:vertical { width: 13px; }
+        QScrollBar:vertical { width: 13px; background: transparent; margin: 0; }
         QScrollBar::handle:vertical {
             background: @muted@; min-height: 24px; border-radius: 2px; margin: 0 4px;
         }
-        QScrollBar::handle:vertical:hover, QScrollBar::handle:vertical:pressed,
-        QScrollBar::handle:vertical:focus, QScrollBar[dashboardScrollFocus="true"]::handle:vertical {
+        QScrollBar::handle:vertical:hover, QScrollBar::handle:vertical:pressed {
             background: @muted@; border-radius: 4px; margin: 0 2px;
         }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
