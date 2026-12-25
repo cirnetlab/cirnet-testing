@@ -5799,6 +5799,64 @@ void DashboardTest::repositoryRegistry()
 
     QVERIFY(choose(alpha));
     QCOMPARE(table->model()->index(table->currentIndex().row(), 3).data().toString(), pinned.left(10));
+    auto *viewport = table->viewport();
+    auto *header = table->horizontalHeader();
+    auto *scroll = table->verticalScrollBar();
+    const auto width = viewport->width();
+    const auto defaultRowHeight = table->verticalHeader()->defaultSectionSize();
+    table->verticalHeader()->setDefaultSectionSize(viewport->height() * 3 / 4);
+    const auto horizontalPolicy = table->horizontalScrollBarPolicy();
+    table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    QTRY_VERIFY(scroll->isVisible() && table->horizontalScrollBar()->isVisible());
+    QTRY_COMPARE(viewport->width(), width);
+    QCOMPARE(header->geometry().right(), table->contentsRect().right());
+    const auto barBelowHeader = [&] {
+        return scroll->mapTo(table, QPoint(0, 0)).y() >= viewport->geometry().top();
+    };
+    QTRY_VERIFY(barBelowHeader());
+    QTRY_VERIFY(!QApplication::activePopupWidget());
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    registry->findChild<QLineEdit *>("repositorySearch")->setFocus();
+    table->setFocus();
+    QTRY_VERIFY(scroll->property("dashboardScrollFocus").toBool());
+    QCOMPARE(viewport->width(), width);
+    QVERIFY(barBelowHeader());
+    scroll->setValue(scroll->maximum());
+    QVERIFY(scroll->value() > scroll->minimum());
+    scroll->setValue(scroll->minimum());
+    QCOMPARE(table->rowAt(0), 0);
+
+    table->verticalHeader()->setDefaultSectionSize(defaultRowHeight);
+    table->setHorizontalScrollBarPolicy(horizontalPolicy);
+    QCoreApplication::processEvents();
+    const int hoverRow = table->currentIndex().row() == 0 ? 1 : 0;
+    const auto rowCell = [&](int column) { return table->visualRect(table->model()->index(hoverRow, column)); };
+    const auto sample = [&](const QImage &image, int column) {
+        const auto rect = rowCell(column);
+        const auto point = QPointF(rect.right() - 9, rect.top() + 3) * image.devicePixelRatio();
+        return image.pixelColor(point.toPoint()).rgba();
+    };
+    const auto target = rowCell(0).center();
+    QEvent leaveViewport(QEvent::Leave);
+    QCoreApplication::sendEvent(viewport, &leaveViewport);
+    const auto beforeHover = viewport->grab().toImage();
+    QMouseEvent hover(QEvent::MouseMove, target, viewport->mapToGlobal(target), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &hover);
+    const auto afterHover = viewport->grab().toImage();
+    const auto hoverColor = sample(afterHover, 0);
+    QVERIFY(hoverColor != sample(beforeHover, 0));
+    const int branchColumn = 2;
+    QVERIFY(viewport->rect().contains(rowCell(branchColumn).center()));
+    QCOMPARE(sample(afterHover, branchColumn), hoverColor);
+    const int statusColumn = 4;
+    QVERIFY(viewport->rect().contains(rowCell(statusColumn).center()));
+    QCOMPARE(sample(afterHover, statusColumn), hoverColor);
+    const auto hoverEvidence = qEnvironmentVariable("CIRNET_DESKTOP_REGISTRY_EVIDENCE");
+    if (!hoverEvidence.isEmpty())
+        QVERIFY(window.grab().save(QDir(hoverEvidence).filePath("repository-row-hover.png")));
+    QCoreApplication::sendEvent(viewport, &leaveViewport);
+    QCOMPARE(sample(viewport->grab().toImage(), branchColumn), sample(beforeHover, branchColumn));
     const auto evidence = qEnvironmentVariable("CIRNET_DESKTOP_REGISTRY_EVIDENCE");
     if (!evidence.isEmpty()) QVERIFY(window.grab().save(QDir(evidence).filePath("repository-registry-light.png")));
     git(alpha, {"commit", "--allow-empty", "--quiet", "--no-verify", "-m", "Advance HEAD"});

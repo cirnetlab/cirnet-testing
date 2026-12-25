@@ -1288,6 +1288,7 @@ private:
         table_->setMinimumHeight(140);
         table_->setAlternatingRowColors(true);
         table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        enableDashboardTableRowHover(table_);
         table_->setSelectionMode(QAbstractItemView::SingleSelection);
         table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table_->verticalHeader()->hide();

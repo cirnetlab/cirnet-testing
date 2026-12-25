@@ -7,6 +7,7 @@
 #include <QPlainTextEdit>
 #include <QTextDocument>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QTabBar>
 #include <QToolButton>
 #include <QTabWidget>
@@ -18,9 +19,22 @@ inline bool dashboardFontEvent(QEvent::Type type)
     return type == QEvent::Polish || type == QEvent::FontChange || type == QEvent::StyleChange;
 }
 
+class QTableView;
+
 void installDashboardStyle();
+
+class DashboardTableRowDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+protected:
+    void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override;
+};
+
 int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text);
 QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, int width);
+
+void enableDashboardTableRowHover(QTableView *table, DashboardTableRowDelegate *delegate = nullptr);
 
 class DashboardComboBox : public QComboBox {
 public:

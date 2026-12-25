@@ -5,7 +5,9 @@
 #include <QProxyStyle>
 #include <QScrollBar>
 #include <QTableView>
+#include <QEnterEvent>
 #include <QFocusEvent>
+#include <QHeaderView>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -51,7 +53,85 @@ public:
     }
 };
 
+constexpr auto tableHoverPosition = "dashboardTableHoverPosition";
+
+class DashboardTableHover final : public QObject {
+public:
+    explicit DashboardTableHover(QTableView *table) : QObject(table), table_(table)
+    {
+        table_->viewport()->setMouseTracking(true);
+        table_->viewport()->installEventFilter(this);
+        table_->horizontalHeader()->installEventFilter(this);
+        table_->verticalScrollBar()->installEventFilter(this);
+        connect(table_->verticalScrollBar(), &QScrollBar::valueChanged, table_->viewport(),
+                qOverload<>(&QWidget::update));
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != table_->viewport()) {
+            if ((watched == table_->horizontalHeader() && event->type() == QEvent::Resize)
+                || (watched == table_->verticalScrollBar() && event->type() == QEvent::Show)) {
+                // Qt positions an overlay using the header geometry that is available
+                // when the scrollbar range changes. Recheck after the view lays out.
+                QCoreApplication::postEvent(table_, new QEvent(QEvent::LayoutRequest));
+            }
+            return false;
+        }
+        switch (event->type()) {
+        case QEvent::Enter:
+            setPosition(static_cast<QEnterEvent *>(event)->position().toPoint());
+            break;
+        case QEvent::MouseMove:
+            setPosition(static_cast<QMouseEvent *>(event)->position().toPoint());
+            break;
+        case QEvent::Leave:
+        case QEvent::Hide:
+            setPosition(QPoint(-1, -1));
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    void setPosition(const QPoint &position)
+    {
+        const auto previous = table_->property(tableHoverPosition);
+        const int oldRow = previous.isValid() ? table_->rowAt(previous.toPoint().y()) : -1;
+        const int newRow = table_->rowAt(position.y());
+        table_->setProperty(tableHoverPosition, position);
+        if (oldRow == newRow) return;
+        auto *viewport = table_->viewport();
+        for (const int row : {oldRow, newRow}) {
+            if (row >= 0)
+                viewport->update(0, table_->rowViewportPosition(row), viewport->width(), table_->rowHeight(row));
+        }
+    }
+
+    QTableView *table_;
+};
+
 } // namespace
+
+void enableDashboardTableRowHover(QTableView *table, DashboardTableRowDelegate *delegate)
+{
+    table->setItemDelegate(delegate ? delegate : new DashboardTableRowDelegate(table));
+    new DashboardTableHover(table);
+}
+
+void DashboardTableRowDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const
+{
+    QStyledItemDelegate::initStyleOption(option, index);
+    const auto *table = qobject_cast<const QTableView *>(option->widget);
+    if (!table) return;
+    const auto position = table->property(tableHoverPosition);
+    const bool hovered = position.isValid() && table->viewport()->rect().contains(position.toPoint())
+        && table->rowAt(position.toPoint().y()) == index.row();
+    option->state.setFlag(QStyle::State_MouseOver, hovered);
+}
 
 void installDashboardStyle()
 {

@@ -4498,6 +4498,7 @@ private:
         table->setAlternatingRowColors(true);
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        enableDashboardTableRowHover(table);
         table->verticalHeader()->hide();
         table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
         table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -4677,6 +4678,7 @@ private:
         reportsTable_->horizontalHeader()->setSectionsMovable(true);
         reportsTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         reportsTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        enableDashboardTableRowHover(reportsTable_);
         reportsTable_->setSelectionMode(QAbstractItemView::SingleSelection);
         reportsTable_->setAlternatingRowColors(true);
         reportsTable_->setWordWrap(false);

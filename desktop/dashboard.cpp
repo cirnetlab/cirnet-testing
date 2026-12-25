@@ -187,13 +187,13 @@ private:
     QElapsedTimer elapsed_, shown_;
 };
 
-class HistoricalTaskRows final : public QStyledItemDelegate {
+class HistoricalTaskRows final : public DashboardTableRowDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using DashboardTableRowDelegate::DashboardTableRowDelegate;
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        auto size = QStyledItemDelegate::sizeHint(option, index);
+        auto size = DashboardTableRowDelegate::sizeHint(option, index);
         size.setHeight(option.fontMetrics.lineSpacing() * 2 + 12);
         return size;
     }
@@ -1752,6 +1752,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     taskStatus_->attachPlaceholder(table_->viewport());
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    enableDashboardTableRowHover(table_);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setShowGrid(false);
     table_->setWordWrap(false);

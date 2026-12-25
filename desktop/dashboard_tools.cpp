@@ -5,13 +5,13 @@
 
 namespace DashboardTools {
 
-class StatusDelegate final : public QStyledItemDelegate {
+class StatusDelegate final : public DashboardTableRowDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using DashboardTableRowDelegate::DashboardTableRowDelegate;
 
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
     {
-        QStyledItemDelegate::initStyleOption(option, index);
+        DashboardTableRowDelegate::initStyleOption(option, index);
         const auto *model = static_cast<const ToolFilter *>(index.model());
         const int state = model->flagsAt(model->mapToSource(index).row());
         QPixmap marker(24, 24);

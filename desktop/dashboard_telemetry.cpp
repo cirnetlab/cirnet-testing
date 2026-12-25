@@ -1,4 +1,5 @@
 #include "dashboard_telemetry.h"
+#include "dashboard_typography.h"
 #include "dashboard_color_contrast.h"
 
 #include <QComboBox>
@@ -688,6 +689,7 @@ static void inspectMetric(QWidget *parent, const DashboardMetricSeries &series, 
     table->setHorizontalHeaderLabels(headers);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    enableDashboardTableRowHover(table);
     table->verticalHeader()->hide();
     table->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);

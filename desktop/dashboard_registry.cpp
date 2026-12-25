@@ -219,6 +219,7 @@ QTableView *catalog(QSortFilterProxyModel *proxy, const char *name)
     view->setObjectName(name);
     view->setModel(proxy);
     view->setSelectionBehavior(QAbstractItemView::SelectRows);
+    enableDashboardTableRowHover(view);
     view->setSelectionMode(QAbstractItemView::SingleSelection);
     view->setSortingEnabled(true);
     view->setShowGrid(false);
@@ -409,9 +410,9 @@ private:
     QString state;
 };
 
-class RepositoryStatusCell final : public QStyledItemDelegate {
+class RepositoryStatusCell final : public DashboardTableRowDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using DashboardTableRowDelegate::DashboardTableRowDelegate;
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         QStyleOptionViewItem cell(option);
         initStyleOption(&cell, index);

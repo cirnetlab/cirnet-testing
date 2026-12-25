@@ -95,16 +95,16 @@ private:
     bool repository_;
 };
 
-class ReportRows final : public QStyledItemDelegate {
+class ReportRows final : public DashboardTableRowDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    using DashboardTableRowDelegate::DashboardTableRowDelegate;
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         const auto label = index.data().toString();
         const auto type = index.data(TypeRole).toString();
         if ((index.column() != 1 || label.isEmpty()) && (index.column() != 0 || type.isEmpty())) {
-            QStyledItemDelegate::paint(painter, option, index);
+            DashboardTableRowDelegate::paint(painter, option, index);
             return;
         }
         QStyleOptionViewItem cell(option);
@@ -427,7 +427,7 @@ DashboardActivity::DashboardActivity(DashboardConnection source, QSettings &pref
     table_->setSelectionMode(monitor_ ? QAbstractItemView::SingleSelection : QAbstractItemView::ExtendedSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSortingEnabled(false);
-    table_->setItemDelegate(new ReportRows(table_));
+    enableDashboardTableRowHover(table_, new ReportRows(table_));
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->setAlternatingRowColors(monitor_);
     table_->verticalHeader()->hide();
