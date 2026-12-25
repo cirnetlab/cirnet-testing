@@ -42,7 +42,7 @@ bảng Ecosystem và Lab-First chuẩn. Checker báo link kiến trúc đã bị
 cảnh báo bản cùng tên nhưng khác nội dung và không sửa chúng. Kiểm tra bản
 chụp giữ nguyên byte nguồn đã duyệt; kiểm tra định dạng và tệp mới thông thường
 vẫn chỉ quét Markdown ở root và hai cây `en/`, `vi/`. Đây là kiểm tra tài
-liệu. Xem [kiểm chứng kiến trúc](../docs/toolkit-verification.md#tuân-thủ-kiến-trúc)
+liệu. Xem [kiểm chứng kiến trúc](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence)
 về test của chủ sở hữu sản phẩm và các giới hạn.
 
 Subset frontmatter portable có fence `---` chính xác và một dòng `name`,
@@ -140,4 +140,4 @@ entrypoint của common-rules. Kiểm tra sản phẩm và bộ cấp phát outp
 Xem [chính sách tài liệu](../policies/documentation.md) về nghĩa vụ cập nhật.
 
 <!-- source: en/hooks/README.md -->
-<!-- source-sha256: afb2fa857f56c14a60aeb605ecb2e464ab9d87d190e0969c5614f386dbfadf0e -->
+<!-- source-sha256: 35128f96881e41e58c09b4b8fec1edc12216eabc7d42458bdf2bcf71569de62b -->

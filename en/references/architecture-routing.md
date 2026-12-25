@@ -5,7 +5,7 @@ Use it to find the relevant owner, then verify the live contract, selected
 artifacts and availability in that checkout. The table records target ownership
 and integration paths. The table keys follow the pinned Ecosystem snapshot. `cirnet-project` is the target EngineeringProject owner under Ecosystem; `cirnet-project-manager` is a separate local Rust library. Do not treat them as aliases or transfer server authority without cutover.
 Verify implementation in the
-[product evidence](../docs/toolkit-verification.md#lab-first-product-evidence).
+[product evidence](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence).
 
 Every row uses `ecosystem`. The six core Lab-First repositories also use
 `lab-first`. `fpga` applies to Lab board implementation. Select further overlays

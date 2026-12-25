@@ -131,7 +131,7 @@
 - Fix RTL subprocess scratch paths and standard I/O in MXC. Record actual
   compile and simulation exits and explicit physical status for E08.
 - Support isolated native Codex authentication and portable tool paths. Add
-  focused harness checks and consolidate [E01–E08 acceptance](../../en/docs/e01-e08-followup.md).
+  focused harness checks and consolidate [E01–E08 acceptance](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/en/docs/e01-e08-followup.md).
 - Integrate four engineering behavior principles into the baseline and existing
   skills. Include on-demand Before/After examples and a synthetic Codex
   evaluation suite with offline harness checks.

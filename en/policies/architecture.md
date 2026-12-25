@@ -50,7 +50,7 @@ Use Rust for Backend, Contracts runtime and Hardware, native C/C++ integration f
   and FPGA verify observed bindings and infrastructure-only routing at their
   boundaries. Hardware and FPGA need board HIL and owner approval for physical
   operation. A static check covers only documentation or source properties.
-  Find concrete tests in the [owner evidence](../docs/toolkit-verification.md#lab-first-product-evidence).
+  Find concrete tests in the [owner evidence](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence).
 
 Use `PARALLEL_ALLOWED` for coordinated expansion when the owners can point to a
 documented, stable Lab-First vertical slice with relevant contract compatibility,

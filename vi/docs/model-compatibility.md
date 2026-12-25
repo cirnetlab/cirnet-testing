@@ -46,7 +46,7 @@ cụ, thời gian trên host và lỗi của từng ca. Đo đầu vào lần đ
 [quy trình đánh giá](behavioral-evaluation.md).
 
 Giữ bằng chứng A/B/B2 lịch sử với cách chấm, model, effort, revision và hash
-fixture gốc trong [kho lưu trữ benchmark](../../reports/work-prompt-benchmark-history.md).
+fixture gốc trong [kho lưu trữ benchmark](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/work-prompt-benchmark-history.md).
 
 <!-- source: en/docs/model-compatibility.md -->
-<!-- source-sha256: 693063071010c76e074eccf2e543a22549877a064fd24979da334b0c523911da -->
+<!-- source-sha256: c9cf474864a89c2d587bbf879e998e71492ad15cdab51a1e644b0c6d8b2c35cd -->

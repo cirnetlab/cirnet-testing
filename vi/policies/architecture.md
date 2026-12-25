@@ -50,7 +50,7 @@ Dùng Rust cho Backend, runtime Contracts và Hardware, tích hợp C/C++ native
   tầng tại ranh giới của mình. Hardware và FPGA cần HIL trên bo và phê duyệt của
   bên sở hữu để vận hành vật lý. Kiểm tra tĩnh chỉ xác minh thuộc tính của tài
   liệu hoặc mã nguồn. Xem các kiểm thử cụ thể trong
-  [bằng chứng theo repo sở hữu](../docs/toolkit-verification.md#tuân-thủ-kiến-trúc).
+  [bằng chứng theo repo sở hữu](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence).
 
 Dùng `PARALLEL_ALLOWED` để mở rộng có phối hợp khi các bên sở hữu có hồ sơ chứng
 minh một luồng Lab-First xuyên suốt và ổn định, gồm tương thích hợp đồng liên
@@ -90,4 +90,4 @@ Phân biệt các quyết định trên với trạng thái triển khai đã qu
 cứu ban đầu và xác minh trạng thái hiện tại từ checkout repo sở hữu và bộ đã chọn.
 
 <!-- source: en/policies/architecture.md -->
-<!-- source-sha256: 3c60cdb7f45615b396f94cddadc3072e186853d8bd031830a939f545666db571 -->
+<!-- source-sha256: 5a8224ff1044d9b0bd89bd9a7e9d625f3117bbfff0a1c83edb7ac03c9e1b12e6 -->

@@ -355,7 +355,7 @@ Record the limitation and retain the ledger until authorized cleanup.
 Keep checkpoint state, build evidence and acceptance in their CIRNET systems.
 
 See the [official workspace helper](https://github.com/obra/superpowers/blob/v7.0.1/skills/subagent-driven-development/scripts/sdd-workspace)
-and the [user-attested Codex recovery](../../reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance).
+and the [user-attested Codex recovery](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance).
 The latter covers checkpoint and build-session recovery observed in that task.
 Exercise combined native Superpowers recovery separately.
 

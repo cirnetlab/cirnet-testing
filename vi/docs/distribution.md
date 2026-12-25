@@ -341,7 +341,7 @@ khi được phép dọn dẹp. Giữ trạng thái checkpoint, bằng chứng b
 thu trong các hệ thống CIRNET tương ứng.
 
 Xem [helper workspace chính thức](https://github.com/obra/superpowers/blob/v7.0.1/skills/subagent-driven-development/scripts/sdd-workspace)
-và [nghiệm thu Codex do người dùng xác nhận](../../reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance).
+và [nghiệm thu Codex do người dùng xác nhận](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance).
 Nghiệm thu đó ghi nhận khôi phục checkpoint và phiên build trong tác vụ đã quan
 sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowers.
 
@@ -896,4 +896,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: 1f079ce3a27c50522247e82fba4985fe461dca18c6b124e1e994121f885969f3 -->
+<!-- source-sha256: d664d7f7c882be4311e76dc0c70b14dec77a6fc82d53119a84314ec41a39299f -->

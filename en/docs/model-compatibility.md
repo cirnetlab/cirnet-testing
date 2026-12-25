@@ -47,4 +47,4 @@ independent review. Review tool calls, host duration and errors for each scenari
 Follow the [evaluation procedure](behavioral-evaluation.md) for initial input measurement.
 
 Keep historical A/B/B2 evidence with its original scoring, model, effort,
-revision and fixture hashes in the [benchmark archive](../../reports/work-prompt-benchmark-history.md).
+revision and fixture hashes in the [benchmark archive](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/work-prompt-benchmark-history.md).

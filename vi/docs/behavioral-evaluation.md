@@ -108,7 +108,7 @@ Chấm chất lượng Native PASS cần bằng chứng model thực sự chạy
 công cụ, thời lượng, lỗi và bằng chứng kiểm chứng của từng ca trong
 session đã khóa. Ghi riêng các lần chạy thất bại và bị chặn.
 
-[Kho lưu trữ benchmark](../../reports/work-prompt-benchmark-history.md) dẫn
+[Kho lưu trữ benchmark](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/work-prompt-benchmark-history.md) dẫn
 đến các phép so sánh lịch sử và revision gốc. Dùng reporter và schema của revision gốc để rà bằng chứng Author/Work lịch sử.
 
 ## Đọc an toàn và kiểm soát bằng chứng
@@ -138,4 +138,4 @@ Chạy `tests/benchmark/privacy.tests.ps1` và
 Kiểm tra offline/shim xác lập hành vi harness, không xác lập chất lượng kỹ thuật native.
 
 <!-- source: en/docs/behavioral-evaluation.md -->
-<!-- source-sha256: 68351843758a7e47884dbba38dfaf9c468e6a8bf435a9fbba53374a08307e2fb -->
+<!-- source-sha256: 219d8b8647c7ff832c2e8595d75296d4ec4d4dd9434d4c7a1ad1f6b218411bd4 -->

@@ -18,11 +18,8 @@ Read the relevant owner source, rule and [Skill](skills/README.md) for the task.
 
 Current candidate changes are in the [changelog](../CHANGELOG.md).
 Product evidence is dated in [references](references/README.md).
-See [toolkit verification](docs/toolkit-verification.md) for execution results
-and [earlier bilingual verification](docs/bilingual-verification.md) for history.
 Use [focused compatibility checks](docs/model-compatibility.md) and the
 [single-session Candidate benchmark](docs/behavioral-evaluation.md) when a model
-or tool boundary changes. The [benchmark archive](../reports/work-prompt-benchmark-history.md)
-records historical runs.
+or tool boundary changes.
 
 [License](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md)

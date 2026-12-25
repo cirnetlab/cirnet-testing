@@ -111,7 +111,7 @@ Native quality PASS requires actual model evidence. Review scenario tool
 calls, duration, errors and verification evidence for the pinned session.
 Record failures and blocked runs separately.
 
-The [benchmark archive](../../reports/work-prompt-benchmark-history.md) links
+The [benchmark archive](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/work-prompt-benchmark-history.md) links
 historical comparisons and their original revisions. Review historical Author/Work evidence with the reporter and schema from that revision.
 
 ## Privacy inspection and evidence controls

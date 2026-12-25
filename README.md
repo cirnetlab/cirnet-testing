@@ -37,7 +37,6 @@ pinned revisions. / [Benchmark Candidate](vi/docs/behavioral-evaluation.md)
 kiểm chứng các ca đã chọn trong một phiên. Các phép so sánh lịch sử có thể
 được tái lập từ revision đã pin.
 
-[Benchmark history / Lịch sử benchmark](reports/work-prompt-benchmark-history.md) ·
-[Historical Governance branch](https://github.com/cirnetlab/cirnet-rules/tree/governance-cli-only)
+[Historical Governance branch](https://github.com/cirnetlab/cirnet-testing/tree/646afa38516bbfd276b0aecb7a138ab427df5fa9)
 
 [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

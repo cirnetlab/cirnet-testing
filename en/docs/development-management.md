@@ -125,8 +125,10 @@ Open **Archive** in the sidebar to search and filter **Archived records** and
 using the saved time of the lifecycle transition. Restore a record with its
 saved approval state, or move an archived record to Trash. Record details
 show retained children and their lifecycle states. Active references open in
-**Roadmap & Plans**. **Historical tasks** and **Imported documents** show
-pinned, read-only Context records with source details.
+**Roadmap & Plans**. **Historical tasks** and **Imported documents** require
+a pinned commit containing the sealed Context import. For historical reads,
+select the retained commit in **Settings → Pinned source commit**. The current
+working ledger still supplies live planning records.
 
 The confirmation shows the exact record, revision and resulting state.
 Archive and Delete are blocked while active children or dependents refer to
@@ -244,12 +246,10 @@ Reports without a configuration digest still require matching profile
 provenance. Candidate repeats alone still require a compatible baseline. The
 overview shows owner acceptance when the matching report records acceptance or readiness for
 owner acceptance. Source details explain when the report is unconfigured,
-unavailable, out of scope, or has no recorded acceptance. **History** opens the
-read-only historical tasks, committed evidence, and document archive.
+unavailable, out of scope, or has no recorded acceptance. See the Archive
+requirements above when opening historical Context records.
 
-Open **Reports & Evidence → Run monitoring** to view run activity and use
-**Customize cards** to show, hide or reorder monitoring cards. Open a card's
-supporting Roadmap or Reports view for detail. To choose visible table columns,
+Open **Reports & Evidence → Run monitoring** to view run activity. Select a run to inspect its report. To choose visible table columns,
 use **Columns** or right-click a
 table header. **Alt+C** opens the same menu when the table has focus.
 Column order, width and visibility are saved locally. Task and document
@@ -532,55 +532,11 @@ CMake/CTest and RTL paths with the existing owner verification engines.
 
 ## Historical Context and retained engineering interfaces
 
-The [imported Context snapshot](../../management/context/project-state.md) is
-read-only history. Testing reads this snapshot from its own checkout for
-historical queries. The original [governance record](https://github.com/cirnetlab/cirnet-context/blob/bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf/AGENTS.md)
-records the authority in effect at import. A change to adoption or ownership
-requires explicit owner authorization. The current authority is recorded below.
+Testing's `management/development-plans.json` owns current plans and progress. Use `scripts/development-plan.ps1 -Action Context` for the owner-approved plan.
 
-### Migration manifest and proposed record ownership
+The [Context import](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) and [migration manifest](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) are historical records. The manifest pins the source commit `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, Git tree and recovery bundle. Read task IDs, decisions, issues and archive entries at the retained revision to preserve their recorded status, approvals and evidence provenance.
 
-The [file manifest](../../management/context/migration-manifest.json) pins
-Context commit `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf` and tree
-`24f6fc9a9c86f28ba9dba8aac82026272069bf0c`. The local reconciliation against
-Testing baseline `d1923f3bb8dfb8bb064db469038f4f4355bdc53a` verified all 73
-source files. The import contains 24 operational and 22 historical files.
-The recovery bundle preserves 27 snapshot-only files, including the original
-architecture, Rules, Skills and Project Instructions. The imported bytes
-match the original except for the 103 link rewrites listed in the manifest.
-[Context license](../../management/context/LICENSE)
-
-| Record | Retained mapping and owner after authorized cutover |
-| --- | --- |
-| Live roadmap, milestones, plans, progress and revision history | Testing's `management/development-plans.json` is the sole live planning ledger. The [imported roadmap](../../management/context/roadmap.md) and [State](../../management/context/project-state.md) preserve legacy priorities, requirements, dependencies and blockers. |
-| Open legacy tasks | Stable IDs `NV-003` and `NV-004` remain `IN_REVIEW`, and `NV-005` remains `APPROVED`. Testing retains these records in [tasks](../../management/context/tasks/README.md). The corresponding ledger IDs are `nv-003`, `nv-004` and `nv-005`. The review cases remain non-executable and NV-005 retains its existing approved scope. The sealed task files retain original status, approval and evidence. |
-| Decisions and issues | Testing retains `DEC-001` through `DEC-011` and open `ISSUE-001`, `ISSUE-004` and `ISSUE-005` in the [decision index](../../management/context/decisions.md) and [issue index](../../management/context/known-issues.md). The adopted governance records must document any authorized replacement and preserve the previous decision history. |
-| Archived records | `NV-001`, `NV-002`, `NV-006`, `NV-007`, `NV-008`, `NV-009`, `NV-010` and `NV-011`, resolved `ISSUE-002` and `ISSUE-003`, and [dated history](../../management/context/archive/changelog.md) stay in the sealed archive. Keep original IDs, statuses, approval references, evidence links and the verified bundle. |
-| Execution, Rules and evidence | [Task Continuity](task-continuity.md) in each owning worktree holds checkpoints, Task Keys and repository bindings. Technical Rules, Skills and [architecture sources](../policies/architecture.md) retain their existing owners. Verification engines and product owners retain their evidence. Preserve exact revisions and report access limits for local evidence. |
-
-Reconciliation found no content drift or ledger collisions at the reviewed
-revisions. The import preserves product-roadmap deferrals, unresolved scope,
-and the records that still require review. Historical readers can resolve
-exact IDs, including archived ones. Any future successor mapping requires
-owner review of the source ID, requirements, dependencies, pending acceptance
-and evidence before it can acquire authority.
-
-## Read and validate with Python
-
-The native Rust core also reads the staged Markdown records and exposes
-queries as text and JSON.
-
-Run from the CIRNET Testing checkout using Python 3.10 or later and its standard library.
-
-```powershell
-python -I -B management/records.py get NV-004
-python -I -B management/records.py get DEC-008
-python -I -B management/records.py history 2026-12-07
-python -I -B management/records.py validate
-python -I -B management/records.py validate --verify-import
-```
-
-Lookup resolves exactly one record per ID. Validation checks lifecycle placement, local links and sealed archive digests. The import option also compares initial operational file digests. These checks run on the local tree. Use the retained migration bundle for the original source tree and recovery objects.
+Current master omits `management/context/`. Historical readers need a locally available commit containing the sealed import. The Python validator takes an extracted Context directory and is outside the current worktree checks.
 
 ## Task Engine boundary
 
@@ -833,15 +789,7 @@ and assets in desktop were independently authored for this checkout.
 
 ### Recover pinned checkpoint references
 
-The originals for [DEC-001](../../management/recovery/context/decisions/dec-001.md),
-[DEC-003](../../management/recovery/context/decisions/dec-003.md) and
-[DEC-008](../../management/recovery/context/decisions/dec-008.md) come from the
-manifest-verified Git bundle. Task Continuity uses them to verify pinned
-read-only references to the imported revision without the original checkout.
-The checkpoint digest must match the exact original bytes or the legacy
-Windows CRLF representation. Checkpoints retain their identity, revision and
-seal. Recover other unavailable references from the recorded offline backup.
-Original worktree Git and authorization checks still apply.
+The originals for [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) and [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) are available at the historical revision. Current master lacks the manifest and files required by the local Context recovery fallback. Use the pinned source checkout or an authorized backup and verify the recorded digest before resuming. Preserve the checkpoint identity, revision and seal.
 
 ## Phase 7 pilot and governance gates
 
@@ -872,17 +820,16 @@ preserves explicit owner authorization for each write, approved scope,
 evidence, and independent acceptance. The CLI accepts normal writes only
 in the canonical Testing master worktree with a committed ledger. Local
 work uses the working ledger. Shared consumers read the exact published
-master revision. Historical task IDs, decisions and archive entries remain
-readable from the committed import. The original repository stays available
-for provenance and recovery.
+master revision. Read historical task IDs, decisions and archive entries from
+the retained import revision or the original repository.
 
-The ledger maps NV-003 and NV-004 to review-only plans in draft status and
-preserves NV-005 as approved for its pinned measure-first scope. The legacy
+At cutover, the ledger mapped NV-003 and NV-004 to review-only drafts and
+preserved the approved measure-first scope of NV-005. The legacy
 specifications retain their original lifecycle, acceptance and evidence.
 Review [Testing's repository instructions](../AGENTS.md) when directing
 an authorized Agent to Testing. A fresh session should resolve the exact
-published revision, read the roadmap, plan and progress, and retrieve a
-legacy ID and a dated archive entry.
+published revision and read the roadmap, plan and progress. Use the retained
+historical revision if the task needs an imported record.
 
 For rollback, pause routine planning writes and preserve all Testing
 revisions and authorized events. Reconcile any post-cutover changes with

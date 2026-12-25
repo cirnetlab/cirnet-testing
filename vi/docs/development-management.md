@@ -125,8 +125,10 @@ nhất trước theo thời điểm ghi nhận lần chuyển trạng thái. Có
 hồ sơ với trạng thái phê duyệt đã lưu hoặc chuyển hồ sơ đã lưu trữ vào
 Thùng rác. Trang chi tiết hiển thị hồ sơ con còn được giữ và trạng thái
 vòng đời của chúng. Tham chiếu đến hồ sơ đang hoạt động mở trong **Lộ
-trình và kế hoạch**. **Nhiệm vụ lịch sử** và **Tài liệu đã nhập** hiển thị
-hồ sơ Context đã ghim ở chế độ chỉ đọc kèm thông tin nguồn.
+trình và kế hoạch**. **Nhiệm vụ lịch sử** và **Tài liệu đã nhập** cần một
+commit đã ghim chứa bản nhập Context đã niêm phong. Để đọc hồ sơ cũ, chọn
+commit lưu trữ trong **Cài đặt → Commit nguồn đã cố định**. Sổ kế hoạch trong
+worktree vẫn cung cấp hồ sơ kế hoạch hiện hành.
 
 Hộp thoại xác nhận hiển thị hồ sơ, phiên bản và trạng thái đích. Lưu trữ và
 xóa bị chặn nếu còn hồ sơ con hoặc hồ sơ phụ thuộc đang hoạt động. Khôi phục
@@ -244,12 +246,10 @@ trên ứng viên vẫn cần một mốc tương thích. Tổng quan hiển th�
 nghiệm thu khi báo cáo khớp ghi nhận đã nghiệm thu hoặc đủ điều kiện chờ chủ
 sở hữu nghiệm thu. Chi tiết nguồn cho biết khi báo cáo chưa cấu hình, không
 khả dụng, ngoài phạm vi hoặc chưa ghi nhận nghiệm thu.
-**Lịch sử** mở nhiệm vụ lịch sử, bằng chứng đã commit và tài liệu lưu trữ ở
-chế độ chỉ đọc.
+Khi mở hồ sơ Context lịch sử, áp dụng các điều kiện của mục Lưu trữ ở trên.
 
-Mở **Báo cáo & Bằng chứng → Theo dõi lượt chạy** để xem hoạt động và dùng
-**Tùy chỉnh thẻ** để hiện, ẩn hoặc đổi thứ tự thẻ. Mở lộ trình hoặc báo cáo
-liên quan từ thẻ để xem chi tiết. Để chọn cột hiển thị, dùng **Cột** hoặc
+Mở **Báo cáo và bằng chứng → Theo dõi lượt chạy** để xem hoạt động. Chọn một
+lượt chạy để xem báo cáo. Để chọn cột hiển thị, dùng **Cột** hoặc
 nhấp phải vào tiêu đề bảng. **Alt+C** mở cùng menu khi bảng
 có tiêu điểm. Thứ tự, độ rộng và trạng thái hiển thị của cột được lưu cục bộ.
 Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại màn hình.
@@ -527,54 +527,11 @@ chủ quản.
 
 ## Context lịch sử và các giao diện kỹ thuật được duy trì
 
-[Snapshot Context đã nhập](../../management/context/project-state.md) là
-lịch sử chỉ đọc. Testing đọc snapshot này từ checkout của chính mình khi
-tra cứu lịch sử. [Hồ sơ quản trị gốc](https://github.com/cirnetlab/cirnet-context/blob/bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf/AGENTS.md)
-ghi lại thẩm quyền có hiệu lực tại thời điểm nhập. Việc đổi nguồn chính thức
-hoặc chủ quản cần chủ dự án cho phép qua quy trình chuyển giao bên dưới.
+Sổ `management/development-plans.json` của Testing quản lý kế hoạch và tiến độ hiện hành. Dùng `scripts/development-plan.ps1 -Action Context` cho kế hoạch đã được chủ dự án phê duyệt.
 
-### Manifest chuyển đổi và chủ quản hồ sơ đề xuất
+[Bản nhập Context](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) và [manifest chuyển đổi](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) là hồ sơ lịch sử. Manifest ghim commit nguồn `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, cây Git và gói phục hồi. Tra ID nhiệm vụ, quyết định, vấn đề và mục lưu trữ tại commit lưu trữ để giữ trạng thái, quyền phê duyệt và nguồn gốc bằng chứng đã ghi.
 
-[Manifest tệp](../../management/context/migration-manifest.json) ghim commit
-Context `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf` và cây
-`24f6fc9a9c86f28ba9dba8aac82026272069bf0c`. Đối chiếu cục bộ với baseline
-Testing `d1923f3bb8dfb8bb064db469038f4f4355bdc53a` đã kiểm tra đủ 73 tệp
-nguồn. Bản nhập gồm 24 tệp vận hành và 22 tệp lịch sử. Gói Git phục hồi giữ
-27 tệp chỉ có trong snapshot, gồm kiến trúc, Rules, Skills và Project
-Instructions gốc. Các byte của bản nhập khớp nguồn ngoài 103 thay đổi liên
-kết liệt kê trong manifest. [Giấy phép Context](../../management/context/LICENSE)
-
-| Hồ sơ | Ánh xạ được giữ và chủ quản sau khi được phép chuyển giao |
-| --- | --- |
-| Lộ trình, milestone, kế hoạch, tiến độ và lịch sử hiện hành | `management/development-plans.json` của Testing là sổ kế hoạch hiện hành duy nhất. [Lộ trình đã nhập](../../management/context/roadmap.md) và [trạng thái đã nhập](../../management/context/project-state.md) giữ ưu tiên, yêu cầu, phụ thuộc và điểm chặn cũ. |
-| Nhiệm vụ cũ còn mở | Các ID ổn định NV-003 và NV-004 giữ IN_REVIEW, NV-005 giữ APPROVED. Các ID tương ứng trong sổ kế hoạch là `nv-003`, `nv-004` và `nv-005`. Hai nhiệm vụ đang review chưa đủ điều kiện thực thi. NV-005 giữ phạm vi đã duyệt. [Hồ sơ đã niêm phong](../../management/context/tasks/README.md) giữ nguyên trạng thái, phê duyệt và bằng chứng gốc. |
-| Quyết định và vấn đề | Testing giữ `DEC-001` đến `DEC-011` và các vấn đề mở `ISSUE-001`, `ISSUE-004`, `ISSUE-005` trong [chỉ mục quyết định](../../management/context/decisions.md) và [chỉ mục vấn đề](../../management/context/known-issues.md). Hồ sơ quản trị được áp dụng phải ghi nhận mọi thay thế được phép và giữ lịch sử quyết định trước đó. |
-| Hồ sơ lịch sử | `NV-001`, `NV-002`, `NV-006`, `NV-007`, `NV-008`, `NV-009`, `NV-010`, `NV-011`, hai vấn đề đã giải quyết `ISSUE-002` và `ISSUE-003`, cùng [lịch sử theo ngày](../../management/context/archive/changelog.md) nằm trong kho đã niêm phong. Giữ ID, trạng thái, tham chiếu phê duyệt, liên kết bằng chứng và gói Git đã kiểm tra. |
-| Thực thi, Rules và bằng chứng | [Task Continuity](task-continuity.md) trong từng worktree chủ quản giữ checkpoint, Task Key và liên kết kho mã. Rules, Skills kỹ thuật và [nguồn kiến trúc](../policies/architecture.md) giữ chủ quản hiện hành. Engine kiểm chứng và chủ dự án sản phẩm giữ bằng chứng của mình. Giữ revision chính xác và công bố giới hạn truy cập bằng chứng cục bộ. |
-
-Đối chiếu tại các revision đã review cho thấy nội dung khớp và sổ kế hoạch
-không có xung đột. Bản nhập giữ các hạng mục lộ trình sản phẩm đang hoãn,
-phạm vi chưa giải quyết và hồ sơ còn chờ review. Trình đọc lịch sử tra cứu
-được ID chính xác, kể cả hồ sơ đã lưu. Chủ dự án cần review ID nguồn, yêu
-cầu, phụ thuộc, nghiệm thu còn chờ và bằng chứng trước khi trao thẩm quyền
-cho ánh xạ kế nhiệm.
-
-## Đọc và kiểm tra bằng Python
-
-Lõi Rust cũng đọc hồ sơ Markdown đã chuẩn bị và trả kết quả truy vấn dưới
-dạng văn bản và JSON.
-
-Chạy từ checkout CIRNET Testing với Python 3.10 trở lên và thư viện chuẩn.
-
-```powershell
-python -I -B management/records.py get NV-004
-python -I -B management/records.py get DEC-008
-python -I -B management/records.py history 2026-12-07
-python -I -B management/records.py validate
-python -I -B management/records.py validate --verify-import
-```
-
-Mỗi ID phân giải đến đúng một hồ sơ. Lệnh kiểm tra đối chiếu vị trí theo vòng đời, liên kết cục bộ và mã băm kho lịch sử. Tùy chọn kiểm tra nhập liệu đối chiếu thêm mã băm ban đầu của hồ sơ đang hoạt động. Các phép kiểm chạy trên cây tệp cục bộ. Dùng gói chuyển đổi đã giữ lại để phục hồi cây nguồn gốc và các đối tượng phục hồi.
+Master hiện hành đã bỏ cây `management/context/`. Trình đọc lịch sử cần commit cục bộ chứa bản nhập đã niêm phong. Trình kiểm tra Python dùng thư mục Context đã trích xuất làm đầu vào và không phải phép kiểm cho worktree hiện hành.
 
 ## Ranh giới Task Engine
 
@@ -828,15 +785,7 @@ trong desktop được viết độc lập cho checkout này.
 
 ### Phục hồi tham chiếu checkpoint đã ghim
 
-Các bản gốc [DEC-001](../../management/recovery/context/decisions/dec-001.md),
-[DEC-003](../../management/recovery/context/decisions/dec-003.md) và
-[DEC-008](../../management/recovery/context/decisions/dec-008.md) được lấy từ
-gói Git đã xác minh theo manifest. Task Continuity dùng các tệp này để đối
-chiếu các tham chiếu chỉ đọc đã ghim của snapshot nhập, ngay cả khi checkout
-Context gốc không có sẵn. Mã băm checkpoint phải khớp chính xác byte gốc hoặc
-biểu diễn CRLF cũ trên Windows. Checkpoint vẫn giữ nguyên định danh, revision
-và dấu niêm phong. Tham chiếu khác còn thiếu cần phục hồi từ bản sao ngoại
-tuyến đã ghi nhận; các kiểm tra Git và quyền của worktree gốc vẫn áp dụng.
+Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Master hiện hành thiếu manifest và tệp mà cơ chế phục hồi Context cục bộ yêu cầu. Dùng checkout nguồn theo revision đã ghim hoặc bản sao lưu đã được phép và xác minh digest trước khi tiếp tục. Giữ nguyên danh tính, revision và seal của checkpoint.
 
 ## Pilot Phase 7 và các cổng quản trị
 
@@ -865,15 +814,15 @@ yêu cầu chủ dự án cho phép từng thao tác ghi, phạm vi được duy
 nghiệm thu độc lập. CLI chỉ cho ghi thông thường từ worktree master chính thức
 của Testing khi sổ kế hoạch đã được commit. Công việc cục bộ dùng sổ kế hoạch
 trong worktree. Agent dùng chung đọc đúng revision master đã phát hành.
-Các ID nhiệm vụ, quyết định và nhật ký lịch sử có thể tra trong bản nhập đã
-commit. Kho gốc được giữ để đối chiếu nguồn gốc và phục hồi.
+Tra ID nhiệm vụ, quyết định và mục lưu trữ cũ từ revision lưu bản nhập hoặc
+kho mã gốc.
 
-Sổ kế hoạch ánh xạ NV-003 và NV-004 vào các bản ghi draft chỉ để review. NV-005
-giữ trạng thái approved với phạm vi đã ghim, ưu tiên đo kiểm. Hồ sơ cũ giữ
+Khi chuyển giao, sổ kế hoạch ánh xạ NV-003 và NV-004 vào bản nháp chỉ để
+rà soát và giữ phạm vi ưu tiên đo kiểm đã duyệt của NV-005. Hồ sơ cũ giữ
 nguyên trạng thái, nghiệm thu và bằng chứng gốc. Đọc [chỉ dẫn kho mã Testing](../AGENTS.md)
 khi hướng dẫn Agent đã được cấp quyền làm việc với Testing. Phiên mới cần xác
-định đúng revision đã phát hành, đọc lộ trình, kế hoạch và tiến độ, rồi tra
-một ID cũ cùng mục lịch sử theo ngày.
+định đúng revision đã phát hành, đọc lộ trình, kế hoạch và tiến độ. Dùng
+revision lịch sử đã giữ lại nếu tác vụ cần hồ sơ đã nhập.
 
 Khi cần hoàn nguyên, tạm dừng ghi kế hoạch thông thường và giữ tất cả revision
 Testing cùng các sự kiện đã được cho phép. Đối chiếu mọi thay đổi sau chuyển
@@ -893,4 +842,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 533ee7d91f88fbe6dc232aa59a258dd3b1a13a5e6a229f1cc5e6558ab3b9c1b6 -->
+<!-- source-sha256: 5b1d7c8bc4e66eaf9287a5c76cdf8b53037b318bf6818a4bc0bf59cfef6088f5 -->

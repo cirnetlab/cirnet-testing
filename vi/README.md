@@ -18,14 +18,11 @@ rule và [Skill](skills/README.md) liên quan đến tác vụ.
 
 Thay đổi candidate nằm trong [changelog](../CHANGELOG.md).
 Bằng chứng sản phẩm có ngày trong [reference](references/README.md).
-Xem [kiểm chứng toolkit](docs/toolkit-verification.md) để biết kết quả chạy
-và [kiểm chứng song ngữ trước đây](docs/bilingual-verification.md) về lịch sử.
-Dùng [kiểm tra tương thích tập trung](docs/model-compatibility.md) và
-[benchmark Candidate một phiên](docs/behavioral-evaluation.md) khi thay đổi model
-hoặc ranh giới công cụ. [Kho lưu trữ benchmark](../reports/work-prompt-benchmark-history.md)
-ghi lại các lượt chạy lịch sử.
+Dùng [kiểm tra tương thích có trọng tâm](docs/model-compatibility.md) và
+[benchmark Candidate một phiên](docs/behavioral-evaluation.md) khi thay đổi mô hình
+hoặc ranh giới công cụ.
 
 [Giấy phép](../LICENSE) · [Thông báo bên thứ ba](../THIRD_PARTY_NOTICES.md)
 
 <!-- source: en/README.md -->
-<!-- source-sha256: 7a366a62ff2c021d067807c66343693bfaafbc0005ffe952ff356f485ce54eb6 -->
+<!-- source-sha256: 40092b314fac81e1901e27832fa17ef57749363f56da6b9027366692a2c68fdc -->

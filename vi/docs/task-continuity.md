@@ -326,7 +326,7 @@ Kết quả kiểm thử phải báo chính xác `PASS`, `FAIL`, `NOT_RUN` hoặ
 `BLOCKED`. Không xem kiểm thử mô phỏng là tương đương với kiểm chứng thực tế
 trên agent.
 
-[Nghiệm thu Codex ngày 2026-11-27](../../reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance) ghi nhận
+[Nghiệm thu Codex ngày 2026-11-27](https://github.com/cirnetlab/cirnet-testing/blob/a4416ecdd2df1e8fe5f3dd1c430b6ec177744420/reports/task-continuity/native-codex-acceptance.md#2026-11-27-native-acceptance) ghi nhận
 **PASS — User-Attested Native Acceptance** cho việc khôi phục sau khi
 hết hạn mức, bàn giao giữa các tài khoản Codex chỉ bằng yêu cầu tiếp tục
 chung, và dùng lại checkpoint cùng phiên Build Output hiện có. Bàn giao giữa
@@ -342,4 +342,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: a54d65827f805b67a8df005886e99c84729580c5f20cfc9eeac79bbee76f9afb -->
+<!-- source-sha256: c854ca89d99db136da99eda6178d45cdc3e066b0748637d29dffe883b7f6e13a -->

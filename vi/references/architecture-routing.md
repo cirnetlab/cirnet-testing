@@ -5,7 +5,7 @@ Dùng bảng để tìm repo sở hữu, rồi xác minh hợp đồng đang dù
 chọn và khả năng sẵn có từ checkout đó. Bảng ghi quyền sở hữu và luồng tích hợp
 mục tiêu. Khóa trong bảng theo snapshot Ecosystem được ghim. `cirnet-project` là owner EngineeringProject đích theo Ecosystem; `cirnet-project-manager` là thư viện Rust local riêng biệt. Không coi hai repo là alias hay chuyển thẩm quyền server khi chưa có cutover.
 Kiểm tra phần đã triển khai trong
-[bằng chứng sản phẩm](../docs/toolkit-verification.md#tuân-thủ-kiến-trúc).
+[bằng chứng sản phẩm](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence).
 
 Mọi dòng dùng `ecosystem`. Sáu repository cốt lõi của Lab-First dùng thêm
 `lab-first`. `fpga` áp dụng cho triển khai bo Lab. Chọn thêm kiến trúc liên quan
@@ -91,4 +91,4 @@ hợp đồng tài sản Three.js và quyết định nghiệm thu sản phẩm.
 cho việc chọn đối tượng, chỉnh sửa và lưu trạng thái trong workbench tương tác.
 
 <!-- source: en/references/architecture-routing.md -->
-<!-- source-sha256: 57b885808860be3946edf305961584deea86fe515e009e0049ded42e4339a608 -->
+<!-- source-sha256: 6b827885a343d4a9a7a20c3643e5a8f03b1248da37cfa368254f13c23e88a0ea -->

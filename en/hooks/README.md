@@ -44,7 +44,7 @@ links and warns about divergent same-named sources without editing them.
 Snapshot checks preserve the reviewed source bytes; the regular formatting
 and new-file inventories still cover root Markdown and the `en/` and `vi/`
 trees. These are documentation checks. See
-[architecture verification](../docs/toolkit-verification.md#architecture-compliance)
+[architecture verification](https://github.com/cirnetlab/cirnet-testing/blob/01c718df3a232698fc48973ab7b4a1ab2664f31e/en/docs/toolkit-verification.md#lab-first-product-evidence)
 for product-owner tests and limits.
 
 The portable frontmatter subset has exact `---` fences and one unindented
