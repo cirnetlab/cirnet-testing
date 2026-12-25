@@ -31,9 +31,16 @@ $task = Read-Dashboard Task NV-010
 if ($task[0].data.result.task.id -cne 'NV-010' -or $task[1].data.text -notmatch 'Acceptance criteria') {
     throw 'Pinned task detail or verified source content missing.'
 }
+$historyRevision = $task[0].data.revision
+if ($task[1].data.revision -cne $historyRevision) { throw 'Task details and source disagree on the archive revision.' }
 $operationsId = 'NV-010@' + $task[0].data.result.task.executionSha256
 $handoff = Read-Dashboard TaskHandoff $operationsId
-if ($handoff.status -cne 'PASS' -or $handoff.data.managementRevision -cne $revision -or
+if ($historyRevision -cne $revision) {
+    if ($historyRevision -cne '69c60bd5a80a26fbce793f57924dac48ee642396' -or $handoff.status -cne 'BLOCKED' -or
+        (Read-Dashboard TaskVerification $operationsId).status -cne 'BLOCKED') {
+        throw 'Historical fallback broadened the active task operation boundary.'
+    }
+} elseif ($handoff.status -cne 'PASS' -or $handoff.data.managementRevision -cne $revision -or
     $handoff.data.result.taskId -cne 'NV-010' -or $handoff.data.result.state -cne 'handoff-only' -or
     $handoff.data.result.managementAuthority -cne 'staged-read-only' -or
     $handoff.data.result.context.task.executionSha256 -cne $task[0].data.result.task.executionSha256) {
@@ -48,7 +55,7 @@ $staleRevision = Read-Dashboard TaskHandoff $operationsId $parent
 if ($staleRevision.status -cne 'BLOCKED' -or $staleRevision.reason -notmatch 'worktree HEAD differs') {
     throw 'A stale management revision was accepted for handoff.'
 }
-if ($Profile) {
+if ($Profile -and $historyRevision -ceq $revision) {
     $verification = Read-Dashboard TaskVerification $operationsId
     if ($verification.status -cne 'PASS' -or $verification.data.result.task.revision -cne $revision -or
         $verification.data.result.task.result.task.id -cne 'NV-010' -or
@@ -102,6 +109,7 @@ if ($forbiddenDocument.status -cne 'BLOCKED') { throw 'The document reader accep
 $search = Read-Dashboard SearchDocuments
 $indexed = @($search.data.documents | Where-Object route -CEQ 'Rules')
 if ($search.status -cne 'PASS' -or !$search.data.referenceCatalogAvailable -or $search.data.incomplete -or
+    (Compare-Object ($references.data.path | Sort-Object) ($indexed.path | Sort-Object) -CaseSensitive) -or
     $search.data.referenceTotal -ne $references.data.Count -or $search.data.indexedReferences -ne $indexed.Count -or
     (Compare-Object ($references.data.id | Sort-Object) ($indexed.id | Sort-Object) -CaseSensitive) -or
     !($search.data.documents | Where-Object id -CEQ 'decisions/dec-008.md')) {
@@ -112,7 +120,12 @@ if ((($navigation.path | Sort-Object) -join ',') -cne 'en/skills/README.md,vi/sk
     throw 'Only the Skills navigation indexes should be hidden in the library.'
 }
 $archive = Read-Dashboard Archive
-if (!($archive.data | Where-Object path -CEQ 'decisions/dec-008.md')) { throw 'Imported decision missing.' }
+$decision = $archive.data | Where-Object path -CEQ 'decisions/dec-008.md'
+$decisionSource = Read-Dashboard Document 'decisions/dec-008.md'
+if (!$decision -or $decision.revision -cne $historyRevision -or $decisionSource.status -cne 'PASS' -or
+    $decisionSource.data.revision -cne $decision.revision -or $decisionSource.data.sha256 -cne $decision.sha256) {
+    throw 'The imported decision and document read disagree on the historical source.'
+}
 $unknown = Read-Dashboard Task NV-999
 if (!$unknown -or ($unknown | Where-Object status -CNE 'BLOCKED')) { throw 'Unavailable task escaped the read boundary.' }
 $invalid = Read-Dashboard Task '../AGENTS.md'
@@ -164,6 +177,7 @@ try {
     $pinned = Read-FixtureReference $old Document $readmeId
     if ($pinned.status -cne 'PASS' -or $pinned.data.text -cne '# Readme milestone phrase') { throw 'Reader did not use the pinned blob.' }
     $content = Read-FixtureReference $old SearchDocuments
+    if (!$content.data.incomplete) { throw 'Search declared complete coverage without a Context archive.' }
     if (!($content.data.documents | Where-Object { $_.id -ceq $readmeId -and $_.text -eq $pinned.data.text })) {
         throw 'Global Search did not index the same nested document.'
     }

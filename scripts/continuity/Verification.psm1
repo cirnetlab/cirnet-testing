@@ -109,20 +109,19 @@ function New-ContinuityReferences($Repository, [string]$Store, [string]$Path, [h
 function Test-ImportedContextReference($Repository, $Related, $Document) {
     if ($Document.path -cnotmatch '^decisions/dec-[0-9]{3}\.md\z' -or $Related.revision -cne $Document.revision) { return $false }
 
-    # The local import seal is also enforced by the native Task Engine.
-    $manifestPath = 'management/context/migration-manifest.json'
+    $archive = Get-ContinuityContextArchive
     $recoveryPath = "management/recovery/context/$($Document.path)"
-    if (Test-ContinuityReferenceConflict $Repository @($manifestPath, $recoveryPath)) { return $false }
-    $head = Get-ContinuityHead $Repository
-    $blob = '{0}:{1}' -f $head, $manifestPath
+    if (Test-ContinuityReferenceConflict $Repository @($archive.manifest, $recoveryPath)) { return $false }
+    $blob = '{0}:{1}' -f $archive.revision, $archive.manifest
     $manifestBytes = (Invoke-ContinuityGit $Repository.root @('cat-file', 'blob', $blob) -RawOutput).Bytes
-    if ((Get-CirnetPayloadHash $manifestBytes) -cne 'f90a61c9882930741c5948176ea977a6bf982e1f5d98fdb092911f58cc4ac334') { return $false }
+    if ((Get-CirnetPayloadHash $manifestBytes) -cne $archive.sha256) { return $false }
     $manifest = ConvertFrom-ContinuityJson $manifestBytes -UniqueProperties
     if ($manifest.source.repository -cne 'https://github.com/cirnetlab/cirnet-context' -or
         $manifest.source.revision -cne $Document.revision -or !$manifest.files.Contains($Document.path)) { return $false }
 
-    $file = Resolve-ContinuityFile $Repository.root $recoveryPath
-    $bytes = Read-ContinuityBytes $file 64KB
+    $blob = '{0}:{1}' -f $archive.revision, $recoveryPath
+    $bytes = (Invoke-ContinuityGit $Repository.root @('cat-file', 'blob', $blob) -RawOutput).Bytes
+    if ($bytes.Length -gt 64KB) { return $false }
     $digest = Get-CirnetPayloadHash $bytes
     if ($digest -cne $manifest.files[$Document.path].sourceSha256) { return $false }
     if ($digest -ceq $Document.sha256) { return $true }
@@ -141,7 +140,7 @@ function Get-ContinuityReferenceProblems($Repository, [string]$Store, $Reference
             if (!$roots.ContainsKey($doc.repository)) {
                 $related = $References.relatedRepositories | Where-Object id -CEQ $doc.repository
                 if (!(Test-ImportedContextReference $Repository $related $doc)) {
-                    "$($doc.kind) reference '$($doc.path)' cannot be verified from the sealed local Context recovery."
+                    "$($doc.kind) reference '$($doc.path)' cannot be verified from the sealed Context archive."
                 }
                 continue
             }

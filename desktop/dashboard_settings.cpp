@@ -154,7 +154,7 @@ QString suggestRepository()
                 const auto root = canonicalDirectory(candidate);
                 if (!root.isEmpty() && worktreeRoot(root)
                     && QFileInfo(QDir(root).filePath("desktop/read-core.ps1")).isFile()
-                    && QFileInfo(QDir(root).filePath("management/context/migration-manifest.json")).isFile()) {
+                    && QFileInfo(QDir(root).filePath("scripts/development-plan.ps1")).isFile()) {
                     return root;
                 }
             }

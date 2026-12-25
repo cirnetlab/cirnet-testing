@@ -2962,6 +2962,10 @@ void DashboardTest::referenceLibrary()
     const auto trace = checkout.filePath("reference-requests.log");
     const auto cleanup = qScopeGuard([&] { QFile::remove(marker); QFile::remove(trace); });
     { QFile flag(marker); QVERIFY(flag.open(QIODevice::WriteOnly)); }
+    const auto requests = [&] {
+        QFile file(trace);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
     QSettings preferences(root_.filePath(QString("references-%1.ini").arg(QTest::currentDataTag())), QSettings::IniFormat);
     preferences.setValue("autoRefresh", false);
     preferences.setValue("vietnamese", vietnamese);
@@ -2973,6 +2977,14 @@ void DashboardTest::referenceLibrary()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *navigation = window.findChild<QListWidget *>("navigation");
+    window.findChild<QPushButton *>("workspaceSearch")->click();
+    auto *globalSearch = window.findChild<QLineEdit *>("workspaceSearchInput");
+    auto *searchFeedback = window.findChild<QLabel *>("workspaceSearchFeedback");
+    QVERIFY(globalSearch && searchFeedback);
+    globalSearch->setText("Global navigation marker");
+    QTRY_VERIFY_WITH_TIMEOUT(searchFeedback->text().contains("(1/1)"), 10000);
+    QCOMPARE(requests().count("Rules\n"), 0);
+    QTest::keyClick(globalSearch, Qt::Key_Escape);
     navigation->setCurrentRow(9);
     auto *view = window.findChild<QWidget *>("referenceLibrary");
     QVERIFY(view);
@@ -3024,10 +3036,6 @@ void DashboardTest::referenceLibrary()
     auto *category = view->findChild<QComboBox *>("referenceCategoryFilter");
     auto *title = view->findChild<QLabel *>("referenceDocumentTitle");
     QVERIFY(category && title);
-    const auto requests = [&] {
-        QFile file(trace);
-        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
-    };
     tree->setCurrentItem(architecture);
     QTRY_VERIFY(browser->toPlainText().contains(vietnamese ? "Chính sách kiến trúc" : "Architecture policy"));
     if (vietnamese) QVERIFY(translation->isChecked());
@@ -3100,12 +3108,10 @@ void DashboardTest::referenceLibrary()
 
     search->setText("verification");
     window.findChild<QPushButton *>("workspaceSearch")->click();
-    auto *globalSearch = window.findChild<QLineEdit *>("workspaceSearchInput");
     auto *results = window.findChild<QListWidget *>("workspaceSearchResults");
-    QVERIFY(globalSearch && results);
+    QVERIFY(results);
     globalSearch->setText("Global navigation marker");
     QTRY_VERIFY_WITH_TIMEOUT(results->count() > 0, 10000);
-    auto *searchFeedback = window.findChild<QLabel *>("workspaceSearchFeedback");
     QTRY_VERIFY(searchFeedback && searchFeedback->text().contains("(1/1)"));
     QTRY_VERIFY(searchFeedback->text().contains(vietnamese ? "Đã bao phủ đầy đủ" : "coverage is complete"));
     results->setCurrentRow(0);
@@ -3168,15 +3174,18 @@ void DashboardTest::referenceLibrary()
     changed.revision = QString(40, 'e');
     Dashboard newRevision(changed, preferences);
     newRevision.show();
-    newRevision.findChild<QListWidget *>("navigation")->setCurrentRow(9);
-    auto *newReader = newRevision.findChild<QTextBrowser *>("referenceMarkdown");
-    QVERIFY(newReader);
-    QTRY_VERIFY_WITH_TIMEOUT(newReader->toPlainText().contains("Pinned eeeeeeee"), 10000);
+    const auto readsBeforePartial = requests().count("Rules\n");
     newRevision.findChild<QPushButton *>("workspaceSearch")->click();
     newRevision.findChild<QLineEdit *>("workspaceSearchInput")->setText("Global navigation marker");
     const auto *partialFeedback = newRevision.findChild<QLabel *>("workspaceSearchFeedback");
     QTRY_VERIFY_WITH_TIMEOUT(partialFeedback->text().contains("(1/2)"), 10000);
     QVERIFY(partialFeedback->text().contains(vietnamese ? "có giới hạn" : "is limited"));
+    QCOMPARE(requests().count("Rules\n"), readsBeforePartial + 1);
+    QTest::keyClick(newRevision.findChild<QLineEdit *>("workspaceSearchInput"), Qt::Key_Escape);
+    newRevision.findChild<QListWidget *>("navigation")->setCurrentRow(9);
+    auto *newReader = newRevision.findChild<QTextBrowser *>("referenceMarkdown");
+    QVERIFY(newReader);
+    QTRY_VERIFY_WITH_TIMEOUT(newReader->toPlainText().contains("Pinned eeeeeeee"), 10000);
 }
 
 void DashboardTest::nativeReferenceLibrary()

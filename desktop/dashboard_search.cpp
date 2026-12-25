@@ -291,6 +291,7 @@ void DashboardSearch::search()
     for (const auto &key : routes) {
         if (pending_.size() >= 2) break;
         if (pending_.contains(key) || prepared_.contains(key) || (key == "SearchDocuments" && documentProjection_)) continue;
+        if (key == "Rules" && (pending_.contains("SearchDocuments") || documentProjection_)) continue;
         auto *&reader = readers_[key];
         if (!reader) {
             reader = new CoreClient(this);
@@ -339,6 +340,19 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
             if (isVisible()) QTimer::singleShot(0, this, &DashboardSearch::search);
             return;
         }
+        const auto indexedReferences = data.value("indexedReferences").toInt(-1);
+        const auto totalReferences = data.value("referenceCatalogAvailable").toBool()
+            ? data.value("referenceTotal").toInt(-1) : -1;
+        if (!prepared_.contains("Rules") && totalReferences >= 0 && indexedReferences == totalReferences) {
+            // A complete reference batch also contains the reference catalog.
+            for (const auto &value : data.value("documents").toArray()) {
+                const auto row = value.toObject();
+                if (row.value("route") == "Rules")
+                    catalog_["Rules"].append({"Rules", row.value("id").toString(), row.value("title").toString(),
+                                              row.value("path").toString()});
+            }
+            prepared_.insert("Rules");
+        }
         auto projected = std::make_shared<QList<QPair<Match, QString>>>();
         DashboardCommand command;
         command.timeoutMs = 10000;
@@ -357,8 +371,7 @@ void DashboardSearch::readSource(const QString &query, const QJsonObject &reply,
         documentProjection_ = new DashboardProcess(std::move(command), this);
         connect(documentProjection_, &DashboardProcess::completed, this,
                 [this, projected, partial = data.value("incomplete").toBool(),
-                 indexed = data.value("indexedReferences").toInt(-1),
-                 total = data.value("referenceCatalogAvailable").toBool() ? data.value("referenceTotal").toInt(-1) : -1,
+                 indexed = indexedReferences, total = totalReferences,
                  query](const auto &result) {
             documentProjection_->deleteLater();
             documentProjection_.clear();

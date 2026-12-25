@@ -125,10 +125,10 @@ Open **Archive** in the sidebar to search and filter **Archived records** and
 using the saved time of the lifecycle transition. Restore a record with its
 saved approval state, or move an archived record to Trash. Record details
 show retained children and their lifecycle states. Active references open in
-**Roadmap & Plans**. **Historical tasks** and **Imported documents** require
-a pinned commit containing the sealed Context import. For historical reads,
-select the retained commit in **Settings → Pinned source commit**. The current
-working ledger still supplies live planning records.
+**Roadmap & Plans**. **Historical tasks** and **Imported documents** show
+their sealed source revision. When the configured commit descends from the
+Context removal, archive reads use the retained Git revision. Rules & Skills
+still uses **Settings → Pinned source commit**, and live plans use the working ledger.
 
 The confirmation shows the exact record, revision and resulting state.
 Archive and Delete are blocked while active children or dependents refer to
@@ -536,7 +536,7 @@ Testing's `management/development-plans.json` owns current plans and progress. U
 
 The [Context import](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) and [migration manifest](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) are historical records. The manifest pins the source commit `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, Git tree and recovery bundle. Read task IDs, decisions, issues and archive entries at the retained revision to preserve their recorded status, approvals and evidence provenance.
 
-Current master omits `management/context/`. Historical readers need a locally available commit containing the sealed import. The Python validator takes an extracted Context directory and is outside the current worktree checks.
+Historical reads require the sealed import in the local Git object store. Archived tasks remain read-only on current master. Use Task Continuity for current work.
 
 ## Task Engine boundary
 
@@ -789,7 +789,7 @@ and assets in desktop were independently authored for this checkout.
 
 ### Recover pinned checkpoint references
 
-The originals for [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) and [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) are available at the historical revision. Current master lacks the manifest and files required by the local Context recovery fallback. Use the pinned source checkout or an authorized backup and verify the recorded digest before resuming. Preserve the checkpoint identity, revision and seal.
+The originals for [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) and [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) are available at the historical revision. Task Continuity verifies these three read-only checkpoint references directly from sealed local Git objects, including the recorded Windows line-ending digests. If those objects are unavailable, supply the authorized source checkout at the exact recorded revision.
 
 ## Phase 7 pilot and governance gates
 

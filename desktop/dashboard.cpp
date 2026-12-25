@@ -3273,8 +3273,6 @@ void Dashboard::readRecords()
     recordColumns_->setVisible(tasks);
     filter_->setMaximumWidth(pinned ? 280 : QWIDGETSIZE_MAX);
     archivePin_->setVisible(pinned);
-    archivePin_->setText(label("Pinned · %1", "Đã ghim · %1").arg(shortened(connection_.revision)));
-    archivePin_->setToolTip(connection_.revision);
     documentSort_->setVisible(pinned && !tasks);
     documentSort_->setItemText(0, label("Path order", "Theo đường dẫn"));
     documentSort_->setItemText(1, label("Title A to Z", "Tiêu đề A đến Z"));
@@ -3314,9 +3312,13 @@ void Dashboard::readRecords()
             auto title = data.value("title").toString();
             if (title.isEmpty())
                 title = path.isEmpty() ? id : path;
-            records_.append({id, title, state, revision.isEmpty() ? connection_.revision : revision, data});
+            const auto source = data.value("revision").toString(revision.isEmpty() ? connection_.revision : revision);
+            records_.append({id, title, state, source, data});
         }
     }
+    const auto archiveRevision = records_.isEmpty() ? connection_.revision : records_.first().revision;
+    archivePin_->setText(label("Pinned · %1", "Đã ghim · %1").arg(shortened(archiveRevision)));
+    archivePin_->setToolTip(archiveRevision);
     {
         const QSignalBlocker blocker(stateFilter_);
         const auto state = stateFilter_->currentData().toString();

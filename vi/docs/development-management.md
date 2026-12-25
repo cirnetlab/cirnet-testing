@@ -125,10 +125,10 @@ nhất trước theo thời điểm ghi nhận lần chuyển trạng thái. Có
 hồ sơ với trạng thái phê duyệt đã lưu hoặc chuyển hồ sơ đã lưu trữ vào
 Thùng rác. Trang chi tiết hiển thị hồ sơ con còn được giữ và trạng thái
 vòng đời của chúng. Tham chiếu đến hồ sơ đang hoạt động mở trong **Lộ
-trình và kế hoạch**. **Nhiệm vụ lịch sử** và **Tài liệu đã nhập** cần một
-commit đã ghim chứa bản nhập Context đã niêm phong. Để đọc hồ sơ cũ, chọn
-commit lưu trữ trong **Cài đặt → Commit nguồn đã cố định**. Sổ kế hoạch trong
-worktree vẫn cung cấp hồ sơ kế hoạch hiện hành.
+trình và kế hoạch**. **Nhiệm vụ lịch sử** và **Tài liệu đã nhập** hiển thị
+revision nguồn đã niêm phong. Nếu commit đã cấu hình nằm sau lần gỡ Context,
+trình đọc lưu trữ dùng revision Git được giữ lại. **Quy tắc & Kỹ năng** vẫn dùng
+**Cài đặt → Commit nguồn đã cố định** và kế hoạch hiện hành dùng sổ trong worktree.
 
 Hộp thoại xác nhận hiển thị hồ sơ, phiên bản và trạng thái đích. Lưu trữ và
 xóa bị chặn nếu còn hồ sơ con hoặc hồ sơ phụ thuộc đang hoạt động. Khôi phục
@@ -531,7 +531,7 @@ Sổ `management/development-plans.json` của Testing quản lý kế hoạch v
 
 [Bản nhập Context](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) và [manifest chuyển đổi](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) là hồ sơ lịch sử. Manifest ghim commit nguồn `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, cây Git và gói phục hồi. Tra ID nhiệm vụ, quyết định, vấn đề và mục lưu trữ tại commit lưu trữ để giữ trạng thái, quyền phê duyệt và nguồn gốc bằng chứng đã ghi.
 
-Master hiện hành đã bỏ cây `management/context/`. Trình đọc lịch sử cần commit cục bộ chứa bản nhập đã niêm phong. Trình kiểm tra Python dùng thư mục Context đã trích xuất làm đầu vào và không phải phép kiểm cho worktree hiện hành.
+Trình đọc lịch sử cần bản nhập đã niêm phong trong kho đối tượng Git cục bộ. Nhiệm vụ lưu trữ chỉ đọc trên master hiện hành. Dùng Tính liên tục công việc cho công việc hiện tại.
 
 ## Ranh giới Task Engine
 
@@ -785,7 +785,7 @@ trong desktop được viết độc lập cho checkout này.
 
 ### Phục hồi tham chiếu checkpoint đã ghim
 
-Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Master hiện hành thiếu manifest và tệp mà cơ chế phục hồi Context cục bộ yêu cầu. Dùng checkout nguồn theo revision đã ghim hoặc bản sao lưu đã được phép và xác minh digest trước khi tiếp tục. Giữ nguyên danh tính, revision và seal của checkpoint.
+Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
 ## Pilot Phase 7 và các cổng quản trị
 
@@ -842,4 +842,4 @@ Các giai đoạn triển khai toolkit trước đây
 
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 5b1d7c8bc4e66eaf9287a5c76cdf8b53037b318bf6818a4bc0bf59cfef6088f5 -->
+<!-- source-sha256: 703d38a6bebc8a034a3c21ce800921e309bc783f250a943fe9cfdab045d7fcfb -->

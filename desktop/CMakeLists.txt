@@ -87,7 +87,7 @@ if(BUILD_TESTING)
         set_tests_properties(dashboard-overview-projection dashboard-operational-controls dashboard-ui-ipc dashboard-appearance dashboard-preferences dashboard-storage-loading dashboard-table-ux dashboard-localized-text dashboard-concurrent-runs dashboard-testing-layout dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
         # Qt's offscreen backend needs actual fonts for the bilingual width assertions.
         set_tests_properties(dashboard-reference-library PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-        set_property(TEST dashboard-localized-text dashboard-reference-library APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
-        set_property(TEST dashboard-testing-layout APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
+        set_property(TEST dashboard-localized-text dashboard-reference-library dashboard-testing-layout dashboard-planning-tree
+            APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
     endif()
 endif()

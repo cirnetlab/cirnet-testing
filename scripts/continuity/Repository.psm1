@@ -7,6 +7,18 @@ Import-Module (Join-Path $PSScriptRoot '../shared/ControlledProcess.psm1')
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 
+# The last retained sealed import and the commit that removed its checked-out files.
+$script:contextArchive = @{
+    revision = '69c60bd5a80a26fbce793f57924dac48ee642396'
+    removal = '68899944af5a3ea6a5b913ffecf6a93946882f2b'
+    manifest = 'management/context/migration-manifest.json'
+    sha256 = 'f90a61c9882930741c5948176ea977a6bf982e1f5d98fdb092911f58cc4ac334'
+}
+
+function Get-ContinuityContextArchive {
+    $script:contextArchive.Clone()
+}
+
 function Get-ContinuityTextHash([string]$Text) {
     Get-CirnetPayloadHash -Bytes $utf8.GetBytes($Text)
 }
@@ -496,4 +508,4 @@ Export-ModuleMember -Function Get-ContinuityRepository, Get-ContinuityHead, Get-
     Test-ContinuityReferenceConflict, Get-ContinuityIndexEntries, Get-ContinuityTextHash,
     Assert-ContinuityDestination, Test-ContinuityInside, Resolve-ContinuityFile, Get-ContinuityFileDigest,
     Get-ContinuityGitFingerprint, Get-ContinuityGitSnapshot, Get-ContinuityGitMetadataHash, Compare-ContinuityGit,
-    Invoke-ContinuityGit, Get-GitRecords, Assert-NoGitFilters
+    Invoke-ContinuityGit, Get-GitRecords, Assert-NoGitFilters, Get-ContinuityContextArchive

@@ -480,8 +480,11 @@ int main(int argc, char **argv)
                 {"category", "skills"}, {"language", "en"}, {"title", "README"}, {"available", true},
                 {"path", "en/skills/verification/examples/README.md"}, {"groups", QJsonArray{"Verification", "Examples"}}}
         };
-        if (query == "Rules")
+        if (query == "Rules") {
+            QFile trace(fixtureRoot.filePath("reference-requests.log"));
+            if (trace.open(QIODevice::Append)) trace.write("Rules\n");
             entries.append(QJsonObject{{"id", "Technical references"}, {"status", "PASS"}, {"data", references}});
+        }
         if (query == "Document") {
             const auto id = get("-Record");
             QFile trace(fixtureRoot.filePath("reference-requests.log"));
@@ -506,7 +509,7 @@ int main(int argc, char **argv)
                 {"data", QJsonObject{{"incomplete", get("-Revision") != QString(40, 'a')}, {"referenceCatalogAvailable", true},
                     {"indexedReferences", 1}, {"referenceTotal", get("-Revision") == QString(40, 'a') ? 1 : 2},
                     {"documents", QJsonArray{QJsonObject{{"route", "Rules"}, {"id", "vi-architecture"},
-                    {"title", "Chính sách kiến trúc"}, {"text", "Global navigation marker"}}}}}}});
+                    {"title", "Chính sách kiến trúc"}, {"path", "vi/policies/architecture.md"}, {"text", "Global navigation marker"}}}}}}});
     }
     if (query == "Overview" && !profile.isEmpty()) {
         if (QFileInfo::exists(profile)) {

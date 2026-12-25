@@ -24,6 +24,8 @@ Import-Module (Join-Path $scripts 'shared/ControlledProcess.psm1')
 $encoding = [Text.UTF8Encoding]::new($false, $true)
 $options = @{}
 $mode = if ($FixtureMode) { 'fixture' } else { 'actual' }
+$engineRevision = $Revision
+$contextRevision = ''
 
 function Read-LocalPath([string]$Path) {
     if (![IO.Path]::IsPathFullyQualified($Path) -or $Path -match '^[\\/]{2}|[\x00-\x1f]') {
@@ -42,7 +44,7 @@ function Read-Engine([string[]]$Arguments, [switch]$AllowUnsupported) {
     $start.RedirectStandardError = $true
     $start.UseShellExecute = $false
     $source = if ($FixtureMode) { @('--fixture',(Read-LocalPath $options['fixture'])) }
-              else { @('--repo',$Repository,'--rev',$Revision) }
+              else { @('--repo',$Repository,'--rev',$engineRevision) }
     foreach ($arg in (@('--json') + $source + $Arguments)) { $start.ArgumentList.Add($arg) }
     $process = Invoke-CirnetControlledProcess -Info $start -TimeoutSeconds 12 -StdoutLimit 1MB -StderrLimit 8192
     if ($process.State -cne 'Finished' -or $process.StdoutOverflow -or $process.StderrOverflow) {
@@ -59,20 +61,20 @@ function Read-Engine([string[]]$Arguments, [switch]$AllowUnsupported) {
     $value = ConvertFrom-ContinuityJson $process.Stdout -UniqueProperties
     $authority = if ($FixtureMode) { 'synthetic-fixture-only' } else { 'staged-read-only' }
     if ($value.schemaVersion -ne 1 -or $value.authority -cne $authority -or
-        $value.revision -cnotmatch '^[a-f0-9]{40,64}\z' -or (!$FixtureMode -and $value.revision -cne $Revision)) {
+        $value.revision -cnotmatch '^[a-f0-9]{40,64}\z' -or (!$FixtureMode -and $value.revision -cne $engineRevision)) {
         throw 'Unsupported Task Engine schema, authority or revision.'
     }
     $value
 }
 
-function Read-Blob([string]$Path, [string]$Sha256 = '') {
-    $blob = "$($Revision):$Path"
+function Read-Blob([string]$Path, [string]$Sha256 = '', [string]$SourceRevision = $Revision) {
+    $blob = "${SourceRevision}:$Path"
     $size = (Invoke-ContinuityGit -Root $Repository -GitArgs @('cat-file','-s',$blob)).Text.Trim()
     if ($size -cnotmatch '^\d{1,6}\z' -or [int]$size -gt 256KB) { throw 'Committed document exceeds the display limit.' }
     $bytes = (Invoke-ContinuityGit -Root $Repository -GitArgs @('cat-file','blob',$blob) -RawOutput).Bytes
     $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
     if ($Sha256 -and $digest -cne $Sha256) { throw 'The record and its pinned document disagree.' }
-    @{ path=$Path; sha256=$digest; text=$encoding.GetString($bytes); revision=$Revision }
+    @{ path=$Path; sha256=$digest; text=$encoding.GetString($bytes); revision=$SourceRevision }
 }
 
 function Get-Section([string]$Id, [scriptblock]$Read) {
@@ -119,11 +121,23 @@ function Get-RecordSource([string]$Identifier) {
         $item.source.path -cnotmatch '^[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*\z' -or
         $item.source.path -match '(?:^|/)\.\.?(?:/|$)') { throw 'Invalid source identity.' }
     if ($FixtureMode) { return $response }
-    Read-Blob "management/context/$($item.source.path)" $item.source.sha256
+    Read-Blob "management/context/$($item.source.path)" $item.source.sha256 $engineRevision
+}
+
+function Resolve-ContextRevision {
+    if ($script:contextRevision) { return $script:contextRevision }
+    $archive = Get-ContinuityContextArchive
+    # A pin before the removal remains exact. Only descendants of the removal
+    # can use the archived import, and a failed Git query never triggers fallback.
+    $ancestry = Invoke-ContinuityGit $Repository @('merge-base','--is-ancestor',$archive.removal,$Revision) @(0,1,128)
+    $script:contextRevision = if ($ancestry.Code -eq 0) { $archive.revision } else { $Revision }
+    $script:contextRevision
 }
 
 function Read-Import {
-    (Read-Blob 'management/context/migration-manifest.json').text | ConvertFrom-Json -AsHashtable -Depth 16
+    $archive = Get-ContinuityContextArchive
+    $source = Read-Blob $archive.manifest $archive.sha256 (Resolve-ContextRevision)
+    ConvertFrom-ContinuityJson ($encoding.GetBytes($source.text)) -UniqueProperties
 }
 
 function Read-WorkingPlans($Checkout) {
@@ -248,6 +262,9 @@ function Read-CurrentTaskPreview([scriptblock]$Preview) {
     $identity = @{id=$Matches[1];executionSha256=$Matches[2]}
     if ((Get-ContinuityHead $worktree) -cne $Revision) {
         throw 'The Rules worktree HEAD differs from the selected management revision.'
+    }
+    if ((Resolve-ContextRevision) -cne $Revision) {
+        throw 'Archived Context tasks are read-only at the current revision.'
     }
     $result = & $Preview $identity
     if ((Get-ContinuityHead $worktree) -cne $Revision) {
@@ -442,7 +459,7 @@ function Read-SearchBlobBatch($Entries) {
     $unresolved = @($Entries | Where-Object { !$_.ContainsKey('oid') })
     $records = @()
     if ($unresolved.Count) {
-        $names = @($unresolved | ForEach-Object { "${Revision}:$($_.path)" })
+        $names = @($unresolved | ForEach-Object { "$($_.revision):$($_.path)" })
         $header = (Invoke-ContinuityGit $Repository @('cat-file','--batch-check') -StandardInput (($names -join "`n") + "`n")).Text
         $records = $header.TrimEnd("`n").Split("`n")
         if ($records.Count -ne $names.Count) { throw 'Invalid Git blob inventory.' }
@@ -478,7 +495,7 @@ function Read-SearchBlobBatch($Entries) {
         }
         try { $decoded = $encoding.GetString($bytes, $lineEnd + 1, $blob.length) }
         catch [Text.DecoderFallbackException] { continue }
-        $documents.Add(@{ route=$entry.route; id=$entry.id; title=$entry.title; text=$decoded })
+        $documents.Add(@{ route=$entry.route; id=$entry.id; title=$entry.title; path=$entry.path; text=$decoded })
     }
     if ($offset -ne $bytes.Length) { throw 'Unexpected Git blob data.' }
     @{ partial=$documents.Count -ne $Entries.Count; documents=$documents.ToArray() }
@@ -489,16 +506,17 @@ function Read-SearchDocuments {
     $incomplete = $false
     try {
         $import = Read-Import
+        $archiveRevision = Resolve-ContextRevision
         foreach ($item in $import.files.Values) {
             if ($item['destination'] -cmatch '^(?:archive/)?tasks/(nv-[0-9]{3})\.md\z') {
                 $id = $Matches[1].ToUpperInvariant()
-                $catalog += @{ route='Tasks'; id=$id; path="management/context/$($item.destination)"; title=$id; digest=$item.sha256 }
+                $catalog += @{ route='Tasks'; id=$id; path="management/context/$($item.destination)"; title=$id; digest=$item.sha256; revision=$archiveRevision }
             }
         }
         foreach ($item in @(Get-ArchiveDocuments $import | Sort-Object -Property destination)) {
             if ($item.destination -cmatch '^archive/tasks/nv-[0-9]{3}\.md\z') { continue }
             $catalog += @{ route='Archive'; id=$item.destination; path="management/context/$($item.destination)"
-                           title=$item.destination; digest=$item.sha256 }
+                           title=$item.destination; digest=$item.sha256; revision=$archiveRevision }
         }
     } catch { $incomplete = $true }
     $references = @()
@@ -538,12 +556,13 @@ function Read-Document {
     $reference = Resolve-ReferenceDocument $Record
     if ($reference) { return Read-Blob $reference }
     if ($Record -cmatch '^(?:NV|DEC|ISSUE)-[0-9]{3}\z' -or $Record -cin @('project-state.md','roadmap.md')) {
+        $script:engineRevision = Resolve-ContextRevision
         return Get-RecordSource $Record
     }
     $path = (Read-Import).files.Values | Where-Object { $_['destination'] -ceq $Record } | Select-Object -First 1
     if (!$path -or $Record -cnotmatch '^(archive/|decisions/|known-issues/|reports/)[a-z0-9_./-]+\.md\z' -or
         $Record -match '(?:^|/)\.\.?(?:/|$)') { throw 'Document is outside the approved reference and archive lists.' }
-    Read-Blob "management/context/$Record" $path.sha256
+    Read-Blob "management/context/$Record" $path.sha256 (Resolve-ContextRevision)
 }
 
 try {
@@ -561,6 +580,9 @@ try {
     if ($FixtureMode -and (!$options['fixture'] -or
         $Query -cnotin @('Overview','Repositories','Roadmap','Tasks','Task','Continuity'))) {
         throw 'This operation is unavailable in the explicitly selected isolated fixture.'
+    }
+    if (!$FixtureMode -and $Query -cin @('Overview','Tasks','Task','Roadmap')) {
+        $engineRevision = Resolve-ContextRevision
     }
     $sections = @(switch ($Query) {
         'WorkingPlans' {
@@ -622,7 +644,9 @@ try {
         'Agents' {
             Get-Section 'Codex' { Read-Execution Providers 'codex' }
             Get-Section 'Claude Code' { Read-Execution Providers 'claude-code' }
-            Get-Section 'Handoff' { Read-Execution Handoff 'codex' }
+            Get-Section 'Handoff' {
+                if ((Resolve-ContextRevision) -ceq $Revision) { Read-Execution Handoff 'codex' }
+            }
         }
         'Continuity' {
             if ($FixtureMode) { Get-Section 'Fixture progress' { Read-Execution Progress 'codex' } }
@@ -659,8 +683,9 @@ try {
         }
         'Archive' {
             Get-Section 'Imported records' {
+                $archiveRevision = Resolve-ContextRevision
                 foreach ($item in (Get-ArchiveDocuments (Read-Import))) {
-                    @{ path=$item.destination; sha256=$item.sha256 }
+                    @{ path=$item.destination; sha256=$item.sha256; revision=$archiveRevision }
                 }
             }
         }

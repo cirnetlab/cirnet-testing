@@ -10,6 +10,9 @@
 
 ### Fixed
 
+- Read historical Dashboard records and checkpoint references from the sealed Context commit after removal of the working-tree copies.
+- Reuse complete Rules search results without a second catalog request. Remove the unused Python Context reader and its tests.
+
 - Reuse the verified Toolchains client selection in the Dashboard and independent verifier, check tool entry-point hashes, and record scoped managed execution in verification provenance.
 
 - Resolve managed verification environments from the selected commit and validate reviewed executable identities before execution.
