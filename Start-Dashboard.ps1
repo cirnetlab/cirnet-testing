@@ -82,7 +82,20 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         $environment = $Workspace.environment
         $environment.CARGO_TARGET_DIR = $environment.CARGO_BUILD_BUILD_DIR = $coreBuild
         if ($Tools) {
-            foreach ($name in $Tools.variables.Keys) { $environment[$name] = $Tools.variables[$name] }
+            foreach ($name in $Tools.variables.Keys) {
+                $value = $Tools.variables[$name]
+                # MSVC cannot find standard headers through verbatim drive paths in INCLUDE.
+                # Normalize only the process environment, keeping the resolved receipt intact.
+                if ($name -in 'INCLUDE','LIB','LIBPATH') {
+                    $entries = foreach ($entry in $value.Split([IO.Path]::PathSeparator)) {
+                        ConvertFrom-ToolchainsLocalPath $entry
+                    }
+                    $value = $entries -join [IO.Path]::PathSeparator
+                } elseif ($name -in 'VCINSTALLDIR','VCToolsInstallDir','WindowsSdkDir','QTDIR','Qt6_DIR','RUSTC') {
+                    $value = ConvertFrom-ToolchainsLocalPath $value
+                }
+                $environment[$name] = $value
+            }
             foreach ($name in 'RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER','CARGO_BUILD_RUSTC','CARGO_BUILD_RUSTC_WRAPPER','CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER') { $environment[$name] = $null }
             $environment.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Get-ToolchainsExecutable $Tools 'msvc-link'
         }
