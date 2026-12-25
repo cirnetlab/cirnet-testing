@@ -1,6 +1,10 @@
 #include "dashboard_typography.h"
 
 #include <QAbstractItemView>
+#include <QApplication>
+#include <QProxyStyle>
+#include <QScrollBar>
+#include <QTableView>
 #include <QFocusEvent>
 #include <QHelpEvent>
 #include <QKeyEvent>
@@ -12,6 +16,47 @@
 #include <QStylePainter>
 #include <QToolTip>
 #include <QtMath>
+
+namespace {
+
+const QScrollBar *tableVerticalScrollBar(const QWidget *widget)
+{
+    const auto *bar = qobject_cast<const QScrollBar *>(widget);
+    if (!bar || bar->orientation() != Qt::Vertical) return nullptr;
+    for (auto *parent = bar->parentWidget(); parent; parent = parent->parentWidget()) {
+        if (const auto *area = qobject_cast<const QAbstractScrollArea *>(parent))
+            return qobject_cast<const QTableView *>(area) && area->verticalScrollBar() == bar ? bar : nullptr;
+    }
+    return nullptr;
+}
+
+class DashboardStyle final : public QProxyStyle {
+public:
+    DashboardStyle() : QProxyStyle(QStringLiteral("Fusion")) {}
+
+    int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                  QStyleHintReturn *data) const override
+    {
+        if (hint == SH_ScrollBar_Transient && tableVerticalScrollBar(widget)) return 1;
+        return QProxyStyle::styleHint(hint, option, widget, data);
+    }
+
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        if (metric == PM_ScrollView_ScrollBarOverlap) {
+            // Use the styled extent so the table keeps its full width at every DPI.
+            if (const auto *bar = tableVerticalScrollBar(widget)) return bar->sizeHint().width();
+        }
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
+
+} // namespace
+
+void installDashboardStyle()
+{
+    QApplication::setStyle(new DashboardStyle);
+}
 
 int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text)
 {
@@ -308,8 +353,7 @@ protected:
     {
         if (!dragging_ && !hovered_) return;
         constexpr int breadth = 5;
-        const auto length = qMin(48, (orientation() == Qt::Horizontal ? height() : width()) - 8);
-        if (length <= 0) return;
+        const int length = orientation() == Qt::Horizontal ? height() : width();
         const QSize size = orientation() == Qt::Horizontal ? QSize(breadth, length) : QSize(length, breadth);
         const QRectF grip(QPointF((width() - size.width()) / 2.0, (height() - size.height()) / 2.0), size);
         auto ink = palette().color(QPalette::Highlight);

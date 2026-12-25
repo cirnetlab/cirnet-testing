@@ -156,7 +156,7 @@ private:
 
 void DashboardTest::initTestCase()
 {
-    QApplication::setStyle("Fusion");
+    installDashboardStyle();
     QVERIFY(root_.isValid());
     const auto root = root_.filePath("Rules with spaces");
     QVERIFY(QDir().mkpath(QDir(root).filePath("desktop")));
@@ -5467,6 +5467,9 @@ void DashboardTest::toolsWorkspaceLayout()
     QEnterEvent enter(center, handle->mapTo(&page, center), handle->mapToGlobal(center));
     QCoreApplication::sendEvent(handle, &enter);
     QCOMPARE(centerColor(), accent.rgba());
+    const auto grip = handle->grab().toImage();
+    QCOMPARE(grip.pixelColor(grip.width() / 2, 8).rgba(), accent.rgba());
+    QCOMPARE(grip.pixelColor(grip.width() / 2, grip.height() - 9).rgba(), accent.rgba());
     QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, center);
     QCoreApplication::sendEvent(handle, &leave);
     QCOMPARE(centerColor(), accent.lighter(125).rgba());
@@ -5481,6 +5484,21 @@ void DashboardTest::toolsWorkspaceLayout()
     page.resize(770, 600);
     QTRY_COMPARE(split->orientation(), Qt::Vertical);
     QVERIFY(page.width() <= 770);
+    search->clear();
+    auto *verticalScroll = table->verticalScrollBar();
+    const auto viewport = table->viewport();
+    const auto header = table->horizontalHeader();
+    QTRY_VERIFY(verticalScroll->isVisible() && verticalScroll->maximum() > 0);
+    QCOMPARE(header->geometry().right(), viewport->geometry().right());
+    QCOMPARE(viewport->geometry().right(), table->contentsRect().right());
+    QVERIFY(verticalScroll->mapTo(table, QPoint(0, 0)).x() <= viewport->geometry().right());
+    QVERIFY(verticalScroll->mapTo(table, QPoint(0, 0)).y() >= header->geometry().bottom());
+    const auto populatedWidth = viewport->width();
+    verticalScroll->setValue(verticalScroll->maximum());
+    QCOMPARE(verticalScroll->value(), verticalScroll->maximum());
+    search->setText("Vitest");
+    QTRY_VERIFY(!verticalScroll->isVisible());
+    QCOMPARE(viewport->width(), populatedWidth);
     const auto folder = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
     if (!folder.isEmpty()) {
         for (const bool vi : {false, true}) {
@@ -5511,6 +5529,20 @@ void DashboardTest::toolsWorkspaceLayout()
                     QCOMPARE(window.size(), requested);
                     QVERIFY(window.grab().save(QDir(folder).filePath(
                         QString("tools-%1-%2-%3.png").arg(locale, width).arg(i))));
+                    if (i == 0) {
+                        auto *toolsTable = tools->findChild<QTableView *>("toolTable");
+                        QCOMPARE(toolsTable->horizontalHeader()->geometry().right(), toolsTable->contentsRect().right());
+                        QCOMPARE(toolsTable->viewport()->geometry().right(), toolsTable->contentsRect().right());
+                        if (!compact) {
+                            auto *grip = tools->findChild<QSplitter *>("toolSplit")->handle(1);
+                            const auto position = grip->rect().center();
+                            QEnterEvent hover(position, grip->mapTo(&window, position), grip->mapToGlobal(position));
+                            QCoreApplication::sendEvent(grip, &hover);
+                            QVERIFY(window.grab().save(QDir(folder).filePath("splitter-hover-" + locale + ".png")));
+                            QEvent exitHover(QEvent::Leave);
+                            QCoreApplication::sendEvent(grip, &exitHover);
+                        }
+                    }
                 }
             }
             window.resize(1366, 768);

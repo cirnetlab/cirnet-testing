@@ -4492,7 +4492,7 @@ void Dashboard::applyAppearance()
         QScrollBar::handle:horizontal { background: @line@; min-width: 30px; border-radius: 5px; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
-        QScrollBar:vertical { width: 13px; background: transparent; margin: 0; }
+        QScrollBar:vertical { width: 13px; }
         QScrollBar::handle:vertical {
             background: @muted@; min-height: 24px; border-radius: 2px; margin: 0 4px;
         }

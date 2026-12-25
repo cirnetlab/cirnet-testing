@@ -18,6 +18,7 @@ inline bool dashboardFontEvent(QEvent::Type type)
     return type == QEvent::Polish || type == QEvent::FontChange || type == QEvent::StyleChange;
 }
 
+void installDashboardStyle();
 int dashboardTextWidth(const QFontMetricsF &metrics, const QString &text);
 QString dashboardElidedText(const QFontMetricsF &metrics, const QString &text, int width);
 

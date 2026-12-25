@@ -1,5 +1,6 @@
 #include "dashboard.h"
 #include "dashboard_preferences.h"
+#include "dashboard_typography.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -40,7 +41,7 @@ QString applyStorageConfiguration(const QString &shell, const QString &script, c
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    QApplication::setStyle("Fusion");
+    installDashboardStyle();
     QCoreApplication::setOrganizationName("CIRNETLAB");
     QCoreApplication::setApplicationName("CIRNET Dashboard");
 
