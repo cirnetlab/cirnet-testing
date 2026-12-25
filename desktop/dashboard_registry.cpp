@@ -1,6 +1,5 @@
 #include "dashboard_registry.h"
 #include "dashboard_tools.h"
-#include <QTime>
 #include "dashboard_columns.h"
 #include "dashboard_icons.h"
 #include "dashboard_revision_picker.h"
@@ -1841,7 +1840,8 @@ struct ToolsWorkspace::State : QObject {
             settings.setValue("workspace/toolsSplit", inventory->saveState());
         });
         scanStatus = note("toolScanStatus");
-        toolsLayout->addWidget(scanStatus);
+        scanStatus->hide();
+        toolsLayout->insertWidget(1, scanStatus);
         connect(useTool, &QPushButton::clicked, this, [this] {
             const auto row = toolRow();
             if (row < 0 || !*definitions[row].adapter) return;
@@ -2312,6 +2312,7 @@ struct ToolsWorkspace::State : QObject {
             toolRead->deleteLater();
         }
         scanStatus->setText(txt("Scanning tools…", "Đang quét công cụ…"));
+        scanStatus->show();
         refresh->setEnabled(false);
         if (toolRepository.path != selected.path || toolRepository.revision != selected.revision) {
             toolObservation = {};
@@ -2381,8 +2382,8 @@ struct ToolsWorkspace::State : QObject {
             }
             toolObservation = std::move(*observed);
             toolObserved = true;
-            lastScan = QTime::currentTime();
-            updateScanTime();
+            scanStatus->clear();
+            scanStatus->hide();
             refreshWorkloads();
             const auto choice = selector->currentText();
             const QSignalBlocker selectorSignals(selector);
@@ -2392,12 +2393,6 @@ struct ToolsWorkspace::State : QObject {
             paintTools();
         });
         paintTools();
-    }
-
-    void updateScanTime()
-    {
-        if (lastScan.isValid() && !toolRead)
-            scanStatus->setText(txt("Last scan   ·   %1", "Lần quét gần nhất   ·   %1").arg(lastScan.toString("HH:mm:ss")));
     }
 
     void paintTools()
@@ -2972,7 +2967,6 @@ struct ToolsWorkspace::State : QObject {
             profileStatus->setText(formDirty ? txt("Unsaved check changes", "Phép kiểm có thay đổi chưa lưu")
                 : txt("Draft not verified", "Bản nháp chưa xác minh"));
         toolPath->setAccessibleName(txt("Executable path", "Đường dẫn tệp thực thi"));
-        updateScanTime();
         environmentRead->setText(txt("Resolve environment", "Phân giải môi trường"));
         toolSearch->setPlaceholderText(txt("Filter tool, path or readiness", "Lọc công cụ, đường dẫn hoặc khả năng chạy"));
         toolSearch->setAccessibleName(toolSearch->placeholderText());
@@ -3057,7 +3051,6 @@ struct ToolsWorkspace::State : QObject {
     QWidget *environmentEmpty;
     QPushButton *reportsLink;
     QLabel *detectedCount, *missingCount;
-    QTime lastScan;
     QComboBox *statusFilter;
     QLineEdit *toolPath;
     QLabel *toolInfo, *toolName, *toolState, *scanStatus, *evidence;

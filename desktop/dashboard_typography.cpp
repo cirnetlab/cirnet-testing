@@ -306,8 +306,8 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        const bool active = dragging_ || underMouse() || hasFocus();
-        const int breadth = active ? 5 : 3;
+        if (!dragging_ && !hovered_) return;
+        constexpr int breadth = 5;
         const auto length = qMin(48, (orientation() == Qt::Horizontal ? height() : width()) - 8);
         if (length <= 0) return;
         const QSize size = orientation() == Qt::Horizontal ? QSize(breadth, length) : QSize(length, breadth);
@@ -323,14 +323,20 @@ protected:
 
     bool event(QEvent *event) override
     {
-        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) dragging_ = false;
         switch (event->type()) {
         case QEvent::Enter:
+            hovered_ = true;
+            update();
+            break;
         case QEvent::Leave:
-        case QEvent::FocusIn:
-        case QEvent::FocusOut:
-        case QEvent::UngrabMouse:
+            hovered_ = false;
+            update();
+            break;
         case QEvent::Hide:
+            hovered_ = false;
+            [[fallthrough]];
+        case QEvent::UngrabMouse:
+            dragging_ = false;
             update();
             break;
         default:
@@ -351,8 +357,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         QSplitterHandle::mouseReleaseEvent(event);
-        dragging_ = false;
-        update();
+        if (event->button() == Qt::LeftButton) {
+            dragging_ = false;
+            hovered_ = rect().contains(event->position().toPoint());
+            update();
+        }
     }
 
     void keyPressEvent(QKeyEvent *event) override
@@ -370,6 +379,7 @@ protected:
     }
 
 private:
+    bool hovered_ = false;
     bool dragging_ = false;
 };
 

@@ -1703,6 +1703,7 @@ QWidget *Dashboard::makeRecordWorkspace()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(11);
     auto *toolbar = new DashboardControlRow;
+    toolbar->setObjectName("recordToolbar");
     filter_ = new QLineEdit;
     filter_->setObjectName("filter");
     filter_->setClearButtonEnabled(true);

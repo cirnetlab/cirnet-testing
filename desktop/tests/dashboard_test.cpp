@@ -19,6 +19,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QEnterEvent>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -344,8 +345,12 @@ void DashboardTest::navigationAndFiltering()
     QCOMPARE(table->model()->rowCount(), 1);
     QCOMPARE(table->model()->index(0, 0).data().toString(), "Integration");
     QTRY_VERIFY(window.findChild<QLabel *>("taskTableStatus")->isHidden());
-    const int gap = table->mapTo(&window, QPoint(0, 0)).y() - filter->mapTo(&window, QPoint(0, filter->height())).y();
-    QVERIFY2(gap >= 0 && gap <= 16, qPrintable(QString::number(gap)));
+    const auto *toolbar = filter->parentWidget()->findChild<QLayout *>("recordToolbar");
+    QVERIFY(toolbar);
+    const auto gap = [&] {
+        return table->mapTo(filter->parentWidget(), QPoint(0, 0)).y() - toolbar->geometry().bottom() - 1;
+    };
+    QTRY_VERIFY2(gap() >= 0 && gap() <= 16, qPrintable(QString::number(gap())));
     auto *detail = window.findChild<QTextBrowser *>("detail");
     QVERIFY(detail->isReadOnly());
     QVERIFY(detail->toPlainText().contains("in-review"));
@@ -5417,6 +5422,8 @@ void DashboardTest::toolsWorkspaceLayout()
     QVERIFY(!page.findChild<QPushButton *>("toolScan"));
     QCOMPARE(table->model()->columnCount(), 4);
     QTRY_VERIFY_WITH_TIMEOUT(page.findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
+    auto *scanStatus = page.findChild<QLabel *>("toolScanStatus");
+    QVERIFY(scanStatus && scanStatus->isHidden() && scanStatus->text().isEmpty());
     auto *state = page.findChild<QLabel *>("toolState");
     QVERIFY(!state->text().isEmpty());
     QVERIFY(!state->text().contains("Đang quét"));
@@ -5447,8 +5454,28 @@ void DashboardTest::toolsWorkspaceLayout()
     QVERIFY(split);
     QTRY_COMPARE(split->orientation(), Qt::Horizontal);
     auto *handle = split->handle(1);
+    const auto centerColor = [handle] {
+        const auto snapshot = handle->grab().toImage();
+        return snapshot.pixelColor(snapshot.rect().center()).rgba();
+    };
+    const auto accent = handle->palette().color(QPalette::Highlight);
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(handle, &leave);
+    const auto restingColor = centerColor();
+    QVERIFY(restingColor != accent.rgba());
+    const auto center = handle->rect().center();
+    QEnterEvent enter(center, handle->mapTo(&page, center), handle->mapToGlobal(center));
+    QCoreApplication::sendEvent(handle, &enter);
+    QCOMPARE(centerColor(), accent.rgba());
+    QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, center);
+    QCoreApplication::sendEvent(handle, &leave);
+    QCOMPARE(centerColor(), accent.lighter(125).rgba());
+    QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, QPoint(-2, center.y()));
+    QCOMPARE(centerColor(), restingColor);
+
     const int paneWidth = split->sizes().front();
     handle->setFocus();
+    QCOMPARE(centerColor(), restingColor);
     QTest::keyClick(handle, Qt::Key_Left);
     QVERIFY(split->sizes().front() < paneWidth);
     page.resize(770, 600);
