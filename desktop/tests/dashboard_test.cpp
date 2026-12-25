@@ -12,6 +12,7 @@
 #include "dashboard_typography.h"
 #include "dashboard_workflow.h"
 #include "dashboard_telemetry.h"
+#include "dashboard_tools.h"
 
 #include <QAction>
 #include <QApplication>
@@ -128,6 +129,7 @@ private slots:
     void planningToolbar();
     void planningTree();
     void repositoryRegistry();
+    void toolsWorkspaceLayout();
     void managedToolchainsRevision();
     void shellAndMonitoring();
     void localizedTextLayout_data();
@@ -5346,6 +5348,120 @@ void DashboardTest::planningTree()
         [](const auto *label) { return label->text().contains("Reverification needed"); }));
 }
 
+void DashboardTest::toolsWorkspaceLayout()
+{
+    const QJsonArray checks{
+        QJsonObject{{"adapter", "cargo-test"}, {"id", "a"}, {"executable", "bin/cargo"}},
+        QJsonObject{{"adapter", "cargo-test"}, {"id", "b"}, {"executable", "bin/cargo"}},
+        QJsonObject{{"adapter", "cargo-test"}, {"id", "c"}, {"executable", "other/cargo"}}};
+    const auto counts = DashboardTools::readiness(checks, {"a", "c"}, "cargo-test", "bin/cargo");
+    QCOMPARE(counts.total, 3);
+    QCOMPARE(counts.matched, 2);
+    QCOMPARE(counts.ready, 1);
+    QJsonObject identity{{"tool", "rustc"}, {"version", "1.9"}, {"executable", "bin/rustc"}};
+    const auto inventory = DashboardTools::environmentRows({{"rustc", identity}, {"clang", QJsonValue::Null}}, true, false);
+    const auto resolved = DashboardTools::environmentRows({{"tools", QJsonArray{identity}},
+                                                          {"missing", QJsonObject{{"clang", QJsonObject{}}}}}, false, true);
+    QCOMPARE(inventory.size(), 2);
+    QCOMPARE(resolved.size(), 2);
+    QCOMPARE(DashboardTools::environmentSummary(inventory, false), "1 detected   ·   1 missing");
+    QVERIFY(DashboardTools::environmentSummary(resolved, true).contains("Còn thiếu 1"));
+    QVERIFY(DashboardTools::environmentRows({}, false, false).isEmpty());
+    const auto preview = DashboardTools::reviewSummary({{"commands", QJsonArray{QJsonObject{
+        {"executable", "bin/cargo"}, {"arguments", QJsonArray{"test", "--offline"}}}}}}, true, false);
+    QVERIFY(preview.contains("bin/cargo") && preview.contains("--offline"));
+    QSettings prefs(root_.filePath("tools-layout.ini"), QSettings::IniFormat);
+    const QString overrideKey = "workspace/tools/vitest";
+    prefs.setValue(overrideKey, root_.filePath("missing-node.exe"));
+    ToolsWorkspace page(connection_, prefs, false);
+    page.setRepository({root_.path(), QString(40, 'd'), {}});
+    page.resize(1220, 680);
+    page.show();
+    auto *tabs = page.findChild<QTabWidget *>();
+    QCOMPARE(tabs->tabText(0), "Tools");
+    QCOMPARE(tabs->tabText(1), "Environment");
+    page.showProfiles();
+    QCOMPARE(tabs->currentIndex(), 2);
+    auto *field = page.findChild<QLineEdit *>("productProfileCheckId");
+    auto *output = page.findChild<QPlainTextEdit *>("productProfileResult");
+    output->setPlainText("stale");
+    QTest::keyClicks(field, "draft");
+    QVERIFY(output->toPlainText().isEmpty());
+    QVERIFY(!page.findChild<QPushButton *>("productProfileNewCheck"));
+    QVERIFY(!page.findChild<QPushButton *>("productProfileLoad")->isEnabled());
+    QVERIFY(!page.findChild<QComboBox *>("profileCheckList")->isEnabled());
+    page.retranslate(true);
+    QCOMPARE(field->text(), "draft");
+    page.setRepository({root_.path(), QString(40, 'e'), {}});
+    QVERIFY(field->text().isEmpty());
+    page.setRepository({root_.path(), QString(40, 'd'), {}});
+    QCOMPARE(field->text(), "draft");
+    QVERIFY(!page.findChild<QPushButton *>("productProfileSave")->isEnabled());
+    auto *table = page.findChild<QTableView *>("toolTable");
+    auto *filter = page.findChild<QComboBox *>("toolStatusFilter");
+    QVERIFY(filter);
+    tabs->setCurrentIndex(0);
+    QVERIFY(!page.findChild<QPushButton *>("toolScan"));
+    QCOMPARE(table->model()->columnCount(), 4);
+    QTRY_VERIFY_WITH_TIMEOUT(page.findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
+    auto *state = page.findChild<QLabel *>("toolState");
+    QVERIFY(!state->text().isEmpty());
+    QVERIFY(!state->text().contains("Đang quét"));
+    filter->setCurrentIndex(3);
+    QVERIFY(table->model()->rowCount() > 0);
+    auto *search = page.findChild<QLineEdit *>("toolSearch");
+    search->setText("Vitest");
+    QCOMPARE(table->model()->rowCount(), 0);
+    filter->setCurrentIndex(0);
+    QCOMPARE(table->model()->rowCount(), 1);
+    auto *reset = page.findChild<QPushButton *>("toolRepair");
+    QVERIFY(reset && reset->isVisible());
+    const auto answerReset = [&](QMessageBox::StandardButton answer) {
+        QTimer::singleShot(0, &page, [answer] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            if (auto *button = dialog->button(answer)) button->click();
+            else dialog->reject();
+        });
+        reset->click();
+    };
+    answerReset(QMessageBox::Cancel);
+    QVERIFY(prefs.contains(overrideKey));
+    answerReset(QMessageBox::Yes);
+    QVERIFY(!prefs.contains(overrideKey));
+    QTRY_VERIFY(!reset->isVisible());
+    auto *split = page.findChild<QSplitter *>("toolSplit");
+    QVERIFY(split);
+    QTRY_COMPARE(split->orientation(), Qt::Horizontal);
+    page.resize(770, 600);
+    QTRY_COMPARE(split->orientation(), Qt::Vertical);
+    QVERIFY(page.width() <= 770);
+    const auto folder = qEnvironmentVariable("CIRNET_DASHBOARD_NATIVE_OUTPUT");
+    if (!folder.isEmpty()) {
+        QSettings settings(root_.filePath("tools-shots.ini"), QSettings::IniFormat);
+        settings.setValue("light", true);
+        Dashboard window(connection_, settings);
+        window.resize(1366, 768);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.findChild<QListWidget *>("navigation")->setCurrentRow(12);
+        auto *tools = window.findChild<ToolsWorkspace *>();
+        QVERIFY(tools);
+        auto *views = tools->findChild<QTabWidget *>();
+        QTRY_VERIFY_WITH_TIMEOUT(tools->findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
+        for (int i = 0; i < 3; ++i) {
+            views->setCurrentIndex(i);
+            QCoreApplication::processEvents();
+            QVERIFY(window.grab().save(QDir(folder).filePath(QString("tools-%1.png").arg(i))));
+        }
+        window.resize(1920, 1080);
+        tools->retranslate(true);
+        views->setCurrentIndex(0);
+        QCoreApplication::processEvents();
+        QVERIFY(window.grab().save(QDir(folder).filePath("tools-wide.png")));
+    }
+}
+
 void DashboardTest::managedToolchainsRevision()
 {
     const auto original = qgetenv("CIRNET_TOOLCHAINS_EXE");
@@ -5578,7 +5694,9 @@ void DashboardTest::repositoryRegistry()
     auto *tools = window.findChild<ToolsWorkspace *>();
     QVERIFY(tools && tools->isVisible());
     auto *toolsBinding = tools->findChild<QLabel *>("profileRepositoryBinding");
-    QVERIFY(toolsBinding && toolsBinding->text().contains(pinned));
+    QVERIFY(toolsBinding && toolsBinding->text().contains(pinned.left(10)));
+    QVERIFY(toolsBinding->toolTip().contains(pinned));
+    QVERIFY(toolsBinding->toolTip().contains(QDir::toNativeSeparators(registry->selection().path)));
     nav->setCurrentRow(0);
     auto *overviewRepository = window.findChild<QComboBox *>("overviewRepository");
     auto *coverage = window.findChild<QToolButton *>("overviewCoverage");
@@ -6010,9 +6128,8 @@ void DashboardTest::nativeOperationalProduct()
             const auto checks = QJsonDocument::fromJson(reviewed.readAll()).object().value("checks").toArray();
             QVERIFY(!checks.isEmpty());
             const auto check = checks.first().toObject();
-            auto *editor = tools->findChild<QTabWidget *>();
-            editor->setCurrentIndex(1);
-            tools->findChild<QPushButton *>("productProfileNewCheck")->click();
+            tools->showProfiles();
+            tools->findChild<QComboBox *>("profileCheckList")->setCurrentIndex(0);
             auto *adapter = tools->findChild<QComboBox *>("productProfileAdapter");
             const auto adapterId = adapter->findData(check.value("adapter").toString());
             QVERIFY(adapterId >= 0);

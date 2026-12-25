@@ -2719,6 +2719,10 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         page = repositories_;
     } else if (key == "Tools") {
         tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
+        tools_->setFont(font());
+        for (auto *widget : tools_->findChildren<QWidget *>())
+            widget->setFont(font());
+        connect(tools_, &ToolsWorkspace::destinationRequested, this, [this](const QString &key) { navigate(key); });
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
             if (repositories_) {
@@ -3975,6 +3979,11 @@ void Dashboard::applyAppearance()
     font.setPointSize(fontSize_);
     setFont(font);
     if (overviewPage_) overviewPage_->setFont(font);
+    if (tools_) {
+        tools_->setFont(font);
+        for (auto *widget : tools_->findChildren<QWidget *>())
+            widget->setFont(font);
+    }
     if (repositories_) {
         repositories_->setFont(font);
         repositories_->setInk(appearance_.effectiveForeground());
@@ -4245,6 +4254,25 @@ void Dashboard::applyAppearance()
         QLabel#overviewStatusBadge[severity="positive"] { color: @good@; }
         QLabel#overviewStatusBadge[severity="warning"] { color: @warn@; }
         QLabel#overviewStatusBadge[severity="critical"] { color: @bad@; }
+        QWidget#toolsWorkspace QLabel[toolsHeading="true"] {
+            color: @accent@; font-weight: 650; padding: 6px 0;
+        }
+        QWidget#toolsWorkspace QLabel#toolName { color: @ink@; font-size: @panelTitleSize@; }
+        QWidget#toolsWorkspace QTableView::item { border-bottom: 1px solid @line@; }
+        QWidget#toolsWorkspace QLabel#profileReview { padding: 10px; }
+        QWidget#toolsWorkspace QLabel#environmentSummary { background: @soft@; border-radius: 8px; }
+        QWidget#toolsWorkspace QLabel#toolState, QWidget#toolsWorkspace QLabel#productProfileStatus {
+            background: @soft@; border-radius: 7px; padding: 10px;
+        }
+        QWidget#toolsWorkspace QLabel#toolScanStatus, QWidget#toolsWorkspace QLabel#profileRepositoryBinding {
+            color: @muted@; padding: 2px 6px;
+        }
+        QWidget#toolsWorkspace QScrollArea, QWidget#toolsWorkspace QScrollArea > QWidget > QWidget {
+            background: @panel@; border: none;
+        }
+        QWidget#toolsWorkspace QPushButton:checked {
+            color: @accent@; border-color: @accent@; background: @selection@;
+        }
         QLabel#badge { color: @muted@; background: @soft@; border-radius: 6px; padding: 3px 7px; }
         QLabel#badge[severity="positive"] { color: @good@; }
         QLabel#badge[severity="warning"] { color: @warn@; }
@@ -4335,7 +4363,7 @@ void Dashboard::applyAppearance()
             color: @muted@; background: @soft@; border-color: @line@;
         }
         QLineEdit:focus, QComboBox:focus, QPushButton:focus, QToolButton#settingsAdvanced:focus, QToolButton#planningGitDetails:focus { border: 1px solid @focus@; }
-        QTableView, QTreeWidget#roadmapTree, QListWidget#documents, QListWidget#planningPendingRecords {
+)") + QString::fromLatin1(R"(        QTableView, QTreeWidget#roadmapTree, QListWidget#documents, QListWidget#planningPendingRecords {
             background: @panel@; border: 1px solid @line@; border-radius: 9px;
             selection-background-color: @selection@; selection-color: @ink@;
         }

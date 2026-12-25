@@ -123,7 +123,9 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
             $requestedQt = Resolve-CirnetRoot $QtRoot
             if ([IO.File]::Exists($cache)) {
                 $savedQt = Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$' | Select-Object -First 1
-                if ($savedQt -and [IO.DirectoryInfo]::new($savedQt.Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName -ine $requestedQt) {
+                # A failed find_package leaves a cache sentinel, not a selected kit.
+                if ($savedQt -and $savedQt.Matches[0].Groups[1].Value -cne 'Qt6_DIR-NOTFOUND' -and
+                    [IO.DirectoryInfo]::new($savedQt.Matches[0].Groups[1].Value).Parent.Parent.Parent.FullName -ine $requestedQt) {
                     throw 'The Dashboard session uses a different Qt kit. Select a separate compatible artifact session.'
                 }
             }
@@ -131,7 +133,7 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         }
         Set-DashboardCompilerPath $cache $previousEnvironment.Path
         & $cmake @cmakeArgs 2>&1 | Tee-Object -FilePath $log
-        if ($LASTEXITCODE) { throw "Qt configure failed (exit $LASTEXITCODE). See '$log'. Use a Qt 6.5+ Widgets kit and its matching C++ toolchain." }
+        if ($LASTEXITCODE) { throw "Qt configure failed (exit $LASTEXITCODE). See '$log'. For an unmanaged build, pass -QtRoot pointing to a matching Qt 6.5+ Widgets kit (the folder containing lib/cmake/Qt6/Qt6Config.cmake)." }
         Set-DashboardCompilerPath $cache $previousEnvironment.Path
         $qtConfig = @(Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$')
         if ($qtConfig.Count -ne 1) { throw 'CMake did not report the Qt kit used for this build.' }

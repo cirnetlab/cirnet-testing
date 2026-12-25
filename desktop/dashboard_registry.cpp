@@ -1,4 +1,6 @@
 #include "dashboard_registry.h"
+#include "dashboard_tools.h"
+#include <QTime>
 #include "dashboard_columns.h"
 #include "dashboard_icons.h"
 #include "dashboard_revision_picker.h"
@@ -1748,8 +1750,30 @@ struct ToolsWorkspace::State : QObject {
     {
         page->setObjectName("toolsWorkspace");
         auto *layout = new QVBoxLayout(page);
-        layout->setContentsMargins(18, 16, 18, 16);
+        layout->setContentsMargins(8, 6, 8, 8);
         layout->setSpacing(10);
+        auto heading = [](const char *name) {
+            auto *label = note(name);
+            auto font = label->font();
+            font.setBold(true);
+            label->setFont(font);
+            label->setProperty("toolsHeading", true);
+            return label;
+        };
+        auto scroll = [](QWidget *content) {
+            auto *area = new QScrollArea;
+            area->setFrameShape(QFrame::NoFrame);
+            area->setWidgetResizable(true);
+            area->setWidget(content);
+            area->setMinimumHeight(115);
+            return area;
+        };
+        binding = note("profileRepositoryBinding");
+        auto *context = new DashboardControlRow;
+        context->addWidget(binding, 1);
+        repositoryLink = action(context, "toolsRepository");
+        connect(repositoryLink, &QPushButton::clicked, this, [this] { emit page->destinationRequested("Repositories"); });
+        layout->addLayout(context);
         tabs = new QTabWidget;
         layout->addWidget(tabs);
         auto *tools = new QWidget;
@@ -1758,32 +1782,76 @@ struct ToolsWorkspace::State : QObject {
         toolSearch = new QLineEdit;
         toolSearch->setObjectName("toolSearch");
         controls->addWidget(toolSearch, 1);
-        scan = action(controls, "toolScan");
+        toolSearch->setClearButtonEnabled(true);
+        statusFilter = new DashboardComboBox;
+        statusFilter->setObjectName("toolStatusFilter");
+        controls->addWidget(statusFilter);
         refresh = action(controls, "toolRefresh");
-        toolBrowse = action(controls, "toolBrowse");
-        repair = action(controls, "toolRepair");
-        version = action(controls, "toolValidate");
+        refresh->setProperty("primary", true);
         toolsLayout->addLayout(controls);
+        auto *inventory = new DashboardTools::AdaptiveSplit("toolSplit", 940);
+        toolsLayout->addWidget(inventory, 1);
         toolModel = new RegistryModel(this, 0);
-        toolProxy = new QSortFilterProxyModel(this);
+        toolProxy = new DashboardTools::ToolFilter(this);
         toolProxy->setSourceModel(toolModel);
-        toolProxy->setFilterKeyColumn(-1);
-        toolProxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
         toolTable = catalog(toolProxy, "toolTable");
-        new DashboardColumns(toolTable, settings, "workspace/toolColumnWidths", {160, 130, 240, 180});
-        toolsLayout->addWidget(toolTable, 3);
-        toolInfo = new DashboardCodeView;
-        toolInfo->setObjectName("toolDetails");
-        toolInfo->setReadOnly(true);
-        toolsLayout->addWidget(toolInfo, 1);
-        useTool = new QPushButton;
-        useTool->setObjectName("toolOpenProductProfile");
-        toolsLayout->addWidget(useTool, 0, Qt::AlignLeft);
+        toolTable->setAlternatingRowColors(false);
+        toolTable->setShowGrid(false);
+        DashboardTools::installStatusIndicators(toolTable);
+        toolTable->verticalHeader()->setDefaultSectionSize(48);
+        toolTable->sortByColumn(0, Qt::AscendingOrder);
+        toolTable->horizontalHeader()->setStretchLastSection(true);
+        new DashboardColumns(toolTable, settings, "workspace/toolInventoryWidths", {175, 128, 150, 165});
+        inventory->addWidget(toolTable);
+        auto *details = new QWidget;
+        details->setObjectName("toolInspector");
+        auto *info = new QVBoxLayout(details);
+        info->setContentsMargins(14, 10, 14, 10);
+        info->setSpacing(12);
+        toolName = heading("toolName");
+        info->addWidget(toolName);
+        toolState = note("toolState");
+        info->addWidget(toolState);
+        toolPath = new QLineEdit;
+        toolPath->setObjectName("toolPath");
+        toolPath->setReadOnly(true);
+        info->addWidget(toolPath);
+        auto *paths = new DashboardControlRow;
+        toolBrowse = action(paths, "toolBrowse");
+        repair = action(paths, "toolRepair");
+        info->addLayout(paths);
+        toolInfo = note("toolDetails");
+        toolInfo->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        info->addWidget(toolInfo);
+        auto *actions = new DashboardControlRow;
+        version = action(actions, "toolValidate");
+        useTool = action(actions, "toolOpenProductProfile");
+        info->addLayout(actions);
+        diagnostics = action(info, "toolDiagnostics");
+        diagnostics->setCheckable(true);
+        evidence = note("toolEvidence");
+        evidence->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        info->addWidget(evidence);
+        evidence->hide();
+        reportsLink = action(info, "toolsReports");
+        reportsLink->hide();
+        connect(diagnostics, &QPushButton::toggled, reportsLink, &QWidget::setVisible);
+        connect(reportsLink, &QPushButton::clicked, this, [this] { emit page->destinationRequested("Evidence"); });
+        connect(diagnostics, &QPushButton::toggled, evidence, &QWidget::setVisible);
+        info->addStretch();
+        inventory->addWidget(scroll(details));
+        inventory->setSizes({690, 355});
+        inventory->restoreState(settings.value("workspace/toolsSplit").toByteArray());
+        connect(inventory, &QSplitter::splitterMoved, this, [this, inventory] {
+            settings.setValue("workspace/toolsSplit", inventory->saveState());
+        });
+        scanStatus = note("toolScanStatus");
+        toolsLayout->addWidget(scanStatus);
         connect(useTool, &QPushButton::clicked, this, [this] {
             const auto row = toolRow();
             if (row < 0 || !*definitions[row].adapter) return;
             const auto adapterId = QString::fromLatin1(definitions[row].adapter);
-            tabs->setCurrentIndex(1);
+            tabs->setCurrentIndex(2);
             for (int index = 0; index < suggestions->count(); ++index) {
                 const auto workload = suggestions->itemData(index).toStringList();
                 if (!workload.isEmpty() && workload.first() == adapterId) {
@@ -1800,32 +1868,65 @@ struct ToolsWorkspace::State : QObject {
         auto *environmentLayout = new QVBoxLayout(environmentPage);
         environmentRead = new QPushButton;
         environmentRead->setObjectName("managedToolchainsRefresh");
-        environmentLayout->addWidget(environmentRead, 0, Qt::AlignLeft);
+        auto *envBar = new DashboardControlRow;
+        environmentTitle = heading("environmentTitle");
+        envBar->addWidget(environmentTitle, 1);
+        environmentRead->setProperty("primary", true);
+        envBar->addWidget(environmentRead);
+        environmentLayout->addLayout(envBar);
+        environmentSummary = note("environmentSummary");
+        environmentSummary->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        environmentSummary->setMargin(16);
+        environmentSummary->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        environmentSummary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        environmentLayout->addWidget(environmentSummary);
+        environmentModel = new RegistryModel(this, 0);
+        auto *proxy = new QSortFilterProxyModel(this);
+        proxy->setSourceModel(environmentModel);
+        environmentTable = catalog(proxy, "environmentTools");
+        environmentTable->setShowGrid(false);
+        environmentTable->setAlternatingRowColors(false);
+        environmentTable->verticalHeader()->setDefaultSectionSize(46);
+        environmentTable->sortByColumn(0, Qt::AscendingOrder);
+        new DashboardColumns(environmentTable, settings, "workspace/environmentWidths", {165, 150, 145, 175, 310});
+        environmentLayout->addWidget(environmentTable, 2);
+        environmentTable->hide();
+        environmentEmpty = new QWidget;
+        environmentLayout->addWidget(environmentEmpty, 1);
+        environmentRaw = action(environmentLayout, "environmentRaw");
+        environmentRaw->setCheckable(true);
+        environmentRaw->hide();
         environmentInfo = new DashboardCodeView;
         environmentInfo->setObjectName("managedToolchainsResult");
         environmentInfo->setReadOnly(true);
         environmentLayout->addWidget(environmentInfo, 1);
+        environmentInfo->hide();
+        connect(environmentRaw, &QPushButton::toggled, environmentInfo, &QWidget::setVisible);
+        connect(environmentInfo, &QPlainTextEdit::textChanged, this, [this] {
+            const auto message = environmentInfo->toPlainText();
+            if (!message.startsWith('{')) environmentSummary->setText(message);
+        });
         connect(environmentRead, &QPushButton::clicked, this, [this] { readManagedEnvironment(); });
 
         auto *editor = new QWidget;
         auto *editorLayout = new QVBoxLayout(editor);
-        binding = note("profileRepositoryBinding");
-        editorLayout->addWidget(binding);
         profileStatus = note("productProfileStatus");
-        editorLayout->addWidget(profileStatus);
         auto *recommendations = new DashboardControlRow;
+        suggestionTitle = heading("suggestionTitle");
+        suggestionTitle->setWordWrap(false);
+        recommendations->addWidget(suggestionTitle);
         suggestions = new DashboardComboBox;
         suggestions->setObjectName("repositoryWorkloadSuggestions");
         recommendations->addWidget(suggestions, 1);
         applySuggestion = action(recommendations, "useRepositoryWorkload");
         editorLayout->addLayout(recommendations);
-        auto *split = new QSplitter(Qt::Horizontal);
-        split->setObjectName("profileEditorSplit");
-        split->setChildrenCollapsible(false);
+        auto *split = new DashboardTools::AdaptiveSplit("profileEditorSplit", 850);
 
         auto *formPage = new QWidget;
         auto *left = new QVBoxLayout(formPage);
-        left->setContentsMargins(0, 0, 0, 0);
+        left->setContentsMargins(8, 8, 8, 8);
+        configureTitle = heading("configureTitle");
+        left->addWidget(configureTitle);
         auto *form = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
         checkList = new DashboardComboBox;
@@ -1845,15 +1946,32 @@ struct ToolsWorkspace::State : QObject {
         selectorLabel = new QLabel;
         selectorLabel->setBuddy(selector);
         form->addRow(selectorLabel, selector);
-        executable = input(form, &executableLabel, "productProfileExecutable", &exeBrowse, "productProfileExecutableBrowse");
-        guide = input(form, &guideLabel, "productProfileOwnerGuide", &guideBrowse, "productProfileOwnerGuideBrowse");
-        dependencies = input(form, &dependencyLabel, "productProfileDependencyRoot", &dependencyBrowse, "productProfileDependencyBrowse");
-        browsers = input(form, &browserLabel, "productProfileBrowserRoot", &browserBrowse, "productProfileBrowserBrowse");
         left->addLayout(form);
+        advanced = action(left, "profileAdvanced");
+        advanced->setCheckable(true);
+        auto *extra = new QWidget;
+        auto *pathsForm = new QFormLayout(extra);
+        pathsForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        pathsForm->setContentsMargins(0, 0, 0, 0);
+        executable = input(pathsForm, &executableLabel, "productProfileExecutable", &exeBrowse, "productProfileExecutableBrowse");
+        guide = input(pathsForm, &guideLabel, "productProfileOwnerGuide", &guideBrowse, "productProfileOwnerGuideBrowse");
+        dependencies = input(pathsForm, &dependencyLabel, "productProfileDependencyRoot", &dependencyBrowse, "productProfileDependencyBrowse");
+        browsers = input(pathsForm, &browserLabel, "productProfileBrowserRoot", &browserBrowse, "productProfileBrowserBrowse");
+        extra->hide();
+        left->addWidget(extra);
+        connect(advanced, &QPushButton::toggled, extra, &QWidget::setVisible);
         auto *edit = new DashboardControlRow;
         update = action(edit, "productProfileStoreCheck");
         remove = action(edit, "productProfileRemoveCheck");
-        blank = action(edit, "productProfileNewCheck");
+        discard = action(edit, "discardCheckChanges");
+        connect(discard, &QPushButton::clicked, this, [this] {
+            if (QMessageBox::question(page, discard->text(),
+                txt("Discard changes to this check?", "Bỏ các thay đổi của phép kiểm này?"),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
+                editCheck();
+                profileStatus->setText(txt("Draft not verified", "Bản nháp chưa xác minh"));
+            }
+        });
         left->addLayout(edit);
         left->addStretch(1);
         auto *loadbar = new DashboardControlRow;
@@ -1863,24 +1981,51 @@ struct ToolsWorkspace::State : QObject {
         save = action(loadbar, "productProfileSave");
         auto *outputPage = new QWidget;
         auto *right = new QVBoxLayout(outputPage);
-        right->setContentsMargins(8, 0, 0, 0);
+        right->setContentsMargins(12, 8, 8, 8);
+        reviewTitle = heading("reviewTitle");
+        right->addWidget(reviewTitle);
+        right->addWidget(profileStatus);
+        review = note("profileReview");
+        review->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        review->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        right->addWidget(scroll(review), 1);
+        profileRaw = action(right, "profileRaw");
+        profileRaw->setCheckable(true);
         previewText = new DashboardCodeView;
         previewText->setObjectName("productProfileResult");
         previewText->setReadOnly(true);
         right->addWidget(previewText, 1);
-        split->addWidget(formPage);
+        previewText->hide();
+        connect(profileRaw, &QPushButton::toggled, previewText, &QWidget::setVisible);
+        split->addWidget(scroll(formPage));
         split->addWidget(outputPage);
-        split->setStretchFactor(0, 1);
-        split->setStretchFactor(1, 1);
+        split->setSizes({565, 435});
         editorLayout->addWidget(split, 1);
         editorLayout->addLayout(loadbar);
-        tabs->addTab(editor, {});
         tabs->addTab(environmentPage, {});
+        tabs->addTab(editor, {});
 
-        connect(toolSearch, &QLineEdit::textChanged, toolProxy, &QSortFilterProxyModel::setFilterFixedString);
+        auto filter = [this] {
+            toolProxy->setCriteria(statusFilter->currentData().toInt(), toolSearch->text());
+            if (!toolTable->currentIndex().isValid()) toolTable->setCurrentIndex(toolProxy->index(0, 0));
+            showTool();
+        };
+        for (auto *button : {advanced, diagnostics, profileRaw, environmentRaw}) {
+            setDashboardDisclosureIcon(button, false);
+            connect(button, &QPushButton::toggled, this, [button](bool expanded) {
+                setDashboardDisclosureIcon(button, expanded);
+            });
+        }
+        refresh->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, Qt::white));
+        environmentRead->setIcon(dashboardOutlineIcon(DashboardGlyph::Layers, Qt::white));
+        connect(toolSearch, &QLineEdit::textChanged, this, filter);
+        connect(statusFilter, &QComboBox::currentIndexChanged, this, filter);
         connect(toolTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { showTool(); });
-        connect(scan, &QPushButton::clicked, this, [this] { refreshTools(true); });
-        connect(refresh, &QPushButton::clicked, this, [this] { refreshTools(true); inspectHistory(); });
+        connect(refresh, &QPushButton::clicked, this, [this] {
+            invalidate();
+            refreshTools(true);
+            inspectHistory();
+        });
         connect(toolBrowse, &QPushButton::clicked, this, [this] { configureTool(false); });
         connect(repair, &QPushButton::clicked, this, [this] { configureTool(true); });
         connect(version, &QPushButton::clicked, this, [this] { validateTool(); });
@@ -1890,17 +2035,13 @@ struct ToolsWorkspace::State : QObject {
         });
         connect(checkList, &QComboBox::currentIndexChanged, this, [this] { editCheck(); });
         connect(suggestions, &QComboBox::currentIndexChanged, this, [this](int index) {
-            applySuggestion->setEnabled(index >= 0);
+            applySuggestion->setEnabled(index >= 0 && !formDirty && !checking);
         });
         connect(applySuggestion, &QPushButton::clicked, this, [this] { useSuggestedWorkload(); });
         for (auto *field : {id, selector->lineEdit(), executable, guide, dependencies, browsers})
             connect(field, &QLineEdit::textEdited, this, [this] { markFormEdited(); });
         connect(adapter, &QComboBox::activated, this, [this] { markFormEdited(); });
         connect(selector, &QComboBox::activated, this, [this] { markFormEdited(); });
-        connect(blank, &QPushButton::clicked, this, [this] {
-            checkList->setCurrentIndex(0);
-            editCheck();
-        });
         connect(update, &QPushButton::clicked, this, [this] { storeCheck(); });
         connect(remove, &QPushButton::clicked, this, [this] { removeCheck(); });
         connect(exeBrowse, &QPushButton::clicked, this, [this] {
@@ -1938,15 +2079,29 @@ struct ToolsWorkspace::State : QObject {
         if (samePath(selected.path, repository.path) && selected.revision == repository.revision && selected.profile == repository.profile)
             return;
         const QString worktreeKey = selected.path + '\n' + selected.revision;
-        if (!selected.path.isEmpty() && !checks.isEmpty())
+        if (!selected.path.isEmpty()) {
             drafts[worktreeKey] = checks;
+            if (formDirty)
+                edits[worktreeKey] = {checkList->currentIndex(), adapter->currentIndex(), id->text(),
+                    selector->currentText(), executable->text(), guide->text(), dependencies->text(), browsers->text()};
+            else edits.remove(worktreeKey);
+        }
         const bool different = !samePath(selected.path, repository.path) || selected.revision != repository.revision;
         selected = repository;
         if (environmentProcess) environmentProcess->cancel();
+        environmentProcess.clear();
+        environmentRead->setEnabled(true);
         environmentInfo->clear();
+        environmentSummary->setText(environmentHint());
+        environmentTable->hide();
+        environmentEmpty->show();
+        environmentRaw->setChecked(false);
+        environmentRaw->hide();
+        environmentModel->setRows({});
         invalidate();
         history = {};
         if (different) {
+            toolErrors.clear();
             const QString key = selected.path + '\n' + selected.revision;
             checks = drafts.value(key);
             if (checks.isEmpty() && !selected.profile.isEmpty())
@@ -1955,13 +2110,39 @@ struct ToolsWorkspace::State : QObject {
             loadProfile(selected.profile);
         }
         refreshBinding();
-        refreshChecks();
+        const auto key = selected.path + '\n' + selected.revision;
+        refreshChecks(edits.contains(key) ? edits.value(key).position : (checks.isEmpty() ? 0 : 1));
+        if (edits.contains(key)) {
+            const auto edit = edits.value(key);
+            adapter->setCurrentIndex(edit.adapter);
+            id->setText(edit.id);
+            selector->setEditText(edit.selector);
+            executable->setText(edit.program);
+            guide->setText(edit.guide);
+            dependencies->setText(edit.dependencies);
+            browsers->setText(edit.browsers);
+            markFormEdited();
+        }
         refreshTools();
         inspectHistory();
     }
 
+    QString environmentHint() const
+    {
+        return selected.path.isEmpty()
+            ? txt("Read the installed inventory, or select a repository to resolve its requirements.",
+                  "Xem danh sách đã cài hoặc chọn kho mã để kiểm tra các yêu cầu.")
+            : txt("Check this repository’s toolchain requirements against this machine.\n\nReview missing tools, versions and executable paths before configuring checks. No workload will run.",
+                  "Đối chiếu yêu cầu toolchain của kho với máy này.\n\nXem công cụ còn thiếu, phiên bản và đường dẫn trước khi cấu hình phép kiểm. Thao tác này không chạy tác vụ.");
+    }
+
     void readManagedEnvironment()
     {
+        environmentTable->hide();
+        environmentEmpty->show();
+        environmentRaw->setChecked(false);
+        environmentRaw->hide();
+        environmentModel->setRows({});
         const auto path = selected.path;
         const auto revision = selected.revision;
         const auto executable = toolchainsClient();
@@ -1985,6 +2166,7 @@ struct ToolsWorkspace::State : QObject {
         command.input = QJsonDocument(QJsonObject{{"version", 1}, {"request", action}}).toJson(QJsonDocument::Compact);
         command.timeoutMs = 85000;
         command.parseJson = true;
+        environmentRead->setEnabled(false);
         environmentInfo->setPlainText(txt("Resolving local toolchains…", "Đang phân giải toolchain cục bộ…"));
         environmentProcess = new DashboardProcess(std::move(command), this);
         connect(environmentProcess, &DashboardProcess::completed, this,
@@ -1992,6 +2174,7 @@ struct ToolsWorkspace::State : QObject {
             process->deleteLater();
             if (environmentProcess != process) return;
             environmentProcess.clear();
+            environmentRead->setEnabled(true);
             if (path != selected.path || revision != selected.revision) return;
             const auto reply = result.json;
             if (result.failure != DashboardCommandResult::Failure::None
@@ -2003,7 +2186,18 @@ struct ToolsWorkspace::State : QObject {
                 return;
             }
             environmentInfo->setPlainText(QString::fromUtf8(QJsonDocument(reply.value("result").toObject()).toJson()));
+            displayEnvironment(reply.value("result").toObject());
         });
+    }
+
+    void displayEnvironment(const QJsonObject &result)
+    {
+        const auto rows = DashboardTools::environmentRows(result, selected.path.isEmpty(), vietnamese);
+        environmentModel->setRows(rows);
+        environmentTable->setVisible(!rows.isEmpty());
+        environmentEmpty->setVisible(rows.isEmpty());
+        environmentRaw->show();
+        environmentSummary->setText(DashboardTools::environmentSummary(rows, vietnamese));
     }
 
     void browseFile(QLineEdit *editor, const QString &title)
@@ -2042,16 +2236,9 @@ struct ToolsWorkspace::State : QObject {
         return current.isValid() ? toolProxy->mapToSource(current).row() : -1;
     }
 
-    bool ready(const ToolDefinition &tool) const
+    DashboardTools::Readiness readiness(const ToolDefinition &tool) const
     {
-        for (const auto &value : checks) {
-            const auto check = value.toObject();
-            const QString identifier = check.value("id").toString();
-            if (check.value("adapter").toString() == tool.adapter &&
-                samePath(check.value("executable").toString(), effective(tool)) && readyChecks.contains(identifier))
-                return true;
-        }
-        return false;
+        return DashboardTools::readiness(checks, readyChecks, tool.adapter, effective(tool));
     }
 
     static QString executionEvidence(const ToolDefinition &tool, const QJsonArray &history, const QJsonArray &checks,
@@ -2109,6 +2296,8 @@ struct ToolsWorkspace::State : QObject {
             toolRead->cancel();
             toolRead->deleteLater();
         }
+        scanStatus->setText(txt("Scanning tools…", "Đang quét công cụ…"));
+        refresh->setEnabled(false);
         if (toolRepository.path != selected.path || toolRepository.revision != selected.revision) {
             toolObservation = {};
             toolObserved = false;
@@ -2167,75 +2356,118 @@ struct ToolsWorkspace::State : QObject {
             request->deleteLater();
             if (request != toolRead) return;
             toolRead.clear();
+            refresh->setEnabled(true);
             if (result.failure != DashboardCommandResult::Failure::None) {
-                toolInfo->setPlainText(txt("Tool discovery could not finish. Scan again to refresh the results.",
-                                           "Không thể dò xong công cụ. Quét lại để làm mới kết quả."));
+                toolObserved = false;
+                toolObservation = {};
+                paintTools();
+                scanStatus->setText(txt("Discovery failed. Rescan to retry.", "Không dò được công cụ. Hãy quét lại."));
                 return;
             }
             toolObservation = std::move(*observed);
             toolObserved = true;
+            lastScan = QTime::currentTime();
+            updateScanTime();
             refreshWorkloads();
             const auto choice = selector->currentText();
             const QSignalBlocker selectorSignals(selector);
-            fillSuggestions(false);
-            selector->setEditText(choice);
+            const bool fresh = !formDirty && checkList->currentIndex() == 0;
+            fillSuggestions(fresh);
+            if (!fresh || !choice.isEmpty()) selector->setEditText(choice);
             paintTools();
         });
-        if (!toolObserved) paintTools();
+        paintTools();
+    }
+
+    void updateScanTime()
+    {
+        if (lastScan.isValid() && !toolRead)
+            scanStatus->setText(txt("Last scan   ·   %1", "Lần quét gần nhất   ·   %1").arg(lastScan.toString("HH:mm:ss")));
     }
 
     void paintTools()
     {
         const int previous = toolRow();
         QList<QStringList> rows;
+        QStringList searchPaths;
+        QList<int> flags;
         for (const auto &tool : definitions) {
             const QString id = QString::fromLatin1(tool.id);
             const QString path = effective(tool);
             const bool hasBinding = !configuredPath(tool).isEmpty();
-            const bool available = !path.isEmpty() || (hasBinding && !toolObservation.automatic.value(id).isEmpty());
             const QString package = packageTool(id);
-            const bool packageInstalled = package.isEmpty() || toolObservation.packages.contains(package);
-            const QString evidence = toolObservation.evidence.value(id);
-            const QString configuration = !hasBinding ? txt("Automatic", "Tự phát hiện")
-                : (path.isEmpty() ? txt("Invalid path", "Đường dẫn không hợp lệ") : txt("Configured", "Đã cấu hình"));
-            rows.append({QString::fromLatin1(tool.name), !toolObserved ? txt("Detecting…", "Đang dò…") : available && packageInstalled
-                            ? txt("Detected", "Đã phát hiện") : txt("Unavailable", "Không khả dụng"),
-                        configuration,
-                        !*tool.adapter ? txt("Separate workflow", "Luồng riêng") :
-                            (ready(tool) ? txt("Ready", "Sẵn sàng") : txt("Unconfirmed", "Chưa xác nhận")),
-                        evidence.isEmpty() ? txt("No run recorded", "Chưa ghi nhận lượt chạy") : evidence,
-                        toolVersion(tool), QDir::toNativeSeparators(path)});
+            const bool missing = !package.isEmpty() && !toolObservation.packages.contains(package);
+            const auto state = readiness(tool);
+            const bool external = !*tool.adapter;
+            const bool detected = toolObserved && !path.isEmpty() && !missing;
+            const bool blocked = !verifiedDraft.isEmpty() && state.ready < state.total;
+            const bool attention = toolObserved && ((!external && (!detected || blocked)) || (hasBinding && path.isEmpty()));
+            flags << ((external ? DashboardTools::ToolFilter::External : 0)
+                      | (detected ? DashboardTools::ToolFilter::Detected : 0)
+                      | (attention ? DashboardTools::ToolFilter::Attention : 0));
+            searchPaths << QDir::toNativeSeparators(path + " " + configuredPath(tool));
+            const auto local = !toolObserved ? (toolRead ? txt("Scanning…", "Đang quét…") : txt("Unknown", "Chưa rõ"))
+                : path.isEmpty() ? (hasBinding ? txt("Invalid path", "Sai đường dẫn") : txt("Not found", "Chưa thấy"))
+                : missing ? (selected.path.isEmpty() ? txt("Runtime only", "Chỉ runtime") : txt("Missing package", "Thiếu gói"))
+                : txt("Detected", "Đã tìm thấy");
+            const auto project = external ? txt("External workflow", "Quy trình riêng")
+                : !exactRevision(selected.revision) ? txt("No revision", "Chưa ghim")
+                : !detected ? txt("Blocked", "Bị chặn")
+                : !state.total ? txt("No checks", "Chưa cấu hình")
+                : !state.matched ? txt("Path mismatch", "Khác đường dẫn")
+                : verifiedDraft.isEmpty() ? txt("Not verified", "Chưa xác minh")
+                : txt("%1/%2 ready", "%1/%2 sẵn sàng").arg(state.ready).arg(state.total);
+            rows.append({QString::fromLatin1(tool.name), toolVersion(tool).isEmpty() ? QStringLiteral("—") : toolVersion(tool),
+                         local, project});
         }
+        toolProxy->setMetadata(searchPaths, flags);
         toolModel->setRows(std::move(rows));
-        const auto index = toolProxy->mapFromSource(toolModel->index(qMax(previous, 0), 0));
-        if (index.isValid())
-            toolTable->setCurrentIndex(index);
+        const auto index = toolProxy->mapFromSource(toolModel->index(previous, 0));
+        toolTable->setCurrentIndex(index.isValid() ? index : toolProxy->index(0, 0));
         showTool();
     }
 
     void showTool()
     {
         const int row = toolRow();
-        toolBrowse->setEnabled(row >= 0);
-        repair->setEnabled(row >= 0);
-        version->setEnabled(row >= 0 && !effective(definitions[row]).isEmpty());
-        useTool->setEnabled(row >= 0 && *definitions[row].adapter && !selected.path.isEmpty());
+        toolBrowse->setEnabled(row >= 0 && !toolRead);
+        repair->setEnabled(row >= 0 && !toolRead);
+        repair->setVisible(row >= 0 && !configuredPath(definitions[row]).isEmpty());
+        version->setEnabled(row >= 0 && !toolRead && !effective(definitions[row]).isEmpty());
+        useTool->setVisible(row >= 0 && *definitions[row].adapter);
+        useTool->setEnabled(exactRevision(selected.revision));
+        toolName->clear();
+        toolState->clear();
+        toolPath->clear();
+        toolPath->setToolTip({});
+        toolPath->setPlaceholderText(txt("No executable found", "Chưa tìm thấy tệp thực thi"));
+        evidence->clear();
         if (row < 0) {
-            toolInfo->setPlainText(txt("Select a local tool to inspect prerequisites and configuration.",
-                                       "Chọn công cụ cục bộ để xem điều kiện và cấu hình."));
+            toolInfo->setText(txt("No matching tools. Try a different filter.", "Không có công cụ phù hợp. Hãy đổi bộ lọc."));
             return;
         }
         const auto &tool = definitions[row];
-        QStringList lines{QString::fromLatin1(tool.name), QDir::toNativeSeparators(effective(tool)),
-                          txt(tool.needs, tool.needsVi)};
-        if (effective(tool).isEmpty() && !configuredPath(tool).isEmpty())
-            lines << txt("The configured path is unavailable. Use Repair path to select an installed copy.",
-                         "Đường dẫn đã cấu hình không khả dụng. Dùng Sửa đường dẫn để chọn công cụ đã cài.")
-                  << QDir::toNativeSeparators(configuredPath(tool));
+        const auto package = packageTool(tool.id);
+        const bool manual = !configuredPath(tool).isEmpty();
+        toolName->setText(QString::fromLatin1(tool.name) + "   " + toolVersion(tool));
+        toolState->setText(toolModel->index(row, 2).data().toString() + "   ·   " +
+                           toolModel->index(row, 3).data().toString() + "\n" +
+                           (package.isEmpty() ? txt("Executable", "Tệp thực thi") : txt("Node.js runtime", "Runtime Node.js"))
+                           + "   ·   " + (manual ? txt("Manual", "Thủ công") : txt("Automatic", "Tự phát hiện")));
+        toolPath->setText(QDir::toNativeSeparators(manual ? configuredPath(tool) : effective(tool)));
+        toolPath->setToolTip(toolPath->text());
+        toolPath->setCursorPosition(0);
+        QStringList lines;
+        if (manual && effective(tool).isEmpty())
+            lines << txt("Choose an installed copy or reset automatic discovery.", "Chọn tệp đã cài hoặc khôi phục tự phát hiện.");
+        if (!package.isEmpty() && !toolObservation.packages.contains(package))
+            lines << txt("Check %1 in the repository’s node_modules. Node.js alone does not supply this package.",
+                         "Kiểm tra %1 trong node_modules của kho. Node.js không bao gồm gói này.").arg(package);
+        lines << txt(tool.needs, tool.needsVi);
         if (!*tool.adapter) {
             lines << txt("Use the repository owner's verified workflow and prerequisites. A Dashboard executable adapter is unavailable.",
                          "Dùng quy trình và các điều kiện đã được chủ kho xác nhận. Dashboard chưa có adapter thực thi cho công cụ này.");
-        } else if (!ready(tool)) {
+        } else if (!readiness(tool).total || readiness(tool).ready < readiness(tool).total) {
             lines << txt("Open Product Profiles to select an owner workload, then validate and preview its exact command.",
                          "Mở Hồ sơ sản phẩm để chọn tác vụ của chủ kho, sau đó xác minh và xem trước lệnh chính xác.");
         }
@@ -2247,7 +2479,9 @@ struct ToolsWorkspace::State : QObject {
         const QString error = toolErrors.value(QString::fromLatin1(tool.id));
         if (!error.isEmpty())
             lines << error;
-        toolInfo->setPlainText(lines.join('\n'));
+        evidence->setText(txt("Execution evidence", "Bằng chứng thực thi") + "\n" +
+            toolObservation.evidence.value(tool.id, txt("No matching run", "Chưa có lượt chạy phù hợp")));
+        toolInfo->setText(lines.join("\n\n"));
     }
 
     void configureTool(bool restore)
@@ -2258,7 +2492,14 @@ struct ToolsWorkspace::State : QObject {
         const auto &tool = definitions[row];
         QString path;
         if (restore) {
-            path = toolObservation.automatic.value(tool.id);
+            const auto detected = toolObservation.automatic.value(tool.id);
+            const QString proposed = detected.isEmpty() ? txt("Not found", "Không tìm thấy") : QDir::toNativeSeparators(detected);
+            if (QMessageBox::question(page, repair->text(),
+                    txt("Remove the manual override?\n\nCurrent: %1\nAutomatic: %2",
+                        "Xóa đường dẫn thủ công?\n\nHiện tại: %1\nTự phát hiện: %2")
+                        .arg(QDir::toNativeSeparators(configuredPath(tool)), proposed),
+                    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+                return;
         } else {
             path = localExecutable(QFileDialog::getOpenFileName(page, txt("Select the installed tool", "Chọn công cụ đã cài"), effective(tool)));
             if (path.isEmpty())
@@ -2361,6 +2602,7 @@ struct ToolsWorkspace::State : QObject {
 
     void refreshWorkloads()
     {
+        const auto current = suggestions->currentData();
         suggestions->clear();
         if (exactRevision(selected.revision)) {
             for (const auto &tool : definitions) {
@@ -2370,16 +2612,18 @@ struct ToolsWorkspace::State : QObject {
             }
         }
         suggestions->setPlaceholderText(txt("Choose a repository workload", "Chọn tác vụ phát hiện từ kho mã"));
-        suggestions->setCurrentIndex(suggestions->count() ? 0 : -1);
+        suggestions->setCurrentIndex(suggestions->count() ? qMax(0, suggestions->findData(current)) : -1);
         suggestions->setEnabled(suggestions->count() > 0);
-        applySuggestion->setEnabled(suggestions->currentIndex() >= 0);
+        applySuggestion->setEnabled(suggestions->currentIndex() >= 0 && !formDirty && !checking);
     }
 
     void refreshBinding()
     {
         refreshWorkloads();
+        binding->setToolTip(QDir::toNativeSeparators(selected.path) + "\n" + selected.revision);
         binding->setText(exactRevision(selected.revision)
-            ? QDir::toNativeSeparators(selected.path) + "  •  " + selected.revision
+            ? QFileInfo(selected.path).fileName() + "    ·    " + selected.revision.left(10) + "    ·    " +
+                txt("Pinned revision", "Commit đã ghim")
             : txt("Select a validated repository and exact revision in Repositories.",
                   "Chọn kho mã đã xác minh và revision chính xác trong Kho mã."));
     }
@@ -2392,10 +2636,20 @@ struct ToolsWorkspace::State : QObject {
     void invalidate()
     {
         verifiedDraft.clear();
+        clearReview();
+        profileStatus->setText(txt("Draft not verified", "Bản nháp chưa xác minh"));
         readyChecks.clear();
         ++profileGeneration;
         checking = false;
         updateActions();
+    }
+
+    void clearReview()
+    {
+        previewText->clear();
+        profileRaw->setChecked(false);
+        review->setText(txt("Choose a suggested workload or enter a check. Add it to the draft, then validate the profile before saving.",
+                            "Chọn tác vụ gợi ý hoặc nhập phép kiểm. Thêm vào bản nháp rồi xác minh hồ sơ trước khi lưu."));
     }
 
     void refreshChecks(int position = 0)
@@ -2414,6 +2668,7 @@ struct ToolsWorkspace::State : QObject {
     {
         if (changingForm)
             return;
+        clearReview();
         const int position = checkList->currentIndex() - 1;
         changingForm = true;
         if (position < 0) {
@@ -2439,8 +2694,10 @@ struct ToolsWorkspace::State : QObject {
     void markFormEdited()
     {
         formDirty = true;
-        invalidProfile(txt("Store the edited check before validating or saving the profile.",
-                           "Lưu phép kiểm đã sửa vào bản nháp trước khi xác minh hoặc lưu hồ sơ."));
+        invalidate();
+        paintTools();
+        invalidProfile(txt("Update the draft or discard edits before switching checks.",
+                           "Cập nhật bản nháp hoặc bỏ chỉnh sửa trước khi chuyển phép kiểm."));
         updateActions();
     }
 
@@ -2449,9 +2706,20 @@ struct ToolsWorkspace::State : QObject {
         const bool bound = exactRevision(selected.revision);
         const bool selectedCheck = checkList->currentIndex() > 0;
         update->setEnabled(bound && !checking);
-        remove->setEnabled(selectedCheck && !checking);
-        checkList->setEnabled(bound && !checking);
-        load->setEnabled(bound && !checking);
+        const bool canSwitch = !checking && !formDirty;
+        for (QWidget *field : QList<QWidget *>{adapter, id, selector, executable, guide, dependencies, browsers,
+                                               exeBrowse, guideBrowse, dependencyBrowse, browserBrowse})
+            field->setEnabled(bound && !checking);
+        discard->setVisible(formDirty);
+        remove->setVisible(selectedCheck);
+        remove->setEnabled(selectedCheck && canSwitch);
+        checkList->setEnabled(bound && canSwitch);
+        checkList->setVisible(!checks.isEmpty());
+        listLabel->setVisible(!checks.isEmpty());
+        load->setEnabled(bound && canSwitch);
+        applySuggestion->setEnabled(canSwitch && suggestions->currentIndex() >= 0);
+        update->setText(selectedCheck ? txt("Update draft", "Cập nhật nháp") : txt("Add to draft", "Thêm vào nháp"));
+        validate->setProperty("primary", true);
         validate->setEnabled(bound && !formDirty && !checks.isEmpty() && !checking);
         preview->setEnabled(bound && !formDirty && selectedCheck && !checks.isEmpty() && !checking);
         save->setEnabled(bound && !formDirty && !verifiedDraft.isEmpty() && !readyChecks.isEmpty() && !checking);
@@ -2474,6 +2742,7 @@ struct ToolsWorkspace::State : QObject {
         const QString ownerGuide = QDir::fromNativeSeparators(guide->text().trimmed());
         if (key.isEmpty() || target.isEmpty() || !identifiers.match(checkId).hasMatch() ||
             !relative.match(ownerGuide).hasMatch() || program.isEmpty() || (position < 0 && checks.size() >= 24)) {
+            advanced->setChecked(true);
             invalidProfile(txt("Select an adapter, selector, existing executable and repository-relative Markdown guide. The limit is 24 checks.",
                                "Chọn adapter, selector, tệp thực thi hiện có và hướng dẫn Markdown tương đối trong repo. Tối đa 24 phép kiểm."));
             return;
@@ -2500,15 +2769,19 @@ struct ToolsWorkspace::State : QObject {
         refreshChecks(position < 0 ? int(checks.size()) : position + 1);
         invalidProfile(txt("Updated the draft. Validate against the committed repository before saving.",
                            "Đã cập nhật bản nháp. Xác minh với commit của kho mã trước khi lưu."));
+        refreshTools();
     }
 
     void removeCheck()
     {
         const int row = checkList->currentIndex() - 1;
-        if (row >= 0) {
+        if (row >= 0 && QMessageBox::question(page, remove->text(),
+                txt("Remove %1 from the draft?", "Bỏ %1 khỏi bản nháp?").arg(checkList->currentText()),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
             checks.removeAt(row);
             invalidate();
             refreshChecks();
+            refreshTools();
         }
     }
 
@@ -2530,7 +2803,8 @@ struct ToolsWorkspace::State : QObject {
         }
         checks = candidate;
         invalidate();
-        refreshChecks();
+        refreshChecks(1);
+        refreshTools();
         invalidProfile(txt("Profile loaded. Use Validate to review current prerequisites.",
                            "Đã đọc hồ sơ. Dùng Xác minh để kiểm tra điều kiện hiện tại."));
     }
@@ -2581,6 +2855,13 @@ struct ToolsWorkspace::State : QObject {
         const auto generation = ++profileGeneration;
         checking = true;
         updateActions();
+        clearReview();
+        review->clear();
+        if (!command) {
+            verifiedDraft.clear();
+            readyChecks.clear();
+            paintTools();
+        }
         invalidProfile(txt("Checking the exact approved source and local prerequisites…",
                            "Đang kiểm tra nguồn chính xác đã duyệt và điều kiện cục bộ…"));
         engine(command ? "Preview" : "Discover", draftPath, request,
@@ -2591,11 +2872,13 @@ struct ToolsWorkspace::State : QObject {
                 if (!error.isEmpty() || response.value("status") != "PASS") {
                     invalidProfile(error.isEmpty() ? response.value("reason").toString() : error);
                     previewText->setPlainText(QString::fromUtf8(QJsonDocument(response).toJson(QJsonDocument::Indented)));
+                    review->setText(txt("Review the check and its local prerequisites.", "Rà soát phép kiểm và các điều kiện cục bộ."));
                     updateActions();
                     return;
                 }
                 const auto result = response.value("result").toObject();
                 previewText->setPlainText(QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Indented)));
+                review->setText(DashboardTools::reviewSummary(result, command, vietnamese));
                 if (command) {
                     invalidProfile(txt("Command preview is ready for review. Execution is authorized in Testing or Benchmark.",
                                        "Có thể rà soát bản xem trước lệnh. Cho phép thực thi trong Kiểm thử hoặc Benchmark."));
@@ -2650,17 +2933,47 @@ struct ToolsWorkspace::State : QObject {
     void applyLanguage(bool vi)
     {
         vietnamese = vi;
-        tabs->setTabText(0, txt("Installed tools", "Công cụ đã cài"));
-        tabs->setTabText(1, txt("Product profile editor", "Soạn hồ sơ sản phẩm"));
-        tabs->setTabText(2, txt("Managed environment", "Môi trường được quản lý"));
+        tabs->setTabText(0, txt("Tools", "Công cụ"));
+        tabs->setTabText(1, txt("Environment", "Môi trường"));
+        tabs->setTabText(2, txt("Product Profiles", "Hồ sơ sản phẩm"));
+        suggestionTitle->setText(txt("Suggested workload", "Tác vụ gợi ý"));
+        configureTitle->setText(txt("1   Configure checks", "1   Cấu hình phép kiểm"));
+        reviewTitle->setText(txt("2   Validate and review", "2   Xác minh và rà soát"));
+        advanced->setText(txt("Advanced paths", "Đường dẫn nâng cao"));
+        discard->setText(txt("Discard edits", "Bỏ chỉnh sửa"));
+        environmentTitle->setText(txt("Local toolchains", "Toolchain cục bộ"));
+        repositoryLink->setText(txt("Repositories", "Kho mã"));
+        reportsLink->setText(txt("Reports & Evidence", "Báo cáo và bằng chứng"));
+        environmentModel->setHeaders({txt("Tool", "Công cụ"), txt("Status", "Trạng thái"), txt("Version", "Phiên bản"),
+                                      txt("Source", "Nguồn"), txt("Executable", "Tệp thực thi")});
+        if (!environmentTable->isHidden())
+            displayEnvironment(QJsonDocument::fromJson(environmentInfo->toPlainText().toUtf8()).object());
+        environmentRaw->setText(txt("Technical response", "Phản hồi kỹ thuật"));
+        profileRaw->setText(environmentRaw->text());
+        diagnostics->setText(txt("Execution evidence", "Bằng chứng thực thi"));
+        if (environmentInfo->toPlainText().isEmpty()) environmentSummary->setText(environmentHint());
+        if (previewText->toPlainText().isEmpty()) clearReview();
+        const QSignalBlocker guard(statusFilter);
+        const int filter = statusFilter->currentIndex();
+        statusFilter->clear();
+        statusFilter->addItem(txt("All tools", "Tất cả công cụ"), 0);
+        statusFilter->addItem(txt("Needs attention", "Cần xử lý"), 1);
+        statusFilter->addItem(txt("Detected", "Đã tìm thấy"), 2);
+        statusFilter->addItem(txt("External workflow", "Quy trình riêng"), 4);
+        statusFilter->setCurrentIndex(qMax(0, filter));
+        statusFilter->setAccessibleName(txt("Tool status", "Trạng thái công cụ"));
+        if (!checking && previewText->toPlainText().isEmpty())
+            profileStatus->setText(formDirty ? txt("Unsaved check changes", "Phép kiểm có thay đổi chưa lưu")
+                : txt("Draft not verified", "Bản nháp chưa xác minh"));
+        toolPath->setAccessibleName(txt("Executable path", "Đường dẫn tệp thực thi"));
+        updateScanTime();
         environmentRead->setText(txt("Resolve environment", "Phân giải môi trường"));
         toolSearch->setPlaceholderText(txt("Filter tool, path or readiness", "Lọc công cụ, đường dẫn hoặc khả năng chạy"));
         toolSearch->setAccessibleName(toolSearch->placeholderText());
-        scan->setText(txt("Scan", "Quét"));
-        refresh->setText(txt("Refresh", "Làm mới"));
-        toolBrowse->setText(txt("Configure…", "Cấu hình…"));
-        repair->setText(txt("Repair path", "Sửa đường dẫn"));
-        version->setText(txt("Validate tool", "Xác minh công cụ"));
+        refresh->setText(txt("Rescan", "Quét lại"));
+        toolBrowse->setText(txt("Choose path…", "Chọn đường dẫn…"));
+        repair->setText(txt("Reset to automatic…", "Khôi phục tự động…"));
+        version->setText(txt("Check version", "Kiểm tra phiên bản"));
         listLabel->setText(txt("Profile checks", "Các phép kiểm"));
         adapterLabel->setText(txt("Supported adapter", "Adapter hỗ trợ"));
         idLabel->setText(txt("Check ID", "ID phép kiểm"));
@@ -2671,18 +2984,16 @@ struct ToolsWorkspace::State : QObject {
         browserLabel->setText(txt("Browser cache", "Trình duyệt cục bộ"));
         for (auto *button : {exeBrowse, guideBrowse, dependencyBrowse, browserBrowse})
             button->setText(txt("Browse…", "Duyệt…"));
-        update->setText(txt("Store check", "Lưu phép kiểm"));
+        updateActions();
         remove->setText(txt("Remove check", "Bỏ phép kiểm"));
-        blank->setText(txt("New check", "Phép kiểm mới"));
         load->setText(txt("Open…", "Mở…"));
         validate->setText(txt("Validate", "Xác minh"));
         preview->setText(txt("Preview command", "Xem trước lệnh"));
         applySuggestion->setText(txt("Use suggestion", "Dùng gợi ý"));
         useTool->setText(txt("Open Product Profiles", "Mở hồ sơ sản phẩm"));
-        save->setText(txt("Save reviewed profile", "Lưu hồ sơ đã rà soát"));
-        toolModel->setHeaders({txt("Tool", "Công cụ"), txt("Installed", "Đã cài"), txt("Configuration", "Cấu hình"),
-                                txt("Workload readiness", "Khả năng chạy"), txt("Execution evidence", "Bằng chứng thực thi"),
-                                txt("Version", "Phiên bản"), txt("Executable", "Tệp thực thi")});
+        save->setText(txt("3   Save and associate…", "3   Lưu và gắn hồ sơ…"));
+        toolModel->setHeaders({txt("Tool", "Công cụ"), txt("Version", "Phiên bản"),
+                               txt("On this device", "Trên máy"), txt("Project", "Dự án")});
         const auto chosen = adapter->currentData().toString();
         const QSignalBlocker adapterBlock(adapter);
         adapter->clear();
@@ -2727,10 +3038,24 @@ struct ToolsWorkspace::State : QObject {
     bool formDirty = false;
 
     RegistryModel *toolModel = nullptr;
-    QSortFilterProxyModel *toolProxy = nullptr;
+    DashboardTools::ToolFilter *toolProxy = nullptr;
     QTableView *toolTable = nullptr;
     QTabWidget *tabs = nullptr;
-    QPlainTextEdit *toolInfo = nullptr;
+    struct Edit {
+        int position, adapter;
+        QString id, selector, program, guide, dependencies, browsers;
+    };
+    QHash<QString, Edit> edits;
+    RegistryModel *environmentModel;
+    QTableView *environmentTable;
+    QWidget *environmentEmpty;
+    QPushButton *repositoryLink, *reportsLink;
+    QTime lastScan;
+    QComboBox *statusFilter;
+    QLineEdit *toolPath;
+    QLabel *toolInfo, *toolName, *toolState, *scanStatus, *evidence;
+    QLabel *configureTitle, *reviewTitle, *review, *suggestionTitle, *environmentTitle, *environmentSummary;
+    QPushButton *diagnostics, *environmentRaw, *profileRaw, *advanced, *discard;
     QPlainTextEdit *previewText = nullptr;
     QLabel *binding = nullptr;
     QLabel *profileStatus = nullptr;
@@ -2754,7 +3079,7 @@ struct ToolsWorkspace::State : QObject {
     QComboBox *checkList = nullptr;
     QComboBox *adapter = nullptr;
     QComboBox *selector = nullptr;
-    QPushButton *scan = nullptr;
+
     QPushButton *refresh = nullptr;
     QPushButton *toolBrowse = nullptr;
     QPushButton *repair = nullptr;
@@ -2765,7 +3090,6 @@ struct ToolsWorkspace::State : QObject {
     QPushButton *browserBrowse = nullptr;
     QPushButton *update = nullptr;
     QPushButton *remove = nullptr;
-    QPushButton *blank = nullptr;
     QPushButton *load = nullptr;
     QPushButton *validate = nullptr;
     QPushButton *preview = nullptr;
@@ -2780,5 +3104,5 @@ ToolsWorkspace::ToolsWorkspace(const DashboardConnection &connection, QSettings 
 ToolsWorkspace::~ToolsWorkspace() = default;
 
 void ToolsWorkspace::setRepository(const WorkspaceRepository &repository) { state_->setRepository(repository); }
-void ToolsWorkspace::showProfiles() { state_->tabs->setCurrentIndex(1); }
+void ToolsWorkspace::showProfiles() { state_->tabs->setCurrentIndex(2); }
 void ToolsWorkspace::retranslate(bool vietnamese) { state_->applyLanguage(vietnamese); }

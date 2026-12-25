@@ -73,6 +73,7 @@ public:
     void retranslate(bool vietnamese);
 
 signals:
+    void destinationRequested(const QString &key);
     void profileSaved(const QString &repository, const QString &profile);
 
 private:
