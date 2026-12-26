@@ -71,7 +71,7 @@ the API call, data or artifact exchange between direct participants. See the
 | `cirnet-silicon` | `ecosystem` | Educational ASIC workflows | RTL-to-ASIC, synthesis/STA/EDA/PDK workflows and verified design artifacts | Project and pinned Toolchains → Silicon → Analyze or LMS references | Protect PDK licenses and sign-off evidence. FPGA owns Lab controller RTL. |
 | `cirnet-ai` | `ecosystem` | Shared AI Agent runtime and MCP | Model adapters, MCP Host/Clients, tool discovery, audit | Domain-owned MCP tool adapters ↔ AI through authorized APIs | No self-granted grade, flash, power, routing or safety authority. |
 
-`cirnet-testing` owns shared agent guidance, distribution and canonical
+`cirnet-devkit` owns shared agent guidance, distribution and canonical
 architecture. The pinned Ecosystem §3 records these responsibilities under
 the repository's former name, `cirnet-rules`. It also assigns independent
 archives to `about-cirnetlab` and GitHub organization configuration and

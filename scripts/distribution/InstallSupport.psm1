@@ -7,7 +7,8 @@ $script:Utf8 = [Text.UTF8Encoding]::new($false, $true)
 $script:BeginMarker = '<!-- CIRNET TOOLKIT BEGIN -->'
 $script:EndMarker = '<!-- CIRNET TOOLKIT END -->'
 $script:ClaudeImport = '@cirnet/AGENTS.md'
-$script:DefaultSkills = 'cirnet-implementation', 'cirnet-debugging', 'cirnet-verification'
+# Format 1 bundles predate configurable defaults.
+$script:Format1DefaultSkills = 'cirnet-implementation', 'cirnet-debugging', 'cirnet-verification'
 
 function Get-CirnetInstallLayout {
     param([string]$Agent, [string]$HomeRoot, [string]$CodexHome)
@@ -306,7 +307,9 @@ function Get-CirnetInstallPlan {
     param([string]$Source, $Layout, [AllowEmptyCollection()][string[]]$Skills, [switch]$CheckPending)
 
     $bundle = Read-CirnetBundle -Source $Source
-    if ($null -eq $Skills) { $Skills = $script:DefaultSkills }
+    if ($null -eq $Skills) {
+        $Skills = if ($bundle.Manifest.format -eq 2) { @($bundle.Manifest.defaultSkills) } else { $script:Format1DefaultSkills }
+    }
     $selected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $Skills) {
         if ($name -cnotmatch '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*$' -or -not $selected.Add($name)) {

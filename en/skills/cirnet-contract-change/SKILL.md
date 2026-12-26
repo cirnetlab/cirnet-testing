@@ -7,7 +7,7 @@ description: Use when evolving a canonical schema, serialization format, protoco
 
 Use for producer-owned data or wire changes. Use API compatibility for HTTP operation semantics.
 
-Apply the internal prerelease retirement policy in `en/docs/compatibility.md` from the approved `cirnet-testing` checkout when the owner selects a single replacement. Keep the canonical shape and retained capabilities. Test retired readers and selectors through explicit rejection cases.
+Apply the internal prerelease retirement policy in `en/docs/compatibility.md` from the approved `cirnet-devkit` checkout when the owner selects a single replacement. Keep the canonical shape and retained capabilities. Test retired readers and selectors through explicit rejection cases.
 
 Minimum inputs: Canonical source and owner, current and proposed formats, selected readers/writers and codegen commands.
 

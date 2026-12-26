@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Discover Dashboard knowledge categories from revision-pinned profiles. Package default Skills from the profile and retain format 1 readers.
+- Keep same-name storage archives distinct across repository namespaces, recover prior Dashboard settings and include production Dashboard inputs in build fingerprints.
 - Rename the repository identity from `cirnet-testing` to `cirnet-devkit`, reusing existing Storage namespaces and reading historical archives without creating parallel data.
 - Consolidate the Rust core into cohesive `core/knowledge`, `core/management` and `core/shared` modules behind one package and one `cirnet-task` entry point.
 - Adopt the Node.js changelog model: the root `CHANGELOG.md` indexes `docs/changelogs/CHANGELOG_V<major>.md` directly.

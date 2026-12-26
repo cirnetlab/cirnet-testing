@@ -5,7 +5,7 @@ description: Dùng khi đặc tả, dựng, kiểm tra, kết xuất, tinh chỉ
 
 # Thiết kế và kiểm chứng mô hình CAD
 
-Đọc `en/rules/cad-engineering.md` từ checkout `cirnet-testing` đã được phê duyệt.
+Đọc `en/rules/cad-engineering.md` từ checkout `cirnet-devkit` đã được phê duyệt.
 Với Skill đã cài, dùng đường dẫn checkout và quyền đọc do người vận hành
 cung cấp để truy cập Rule và `scripts/verify-cad-asset.mjs`. Nếu thiếu Rule,
 báo quy trình CAD ở trạng thái `BLOCKED` và nêu nguồn hoặc quyền truy cập
@@ -37,4 +37,4 @@ phần, dùng từng Skill cho phần tương ứng.
    không khả dụng hoặc chưa chạy, tùy trường hợp.
 
 <!-- source: en/skills/cirnet-cad-engineering/SKILL.md -->
-<!-- source-sha256: e34c0b22dd742ce3b02f495eab254da68096d855fb9f1a98d978814eb1d00e41 -->
+<!-- source-sha256: bcb1f676652fd3cf9b5bef400dace58cf492951d2bdb1e4c30e2ba122c86ccc3 -->

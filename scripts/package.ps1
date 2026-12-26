@@ -4,6 +4,7 @@ param(
     [string]$Source = (Split-Path -Parent $PSScriptRoot),
     [Parameter(Mandatory, ParameterSetName = 'Package')][string]$Output,
     [Parameter(ParameterSetName = 'Package')][string]$Revision,
+    [Parameter(ParameterSetName = 'Package')][ValidatePattern('^[a-z0-9][a-z0-9-]{0,63}\z')][string]$KnowledgeProfile = 'default',
     [Parameter(ParameterSetName = 'Package')][switch]$AllowDirty,
     [Parameter(ParameterSetName = 'Package')][switch]$Apply,
     [Parameter(ParameterSetName = 'Package')][string]$Components,
@@ -16,6 +17,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'shared/Bundle.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'shared/KnowledgeProfile.psm1')
 
 if ($Operational -or $Components) { Import-Module (Join-Path $PSScriptRoot 'distribution/OperationalPackage.psm1') }
 if ($Verify) {
@@ -108,21 +110,28 @@ $versionLine = [Text.Encoding]::UTF8.GetString($versionBytes)
 if (-not $versionLine.EndsWith("`n")) { throw 'VERSION must have one toolkit version line ending in LF.' }
 $version = $versionLine.Substring(0, $versionLine.Length - 1)
 if (-not (Test-CirnetVersion -Version $version)) { throw 'VERSION must have one MAJOR.MINOR.PATCH line ending in LF.' }
-$payload = Get-CirnetPayload -Root $root -SkillRoot 'en/skills'
+$profilePath = "profiles/$KnowledgeProfile/knowledge.tsv"
+$profileBytes = [IO.File]::ReadAllBytes((Resolve-CirnetPath $root $profilePath))
+$profile = ConvertFrom-CirnetKnowledgeProfile ([Text.UTF8Encoding]::new($false, $true).GetString($profileBytes))
+$skillRoot = "$($profile.languages.en)/$($profile.kinds.skills)"
+$payload = Get-CirnetPayload -Root $root -SkillRoot $skillRoot
+foreach ($name in $profile.defaultSkills) {
+    if (!$payload.ContainsKey("skills/$name/SKILL.md")) { throw "Default skill '$name' is absent from the selected profile." }
+}
 $paths = [string[]]@($payload.Keys)
 [Array]::Sort($paths, [StringComparer]::Ordinal)
 
 if (-not $dirty) {
-    $gitSkills = @(Invoke-SourceGit @('ls-tree', '-d', '--name-only', "$head`:en/skills") | Where-Object { $_ -cmatch '^cirnet-' })
+    $gitSkills = @(Invoke-SourceGit @('ls-tree', '-d', '--name-only', "${head}:$skillRoot") | Where-Object { $_ -cmatch '^cirnet-' })
     $packagedSkills = @($paths | ForEach-Object {
         if ($_ -cmatch '^skills/([^/]+)/SKILL\.md\z') { $Matches[1] }
     })
     if ($gitSkills.Count -ne $packagedSkills.Count -or @($gitSkills | Where-Object { $_ -cnotin $packagedSkills }).Count -gt 0) {
         throw 'The checkout skills differ from the selected Git revision.'
     }
-    $tracked = @{ VERSION = $versionBytes }
+    $tracked = @{ VERSION = $versionBytes; $profilePath = $profileBytes }
     foreach ($path in $paths) {
-        $tracked[(Get-CirnetPayloadSourcePath $path)] = $payload[$path]
+        $tracked[(Get-CirnetPayloadSourcePath $path $skillRoot)] = $payload[$path]
     }
     foreach ($relative in $tracked.Keys) {
         $expected = Invoke-SourceGit @('rev-parse', '--verify', '--quiet', '--end-of-options', "$head`:$relative")
@@ -141,7 +150,8 @@ $records = @(
         [ordered]@{ path = $path; sha256 = Get-CirnetPayloadHash -Bytes $payload[$path] }
     }
 )
-$manifest = [ordered]@{ format = 1; version = $version; revision = $head; dirty = $dirty; files = $records }
+$manifest = [ordered]@{ format = 2; version = $version; revision = $head; dirty = $dirty
+    defaultSkills = @($profile.defaultSkills); files = $records }
 $suffixedRevision = $head.Substring(0, 12)
 if ($dirty) { $suffixedRevision += '-dirty' }
 $outputRoot = Resolve-CirnetRoot -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
@@ -149,6 +159,7 @@ $manifestHash = $null
 $name = "cirnet-devkit-$version-$suffixedRevision"
 if ($Components) {
     $sourcePaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(Invoke-SourceGit @('ls-tree', '-r', '--name-only', $head)))
+    if ($profilePath -cnotin $sourcePaths) { $sourcePaths += $profilePath }
     $payload = Get-CirnetOperationalPayload -Root $root -Components $Components -ComponentsSha256 $ComponentsSha256 `
         -SourcePaths $sourcePaths -ToolkitPayload $payload -ToolkitManifest $manifest
     if (-not $dirty) {

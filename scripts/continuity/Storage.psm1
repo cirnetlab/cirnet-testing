@@ -195,6 +195,7 @@ function Get-DashboardLaunchPaths($Repository, $Paths, [string]$LegacySettings) 
     $parent = Split-Path -Parent $Repository.root
     $legacy = @(
         if ($LegacySettings) { $LegacySettings }
+        $Paths.previousSettings
         Join-Path $Paths.root 'cirnet-testing-storage/dashboard/dashboard.ini'
         foreach ($base in @($Paths.root, $parent, (Join-Path $parent 'Branch')) | Select-Object -Unique) {
             foreach ($name in @('cirnet-devkit','cirnet-testing','cirnet-rules')) {
@@ -254,13 +255,33 @@ function Invoke-DashboardSettingsSession($Repository, [string]$LegacySettings) {
     finally { $lease.Dispose() }
 }
 
+function Read-DashboardTransferSettings($Paths) {
+    $settings = Get-StorageFile $Paths.settings 4MB
+    if ($settings) {
+        $settings.path = $Paths.settings
+        return $settings
+    }
+    $previous = @(foreach ($path in $Paths.previousSettings) {
+        $path = Resolve-CirnetRoot $path
+        $file = Get-StorageFile $path 4MB
+        if ($file) {
+            $file.path = $path
+            $file
+        }
+    })
+    if (@($previous | ForEach-Object hash | Select-Object -Unique).Count -gt 1) {
+        throw 'Prior Dashboard settings conflict. Resolve the source in Dashboard before transferring it.'
+    }
+    if ($previous.Count) { return $previous[0] }
+}
+
 function Get-DashboardTransfer($Source, $Destination, [switch]$KeepDashboardSettings) {
     if ($Source -and $Source.settings -ceq $Destination.settings) { return }
-    $to = Get-StorageFile $Destination.settings 4MB
-    $from = if (!$KeepDashboardSettings) { Get-StorageFile $Source.settings 4MB }
+    $to = if (!$KeepDashboardSettings) { Read-DashboardTransferSettings $Destination }
+    $from = if (!$KeepDashboardSettings) { Read-DashboardTransferSettings $Source }
     $conflict = $from -and $to -and $from.hash -cne $to.hash
     @{
-        source = if ($Source) { $Source.settings }; destination = $Destination.settings
+        source = if ($from) { $from.path } elseif ($Source) { $Source.settings }; destination = $Destination.settings
         sourceSha256 = if ($from) { $from.hash }; destinationSha256 = if ($to) { $to.hash }
         bytes = if ($from) { $from.bytes.Length } else { 0 }
         decision = if ($KeepDashboardSettings) { 'keep-destination' } elseif ($conflict) { 'conflict' }
@@ -345,45 +366,55 @@ function Backup-StorageFile([string]$Path, [string]$Sha256) {
 }
 
 function Get-StorageTransfer($Repository, $Config, [string]$Action, [string]$Area, [string]$Item, [string]$TargetRoot) {
+    $owner = Get-CirnetRepositoryId $Repository
+    $aliases = if ($owner -ceq 'cirnet-devkit') { @($owner,'cirnet-testing','cirnet-rules') } else { @($owner) }
+    $namespace = ''
+    if ($Item -cmatch '^([a-z0-9-]+)/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,95})\z') {
+        $namespace = $Matches[1]
+        $Item = $Matches[2]
+        if ($namespace -cnotin $aliases) { throw 'Storage item namespace differs from the selected repository.' }
+    }
     if ($Area -ceq 'artifacts') {
         if ($Item -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$') { throw 'Select one artifact directory name.' }
     } else { Assert-ContinuityId $Item }
-    $owner = Get-CirnetRepositoryId $Repository
     $archive = Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$owner/$Area/$Item"
-    $live = Resolve-CirnetPath (Get-CirnetStorageNamespace $Repository $Config $Area) $Item
+    $live = if ($Action -cne 'Restore' -and $Area -cne 'artifacts') {
+        Resolve-CirnetPath (Get-CirnetStorageNamespace $Repository $Config $Area) $Item
+    }
     $target = if ($TargetRoot) { Resolve-CirnetStorageBase $Repository $TargetRoot } else { $Config.root }
     if ($Action -ceq 'Archive' -and $TargetRoot) { throw 'Archive uses the selected storage root.' }
     $source = $live
     $destination = $archive
-    if (![IO.Directory]::Exists($source) -and $Area -ceq 'artifacts' -and $owner -ceq 'cirnet-devkit') {
-        foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
-            $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/$legacyId/$Item"
-            if ([IO.Directory]::Exists($legacy)) { $source = $legacy; break }
-        }
-    }
-    if ($Action -ceq 'Restore' -and ![IO.Directory]::Exists($archive) -and $owner -ceq 'cirnet-devkit') {
-        foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
-            $legacy = Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$legacyId/$Area/$Item"
-            if ([IO.Directory]::Exists($legacy)) { $archive = $legacy; break }
-        }
+    if ($Action -ceq 'Restore' -or $Area -ceq 'artifacts') {
+        $choices = @(foreach ($candidate in $aliases) {
+            if ($namespace -and $candidate -cne $namespace) { continue }
+            $path = if ($Action -ceq 'Restore') {
+                Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$candidate/$Area/$Item"
+            } else { Resolve-CirnetPath $Config.root ".cirnet-build-output/$candidate/$Item" }
+            if ([IO.Directory]::Exists($path)) { @{ namespace=$candidate; path=$path } }
+        })
+        if ($choices.Count -gt 1) { throw "Storage item '$Item' is ambiguous. Select its namespace explicitly." }
+        if (!$choices.Count) { throw "Storage item '$Item' is unavailable in the selected namespace." }
+        $namespace = $choices[0].namespace
+        if ($Action -ceq 'Restore') { $archive = $choices[0].path }
+        else { $source = $choices[0].path }
+    } elseif ($namespace) {
+        throw 'Namespace-qualified selection applies to archives and artifacts.'
     }
     if ($Action -cne 'Archive') {
         if ($Action -ceq 'Restore') { $source = Resolve-CirnetPath $archive 'payload' }
         $targetConfig = @{ root = $target; source = $Config.source }
-        $namespace = Get-CirnetStorageNamespace $Repository $targetConfig $Area
-        $sourceOwner = Split-Path (Split-Path $source -Parent) -Leaf
-        if ($Action -ceq 'Migrate' -and $sourceOwner -cin @('cirnet-testing', 'cirnet-rules') -and
-            (Split-Path $namespace -Leaf) -ceq 'cirnet-devkit') {
-            if ([IO.Directory]::Exists($namespace)) { throw 'The destination already uses the canonical DevKit namespace.' }
-            $namespace = Resolve-CirnetPath (Split-Path $namespace -Parent) $sourceOwner
-        }
-        $destination = Resolve-CirnetPath $namespace $Item
+        $destinationRoot = if ($Action -ceq 'Migrate' -and $Area -ceq 'artifacts') {
+            Resolve-CirnetPath $target ".cirnet-build-output/$namespace"
+        } else { Get-CirnetStorageNamespace $Repository $targetConfig $Area }
+        $destination = Resolve-CirnetPath $destinationRoot $Item
     }
     if ((Test-ContinuityInside $source $destination) -or (Test-ContinuityInside $destination $source)) {
         throw 'The source and destination storage paths overlap.'
     }
     if (Test-Path -LiteralPath $destination) { throw "The destination already exists: $destination" }
-    @{ source = $source; destination = $destination; target = $target; archive = $archive; owner = $owner }
+    @{ source = $source; destination = $destination; target = $target; archive = $archive; owner = $owner
+        item = $Item; namespace = $namespace }
 }
 
 function Get-StorageTransferPlan($Repository, $Paths, [string]$Action, [string]$Area, [string]$Item) {
@@ -419,6 +450,7 @@ function Get-StorageTransferPlan($Repository, $Paths, [string]$Action, [string]$
         @{
             tree = $tree; lock = $lock; heldLock = $heldLock
             plan = [ordered]@{ action = $Action; area = $Area; item = $Item; repository = $Paths.owner
+                namespace = $Paths.namespace
                 source = $Paths.source; destination = $Paths.destination; bytes = $tree.bytes
                 entries = $tree.rows.Count; sha256 = $seal; dependencies = $dependencies; integrity = 'PASS' }
         }
@@ -464,17 +496,13 @@ function Get-StorageItems($Repository, $Config, [string]$Operation, [string]$Are
             }
         }
         default {
-            $primary = Get-CirnetStorageNamespace $Repository $Config $Area
-            $primary
             if ($Area -ceq 'artifacts' -and $owner -ceq 'cirnet-devkit') {
-                foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
-                    $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/$legacyId"
-                    if ($legacy -cne $primary -and [IO.Directory]::Exists($legacy)) { $legacy }
+                foreach ($namespace in @($owner,'cirnet-testing','cirnet-rules')) {
+                    Resolve-CirnetPath $Config.root ".cirnet-build-output/$namespace"
                 }
-            }
+            } else { Get-CirnetStorageNamespace $Repository $Config $Area }
         }
     })
-    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $rows = [Collections.Generic.List[object]]::new()
     $scanned = $excluded = $eligible = 0
     $partial = $false
@@ -486,7 +514,6 @@ function Get-StorageItems($Repository, $Config, [string]$Operation, [string]$Are
         if ($directories.Count -gt 4096) { $partial = $true }
         foreach ($entry in ($directories | Select-Object -First 4096 | Sort-Object Name -CaseSensitive)) {
             if (++$scanned -gt 4096 -or $budget -le 0) { $partial = $true; break catalog }
-            if (!$seen.Add($entry.Name)) { continue }
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { $excluded++; continue }
             $state = ''
             try {
@@ -517,7 +544,10 @@ function Get-StorageItems($Repository, $Config, [string]$Operation, [string]$Are
                 $path = Resolve-CirnetPath $location $entry.Name
                 if ($eligible++ -lt $Offset) { continue }
                 if ($rows.Count -eq 80) { $next = $Offset + $rows.Count; break catalog }
-                $rows.Add([ordered]@{ id = $entry.Name; path = $path; state = $state })
+                $namespace = if ($Operation -ceq 'Restore') { Split-Path (Split-Path $location -Parent) -Leaf }
+                    elseif ($Area -ceq 'artifacts' -and $Operation -cne 'Cleanup') { Split-Path $location -Leaf }
+                $selection = if ($namespace) { "$namespace/$($entry.Name)" } else { $entry.Name }
+                $rows.Add([ordered]@{ id=$entry.Name; repository=$owner; namespace=$namespace; selection=$selection; path=$path; state=$state })
             }
             catch { $excluded++ }
         }
@@ -666,14 +696,15 @@ function Invoke-CirnetStorageOperation {
         }
         if ($Action -ceq 'Cleanup') { $plan = Remove-StorageStage $config.root $Item }
         else {
-            $transfer = Get-StorageTransferPlan $Repository $paths $Action $Area $Item
+            $paths = Get-StorageTransfer $Repository $config $Action $Area $Item $TargetRoot
+            $transfer = Get-StorageTransferPlan $Repository $paths $Action $Area $paths.item
             $plan = $transfer.plan
         }
         $fingerprint = Get-ContinuityValueHash $plan
         if ($ConfirmChange) {
             if ($ExpectedPreview -cne $fingerprint) { throw 'The storage operation preview changed. Inspect it again.' }
             if ($Action -ceq 'Cleanup') { [IO.Directory]::Delete($plan.source, $true) }
-            else { Complete-StorageTransfer $paths $transfer $Action $Area $Item }
+            else { Complete-StorageTransfer $paths $transfer $Action $Area $paths.item }
         }
         @{ plan = $plan; fingerprint = $fingerprint; applied = $ConfirmChange.IsPresent }
     }

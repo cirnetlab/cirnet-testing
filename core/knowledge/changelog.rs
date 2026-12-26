@@ -150,10 +150,7 @@ pub(super) fn check(
         }
     }
     if major_files.is_empty() {
-        fail(
-            root,
-            "expected at least one major-version changelog".into(),
-        );
+        fail(root, "expected at least one major-version changelog".into());
     }
     for path in files.iter().map(PathBuf::as_path).chain([root]) {
         if checker

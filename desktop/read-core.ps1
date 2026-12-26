@@ -20,6 +20,7 @@ $scripts = Join-Path $rules 'scripts'
 Import-Module (Join-Path $scripts 'continuity/Repository.psm1')
 Import-Module (Join-Path $scripts 'continuity/Checkpoint.psm1')
 Import-Module (Join-Path $scripts 'shared/ControlledProcess.psm1')
+Import-Module (Join-Path $scripts 'shared/KnowledgeProfile.psm1')
 $encoding = [Text.UTF8Encoding]::new($false, $true)
 $options = @{}
 $engineRevision = $Revision
@@ -347,9 +348,25 @@ $referenceAliases = @{
     'skills/cirnet-repository-structure/SKILL.md' = 'structure-skill'
     'skills/cirnet-documentation-sync/SKILL.md' = 'documentation-skill'
 }
-$referenceNavigationIndexes = @('en/skills/README.md', 'vi/skills/README.md')
-$referenceRoots = @('AGENTS.md', 'vi/AGENTS.md', 'en/policies', 'vi/policies',
-    'en/rules', 'vi/rules', 'en/skills', 'vi/skills', 'en/docs', 'vi/docs')
+$knowledgeProfile = $null
+
+function Get-KnowledgeProfile {
+    if ($script:knowledgeProfile) { return $script:knowledgeProfile }
+    $explicit = $options.Contains('knowledgeProfile')
+    $id = if ($explicit) { $options['knowledgeProfile'] } else { 'default' }
+    if ($id -isnot [string] -or $id -cnotmatch '^[a-z0-9][a-z0-9-]{0,63}\z') { throw 'Select a valid knowledge profile ID.' }
+    $path = "profiles/$id/knowledge.tsv"
+    $tree = Invoke-ContinuityGit $Repository @('ls-tree','-z',$Revision,'--',$path)
+    if (!$tree.Text -and !$explicit) {
+        $script:knowledgeProfile = @{ languages=[ordered]@{en='en';vi='vi'}; kinds=[ordered]@{
+            policies='policies'; rules='rules'; skills='skills'; docs='docs' } }
+    } elseif ($tree.Text -cnotmatch '^100(?:644|755) blob [a-f0-9]{40,64}\t[^\x00]+\x00\z') {
+        throw "Knowledge profile '$id' is unavailable or invalid at local revision '$Revision'."
+    } else {
+        $script:knowledgeProfile = ConvertFrom-CirnetKnowledgeProfile (Read-Blob $path).text
+    }
+    $script:knowledgeProfile
+}
 
 function Get-ReferenceTitle([string]$Name) {
     $words = (($Name -creplace '^cirnet-', '') -replace '[-_]+', ' ').Trim()
@@ -360,21 +377,31 @@ function Get-ReferenceTitle([string]$Name) {
     })
 }
 
-function Test-ReferencePath([string]$Path) {
-    return $Path -cin @('AGENTS.md','vi/AGENTS.md') -or
-        ($Path -cmatch '^(?:en|vi)/(?:policies|rules|skills|docs)/(?:[^/\\:\p{C}]+/)*[^/\\:\p{C}]+\.[mM][dD]\z' -and
-         $Path -cnotmatch '(?:^|/)\.\.?(?:/|$)')
-}
-
-function Read-TechnicalReferences([string[]]$Paths = $referenceRoots) {
+function Read-TechnicalReferences([string[]]$Paths) {
+    $profile = Get-KnowledgeProfile
+    $languages = $profile.languages
+    if (!$Paths) {
+        $Paths = @('AGENTS.md', "$($languages.vi)/AGENTS.md") + @(foreach ($root in $languages.Values) {
+            foreach ($relative in $profile.kinds.Values) { "$root/$relative" }
+        })
+    }
     $tree = Invoke-ContinuityGit $Repository (@('ls-tree','-r','-l','-z',$Revision,'--') + $Paths)
     foreach ($record in (Get-GitRecords $tree)) {
         if ($record -cnotmatch '(?s)^100(?:644|755) blob ([a-f0-9]{40,64}) +(\d+)\t(.+)\z') { continue }
         $oid, $size, $path = $Matches[1], [long]$Matches[2], $Matches[3]
-        if (!(Test-ReferencePath $path)) { continue }
-        $language = if ($path.StartsWith('vi/', [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
-        $key = if ($path -ceq 'AGENTS.md') { $path } else { $path.Substring(3) }
-        $category = if ($key -ceq 'AGENTS.md') { 'instructions' } else { $key.Split('/')[0] }
+        if ($path -cnotmatch '^(?:[^/\\:\p{C}]+/)*[^/\\:\p{C}]+\.[mM][dD]\z' -or
+            $path -cmatch '(?:^|/)\.\.?(?:/|$)') { continue }
+        $language = if ($path.StartsWith("$($languages.vi)/", [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
+        $key = if ($path -ceq 'AGENTS.md') { $path }
+            elseif ($path.StartsWith("$($languages[$language])/", [StringComparison]::Ordinal)) { $path.Substring($languages[$language].Length + 1) }
+            else { continue }
+        $kind = if ($key -ceq 'AGENTS.md') { 'instructions' } else {
+            foreach ($name in $profile.kinds.Keys) {
+                if ($key.StartsWith("$($profile.kinds[$name])/", [StringComparison]::Ordinal)) { $name; break }
+            }
+        }
+        if (!$kind) { continue }
+        $category = $kind
         $legacy = if ($key -ceq 'AGENTS.md') { 'AGENTS.md' } elseif ($key -cin $referenceAliases.Keys) { $referenceAliases[$key] }
         $id = if ($legacy) { if ($language -ceq 'vi') { "vi-$legacy" } else { $legacy } } else { "reference:$path" }
         $parts = $key.Split('/')
@@ -388,25 +415,28 @@ function Read-TechnicalReferences([string[]]$Paths = $referenceRoots) {
             $groups[-1]
         } else { Get-ReferenceTitle ([IO.Path]::GetFileNameWithoutExtension($path)) }
         @{ id=$id; key=$key; title=$title; path=$path; category=$category; language=$language;
-           available=$true; groups=$groups; oid=$oid; size=$size; navigationIndex=($path -cin $referenceNavigationIndexes) }
+           available=$true; groups=$groups; oid=$oid; size=$size
+           navigationIndex=($key -ceq "$($profile.kinds.skills)/README.md") }
     }
 }
 
 function Resolve-ReferenceDocument([string]$Id) {
+    $languages = (Get-KnowledgeProfile).languages
     if ($Id.StartsWith('reference:', [StringComparison]::Ordinal)) {
         $path = $Id.Substring(10)
     } elseif ($Id -cin @('AGENTS.md', 'vi-AGENTS.md')) {
-        $path = if ($Id -ceq 'AGENTS.md') { 'AGENTS.md' } else { 'vi/AGENTS.md' }
+        $path = if ($Id -ceq 'AGENTS.md') { 'AGENTS.md' } else { "$($languages.vi)/AGENTS.md" }
     } else {
         $lang = if ($Id.StartsWith('vi-', [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
         $alias = if ($lang -ceq 'vi') { $Id.Substring(3) } else { $Id }
         $path = $null
         foreach ($key in $referenceAliases.Keys) {
-            if ($alias -ceq $referenceAliases[$key]) { $path = "$lang/$key"; break }
+            if ($alias -ceq $referenceAliases[$key]) { $path = "$($languages[$lang])/$key"; break }
         }
         if (!$path) { return }
     }
-    if (!(Test-ReferencePath $path)) { throw 'Reference is outside the approved documentation scope.' }
+    if ($path -cnotmatch '^(?:[^/\\:\p{C}]+/)*[^/\\:\p{C}]+\.[mM][dD]\z' -or
+        $path -cmatch '(?:^|/)\.\.?(?:/|$)') { throw 'Reference is outside the approved documentation scope.' }
     $row = Read-TechnicalReferences @($path) | Where-Object { $_.path -ceq $path -and $_.id -ceq $Id } | Select-Object -First 1
     if (!$row) { throw "Reference '$path' is unavailable at local revision '$Revision'." }
     $row.path

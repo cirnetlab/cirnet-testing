@@ -54,4 +54,4 @@ sửa, artifact được bảo vệ, bước migration, kết quả kiểm chứ
 Ví dụ: Chỉ di chuyển nguồn của binding sinh tự động sau khi tìm generator và mọi consumer. Sinh lại output bằng lệnh của owner.
 
 <!-- source: en/skills/cirnet-repository-structure/SKILL.md -->
-<!-- source-sha256: 8560499c6bd6dd2e7981d13bc05615b8db08787a39d66b0d2e2a0062c370c063 -->
+<!-- source-sha256: 45f4482c6421ca4ff380d37b211b39ef54fb335420aeabcc39e4243d13e3e4e6 -->

@@ -32,4 +32,4 @@ Interceptor thử lại cả thao tác ghi không idempotent. Nêu tình huống
 dụng lặp và nơi gọi bị ảnh hưởng.
 
 <!-- source: en/skills/cirnet-code-review/SKILL.md -->
-<!-- source-sha256: 8293a729c64be48061a0888c94fc53eb681c62e7d730653b129eb709851016ff -->
+<!-- source-sha256: 7e3e41e63d9643bed0ab4557ac20d01a0c75056a761978bb470e89772640805f -->

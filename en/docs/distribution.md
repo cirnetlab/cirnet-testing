@@ -67,11 +67,11 @@ For evidence of actual Agent discovery, follow [setup](setup.md).
 ## Qualify the Windows operational package
 
 The operational composition adds the Windows x64 Dashboard, Task Engine,
-local bridge, Rules and verification entrypoints to the existing format 1
-toolkit bundle. Current operational packages include the Development Plan and
-independent verification CLIs. Newly created archives use the
-`cirnet-testing-` prefix. Previously unpacked format 1 packages are verified
-by manifest and content. Use a trusted reviewed checkout and the local component
+local bridge, Rules and verification entrypoints to the toolkit bundle.
+Current archives use the `cirnet-devkit-` prefix and format 2. Readers accept
+format 1, including its original Backlog notice paths. The containing
+manifest must cover exactly one complete notice layout. Format 2 toolkit
+bundles record default Skills from the selected source profile. Use a trusted reviewed checkout and the local component
 staging directory. Its components.json pins the Git revision, format, platform,
 toolchain, source fingerprints, build evidence hashes and SHA-256 of each
 approved runtime or notice file. Get-CirnetOperationalBuildIdentity in the
@@ -127,7 +127,7 @@ revision, and SHA-256. **Refresh** reloads from the same pinned revision.
 ## Task Continuity
 
 Run `scripts/task-continuity.ps1` and its modules with PowerShell 7 from an
-approved `cirnet-testing` checkout at a reviewed revision. The installed bundle
+approved `cirnet-devkit` checkout at a reviewed revision. The installed bundle
 supplies the baseline and Skills. Grant separate read access to the checkout.
 Set `Repository` to the owning worktree root and use the current
 `AgentFamily` (`codex` or `claude-code`). Use the original lowercase
@@ -209,7 +209,7 @@ snapshot. Its `snapshots/<checkpoint-id>/` directory contains `task.md`,
 #### Dashboard settings
 
 The Dashboard, both launchers and the Storage CLI resolve the same directory,
-`<root>/.cirnet/storage-archives/cirnet-testing/dashboard/`. Qt saves preferences in
+`<root>/.cirnet/storage-archives/cirnet-devkit/dashboard/`. Qt saves preferences in
 `dashboard.ini`. Appearance and language are shared, and filters, connection
 details and local tool bindings are scoped to the launch worktree. The
 root-local `storage.json` holds the repository discovery preference.
@@ -361,9 +361,9 @@ Exercise combined native Superpowers recovery separately.
 
 ### Resolve a managed toolchain environment
 
-Use the verified `cirnetlab/cirnet-toolchains` checkout from the [Repository Registry](development-management.md#resolve-local-references). From that checkout, install the client through `Setup.ps1` or `bash ./setup.sh --auto`. Dashboard and managed verification reuse the saved client after checking its SHA-256. For a custom state root, set `CIRNET_TOOLCHAINS_ROOT` before starting Dashboard. To select a reviewed executable explicitly, set `CIRNET_TOOLCHAINS_EXE` and pin its lowercase SHA-256 with `CIRNET_TOOLCHAINS_SHA256`. Set `CIRNET_TESTING_MANAGED_TOOLS=1` to use Toolchains for independent verification. The verifier retains owner-approved checks and exact revisions, validates the selected tool binaries and entry points, and records the activated environment in provenance. In **Tools & Environments**, open **Environment** and select **Resolve environment**. The tab displays the active repository's resolution or the installed inventory when a repository has not been selected. The status chips show counts from the current Toolchains response. Expand **Technical response** to inspect that response. Focus a panel divider and use the arrow keys to resize its panes.
+Use the verified `cirnetlab/cirnet-toolchains` checkout from the [Repository Registry](development-management.md#resolve-local-references). From that checkout, install the client through `Setup.ps1` or `bash ./setup.sh --auto`. Dashboard and managed verification reuse the saved client after checking its SHA-256. For a custom state root, set `CIRNET_TOOLCHAINS_ROOT` before starting Dashboard. To select a reviewed executable explicitly, set `CIRNET_TOOLCHAINS_EXE` and pin its lowercase SHA-256 with `CIRNET_TOOLCHAINS_SHA256`. Set `CIRNET_TESTING_MANAGED_TOOLS=1` to use Toolchains for independent verification. The verifier retains owner-approved checks and exact revisions, validates the selected tool binaries and entry points, and records the activated environment in provenance. In **Tools & Environments**, open **Environment Overview** and select **Resolve environment**. The tab displays the active repository's resolution or the installed inventory when a repository has not been selected. The status chips show counts from the current Toolchains response. Expand **Technical response** to inspect that response. Focus a panel divider and use the arrow keys to resize its panes.
 
-In **Tools**, use **Rescan** to update discovery and history. Search by name, version or path. A detected runtime may still lack the project's packages. Select a tool to inspect the executable, check its version or review a reset to automatic detection. External workflows follow the repository owner's instructions.
+In **Toolchains & Dependencies**, use **Rescan** to update discovery and history. Search by name, version or path. A detected runtime may still lack the project's packages. Select a tool to inspect the executable, check its version or review a reset to automatic detection. External workflows follow the repository owner's instructions.
 
 In **Product Profiles**, select a workload and review **Advanced paths**. Add or update the check in the draft before switching checks, or discard the current edits. Drafts stay in memory by repository and revision. Validate the profile and review individual check availability. Preview the selected command before saving and associating the profile. Editing a check invalidates previous validation. Run workloads in **Testing** or **Benchmark** and inspect results in **Reports & Evidence**.
 
@@ -582,7 +582,7 @@ both families, see the [acceptance criteria](task-continuity.md#11-verification-
 Use the owner's instructions and the approved worktree to identify required
 checks. Inspect dependencies, side effects, command identity, working directory
 and output allocation before execution. The following tools run from an
-approved `cirnet-testing` checkout and produce local summaries. Owner commands
+approved `cirnet-devkit` checkout and produce local summaries. Owner commands
 still run through their own workflow or the existing Task Continuity runner.
 
 Controlled measurement on Windows and Ubuntu supervises the launched

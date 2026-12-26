@@ -51,9 +51,32 @@ sách chuẩn ngay cả khi đã cài nội dung Skill.
 Để cài Skill giao diện không gian làm việc kỹ thuật cùng bộ mặc định, đưa
 ba tên mặc định và `cirnet-engineering-workspace-ui` vào `$skills` rồi dùng
 cùng các lệnh trên. Cung cấp cho phiên Agent đường dẫn và quyền đọc một
-checkout `cirnet-testing` đã duyệt. Bundle cung cấp nội dung Skill. Rule UI
+checkout `cirnet-devkit` đã duyệt. Bundle cung cấp nội dung Skill. Rule UI
 chuẩn tại `en/rules/engineering-workspace-ui.md` nằm trong checkout, nên cần
 quyền đọc nguồn đó để áp dụng Skill.
+
+### Cấu hình khám phá tri thức
+
+Sửa `profiles/default/knowledge.tsv` để đổi hồ sơ mặc định. Để dùng hồ sơ khác,
+thêm `profiles/<id>/knowledge.tsv` và chọn `--profile <id>` trong `check-docs`,
+`-KnowledgeProfile <id>` khi đóng gói hoặc `knowledgeProfile` trong hồ sơ JSON
+hiện có của Dashboard. Dashboard đọc commit đã chọn. Commit tài liệu mới để
+thư viện tham chiếu của revision đó hiển thị chúng.
+
+Hồ sơ phân cách bằng tab bắt đầu bằng `version` và `1`, tiếp theo là dòng
+`languages` có hai thư mục tiếng Anh và tiếng Việt tương đối từ gốc kho.
+Mỗi dòng `kind` khai báo ID danh mục và đường dẫn tương đối từ các thư mục
+ngôn ngữ. Dòng `default-skill` chọn một Skill được cài theo tên. Manifest
+bundle ghi tập Skill cài mặc định. Skill vẫn phải có metadata `SKILL.md` hợp
+lệ. Hook trong registry là tài liệu chỉ đọc. Đăng ký hook không cấp quyền
+thực thi. Dùng quy trình rà soát lệnh hiện có để cấp quyền chạy phép kiểm.
+
+Để dùng Storage được quản lý trong checkout ngoài CIRNET, chủ sở hữu có thể
+chạy `git config --local cirnet.storageIdentity origin-v1` trong checkout đó.
+DevKit dùng chính xác origin HTTPS đã cấu hình cục bộ để tạo namespace.
+Dùng origin không chứa thông tin xác thực và giữ nguyên cách viết khi chuyển
+worktree. Đổi origin sẽ đổi namespace. Cài đặt cục bộ không cấp quyền với
+worktree khác và không đổi các ID CIRNET hiện có.
 
 | Agent | Đích baseline user | Thư mục skill user |
 | --- | --- | --- |
@@ -127,4 +150,4 @@ Dùng [plugin Superpowers chính thức](https://github.com/obra/superpowers) qu
 
 
 <!-- source: en/docs/setup.md -->
-<!-- source-sha256: 6ed311fe62efd93286f1a6f4ac70ec91dbaf7a1a73bec41da8e9a1a44c6fef07 -->
+<!-- source-sha256: 67764337b81ed7aa50b56e58cfdd2c67f186b5d45b84b7d50f9d1a5ce244bdcc -->

@@ -1,9 +1,49 @@
 #include "dashboard_tools.h"
 #include <QResizeEvent>
+#include <QFile>
+#include <QJsonDocument>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QStyledItemDelegate>
 
 namespace DashboardTools {
+
+const QList<ToolDefinition> &catalog()
+{
+    static const auto tools = [] {
+        QList<ToolDefinition> result;
+        QFile source(":/cirnet/environment-tools.json");
+        if (!source.open(QIODevice::ReadOnly) || source.size() > 64 * 1024) {
+            qWarning("Environment tool profile is unavailable.");
+            return result;
+        }
+        const auto document = QJsonDocument::fromJson(source.readAll()).object();
+        const auto rows = document.value("tools").toArray();
+        if (document.value("schemaVersion").toInt() != 1 || rows.isEmpty() || rows.size() > 64) {
+            qWarning("Environment tool profile has an unsupported schema.");
+            return result;
+        }
+        const QRegularExpression identifier("\\A[a-z0-9][a-z0-9-]{0,63}\\z");
+        QSet<QString> identities;
+        for (const auto &value : rows) {
+            const auto item = value.toObject();
+            ToolDefinition tool{item.value("id").toString(), item.value("name").toString(),
+                                item.value("program").toString(), item.value("adapter").toString(),
+                                item.value("needs").toString(), item.value("needsVi").toString(),
+                                item.value("reference").toString()};
+            if (!identifier.match(tool.id).hasMatch() || identities.contains(tool.id) ||
+                !identifier.match(tool.program).hasMatch() || tool.name.isEmpty() ||
+                (!tool.adapter.isEmpty() && !identifier.match(tool.adapter).hasMatch())) {
+                qWarning("Environment tool profile has an invalid or duplicate tool.");
+                return QList<ToolDefinition>{};
+            }
+            identities.insert(tool.id);
+            result.append(std::move(tool));
+        }
+        return result;
+    }();
+    return tools;
+}
 
 class StatusDelegate final : public DashboardTableRowDelegate {
 public:

@@ -8,7 +8,8 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: check-docs [--root PATH] [--product] [--new-file PATH ...]";
+const USAGE: &str =
+    "Usage: check-docs [--root PATH] [--product] [--profile ID] [--new-file PATH ...]";
 const HELP: &str = "Read-only, offline bilingual documentation check.
 
 Checks root Markdown and the en/vi trees. Supports simple inline links,
@@ -29,6 +30,7 @@ The checker uses the paths you list. Unprotected byte or normalized duplicates
 fail when either or both paths are listed. Near matches remain advisory.
 
 Use --root PATH to select a checkout. The default is the build checkout.
+Use --profile ID to load profiles/ID/knowledge.tsv.
 Use --product for root Markdown and the existing docs/en, docs/vi and
 docs/changelogs trees. Product mode checks bilingual paths and verifies source
 metadata when present. Toolkit-specific checks apply in the default mode.
@@ -64,6 +66,80 @@ fn valid_skill_name(name: &str) -> bool {
         && !name.starts_with('-')
         && !name.ends_with('-')
         && !name.contains("--")
+}
+
+struct KnowledgeProfile {
+    roots: [PathBuf; 2],
+    skills: PathBuf,
+    defaults: BTreeSet<String>,
+}
+
+impl KnowledgeProfile {
+    fn parse(text: &str) -> Result<Self, &'static str> {
+        if text.len() > 16384 {
+            return Err("knowledge profile exceeds its size limit");
+        }
+        let mut rows = text
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'));
+        if rows.next() != Some("version\t1") {
+            return Err("unsupported knowledge profile version");
+        }
+        let relative = |path: &str| {
+            path.split('/').all(|part| {
+                !part.is_empty()
+                    && portable_component(part)
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            })
+        };
+        let overlaps = |left: &str, right: &str| {
+            let left = left.to_ascii_lowercase();
+            let right = right.to_ascii_lowercase();
+            left == right
+                || left.starts_with(&format!("{right}/"))
+                || right.starts_with(&format!("{left}/"))
+        };
+        let values: Vec<_> = rows.next().unwrap_or_default().split('\t').collect();
+        let ["languages", en, vi] = values.as_slice() else {
+            return Err("expected two repository-relative language roots");
+        };
+        if !relative(en) || !relative(vi) || overlaps(en, vi) {
+            return Err("expected two distinct non-overlapping repository-relative language roots");
+        }
+        let mut kinds = BTreeMap::new();
+        let mut defaults = BTreeSet::new();
+        for row in rows {
+            let fields: Vec<_> = row.split('\t').collect();
+            match fields.as_slice() {
+                ["kind", name, path]
+                    if valid_skill_name(name)
+                        && *name != "instructions"
+                        && relative(path)
+                        && !kinds.contains_key(name)
+                        && !kinds
+                            .values()
+                            .any(|existing: &&str| overlaps(existing, path)) =>
+                {
+                    kinds.insert(*name, *path);
+                }
+                ["default-skill", name]
+                    if valid_skill_name(name)
+                        && name.starts_with("cirnet-")
+                        && defaults.insert((*name).to_owned()) => {}
+                _ => return Err("invalid or duplicate knowledge profile row"),
+            }
+        }
+        let skills = kinds
+            .remove("skills")
+            .ok_or("knowledge profile must declare a skills directory")?;
+        Ok(Self {
+            roots: [PathBuf::from(en), PathBuf::from(vi)],
+            skills: PathBuf::from(skills),
+            defaults,
+        })
+    }
 }
 
 fn valid_version(version: &str) -> bool {
@@ -388,7 +464,11 @@ impl Checker {
         self.documents.get(path).map(String::as_str)
     }
 
-    pub(crate) fn regular_file_text(&self, path: &Path, exact_case: bool) -> Result<String, String> {
+    pub(crate) fn regular_file_text(
+        &self,
+        path: &Path,
+        exact_case: bool,
+    ) -> Result<String, String> {
         if !self.path_metadata(path, exact_case)?.is_file() {
             return Err("expected a regular file".into());
         }
@@ -399,12 +479,11 @@ impl Checker {
         &mut self,
         english: &BTreeSet<PathBuf>,
         vietnamese: &BTreeSet<PathBuf>,
-        language_root: &Path,
+        en: &Path,
+        vi: &Path,
     ) {
-        let en = language_root.join("en");
-        let vi = language_root.join("vi");
         for source in english {
-            let translation = vi.join(source.strip_prefix(&en).unwrap());
+            let translation = vi.join(source.strip_prefix(en).unwrap());
             if !vietnamese.contains(&translation) {
                 self.fail(source, "missing Vietnamese translation");
                 continue;
@@ -443,16 +522,17 @@ impl Checker {
             }
         }
         for translation in vietnamese {
-            let source = en.join(translation.strip_prefix(&vi).unwrap());
+            let source = en.join(translation.strip_prefix(vi).unwrap());
             if !english.contains(&source) {
                 self.fail(translation, "orphan Vietnamese translation");
             }
         }
     }
 
-    fn entrypoints(&mut self) {
+    fn entrypoints(&mut self, english: &Path) {
         let baseline = Path::new("AGENTS.md");
-        let english = Path::new("en/AGENTS.md");
+        let english_path = english.join("AGENTS.md");
+        let english = english_path.as_path();
         let adapter = Path::new("CLAUDE.md");
         for path in [baseline, english, adapter] {
             if !self.documents.contains_key(path) {
@@ -501,8 +581,7 @@ impl Checker {
         Some(version.to_owned())
     }
 
-    fn skills(&mut self, english: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-        let directory = Path::new("en/skills");
+    fn skills(&mut self, english: &BTreeSet<PathBuf>, directory: &Path) -> BTreeSet<PathBuf> {
         match self.metadata(directory) {
             Ok(metadata) if metadata.is_dir() => {}
             Ok(_) => self.fail(directory, "expected a Skills directory"),
@@ -525,7 +604,10 @@ impl Checker {
             if relative.components().count() != 2 {
                 self.fail(
                     path,
-                    "SKILL.md must be in a direct skill directory under en/skills",
+                    format!(
+                        "SKILL.md must be in a direct skill directory under {}",
+                        path_text(directory)
+                    ),
                 );
                 continue;
             }
@@ -745,7 +827,11 @@ impl Checker {
         Ok(Some(target))
     }
 
-    fn run(&mut self, new_files: &BTreeSet<PathBuf>) -> Result<(), RunError> {
+    fn run(
+        &mut self,
+        new_files: &BTreeSet<PathBuf>,
+        profile_id: Option<&str>,
+    ) -> Result<(), RunError> {
         let root_files = self.entries(Path::new("")).map_err(RunError::Read)?;
         let mut english = BTreeSet::new();
         let mut vietnamese = BTreeSet::new();
@@ -754,19 +840,43 @@ impl Checker {
         } else {
             Path::new("")
         };
-        let en = language_root.join("en");
-        let vi = language_root.join("vi");
+        let profile_path = PathBuf::from(format!(
+            "profiles/{}/knowledge.tsv",
+            profile_id.unwrap_or("default")
+        ));
+        let profile_exists = !fs::symlink_metadata(self.root.join(&profile_path))
+            .is_err_and(|err| err.kind() == io::ErrorKind::NotFound);
+        let profile = if profile_id.is_some() || profile_exists {
+            match self
+                .regular_file_text(&profile_path, true)
+                .and_then(|text| KnowledgeProfile::parse(&text).map_err(str::to_owned))
+            {
+                Ok(profile) => profile,
+                Err(error) => {
+                    self.fail(&profile_path, error);
+                    return Ok(());
+                }
+            }
+        } else {
+            KnowledgeProfile {
+                roots: [language_root.join("en"), language_root.join("vi")],
+                skills: PathBuf::from("skills"),
+                defaults: BTreeSet::new(),
+            }
+        };
+        let [en, vi] = &profile.roots;
         let changelogs = Path::new("docs/changelogs");
         let directory_present = |path: &Path| {
             !fs::symlink_metadata(self.root.join(path))
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         };
-        let has_languages = !self.product || directory_present(&en) || directory_present(&vi);
+        let has_languages =
+            profile_exists || !self.product || directory_present(en) || directory_present(vi);
         let has_changelogs = !self.product || directory_present(changelogs);
         let mut changelog_files = BTreeSet::new();
         if has_languages {
-            self.collect(&en, &mut english);
-            self.collect(&vi, &mut vietnamese);
+            self.collect(en, &mut english);
+            self.collect(vi, &mut vietnamese);
         }
         if has_changelogs {
             self.collect(changelogs, &mut changelog_files);
@@ -786,11 +896,28 @@ impl Checker {
         {
             return Err(RunError::InvalidNewFile(path.clone()));
         }
-        self.translations(&english, &vietnamese, language_root);
-        let (is_toolkit, skills, toolkit_version) = if self.product {
-            (false, BTreeSet::new(), None)
+        self.translations(&english, &vietnamese, en, vi);
+        let skill_directory = en.join(profile.skills);
+        let skills = if !self.product
+            || self.metadata(&skill_directory).is_ok()
+            || !profile.defaults.is_empty()
+        {
+            self.skills(&english, &skill_directory)
         } else {
-            self.entrypoints();
+            BTreeSet::new()
+        };
+        for name in profile.defaults {
+            if !skills.contains(&skill_directory.join(&name)) {
+                self.fail(
+                    &profile_path,
+                    format!("default skill {name:?} is absent from the profile"),
+                );
+            }
+        }
+        let (is_toolkit, toolkit_version) = if self.product {
+            (false, None)
+        } else {
+            self.entrypoints(en);
             let cargo_manifest = self.version_file(Path::new("Cargo.toml"));
             let version = self.versions(cargo_manifest.as_deref());
             // Keep architecture checks mandatory for checkouts from before the rename.
@@ -800,9 +927,8 @@ impl Checker {
                     .and_then(|text| cargo_package_field(text, "name")),
                 Some("cirnet-devkit" | "cirnet-testing" | "cirnet-rules")
             );
-            let skills = self.skills(&english);
             self.context_checks(&root_files, &skills);
-            (is_toolkit, skills, version)
+            (is_toolkit, version)
         };
         let inventory: Vec<_> = self.documents.keys().cloned().collect();
         let mut incoming = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
@@ -892,6 +1018,7 @@ pub fn run_cli() -> ExitCode {
     let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut new_files = BTreeSet::new();
     let mut product = false;
+    let mut profile_id = None;
     let mut args = env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
@@ -900,6 +1027,12 @@ pub fn run_cli() -> ExitCode {
         }
         if arg == "--product" {
             product = true;
+        } else if arg == "--profile" {
+            let selected = args.next().and_then(|arg| arg.into_string().ok());
+            if profile_id.is_some() || !selected.as_deref().is_some_and(valid_skill_name) {
+                return usage_error("--profile requires one lowercase profile ID");
+            }
+            profile_id = selected;
         } else if arg == "--root" {
             match args.next() {
                 Some(value) if !value.is_empty() && !value.to_string_lossy().starts_with('-') => {
@@ -948,7 +1081,7 @@ pub fn run_cli() -> ExitCode {
         warnings: Vec::new(),
         information: Vec::new(),
     };
-    match checker.run(&new_files) {
+    match checker.run(&new_files, profile_id.as_deref()) {
         Ok(()) => {}
         Err(RunError::Read(error)) => checker.errors.push(error),
         Err(RunError::InvalidNewFile(path)) => {

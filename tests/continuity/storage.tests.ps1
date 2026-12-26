@@ -47,7 +47,7 @@ function Apply-Storage([string[]]$Arguments, $Preview, [string]$Reason) {
 try {
     $primary = New-Worktree 'primary' 'https://github.com/cirnetlab/cirnet-testing.git'
     $other = New-Worktree 'future-tool' 'git@github.com:cirnetlab/cirnet-future-tool.git'
-    $null = New-Worktree 'unrelated' 'https://github.com/unrelated/cirnet-future-tool.git'
+    $external = New-Worktree 'unrelated' 'https://example.invalid/unrelated/cirnet-future-tool.git'
     $main = Join-Path $fixture 'central'
     $target = Join-Path $fixture 'destination'
     $restore = Join-Path $fixture 'restored'
@@ -59,6 +59,16 @@ try {
     Assert ($inspection.source -ceq 'CIRNET_STORAGE') 'Canonical environment precedence failed.'
     Assert ($inspection.repositories.Count -eq 2 -and $inspection.repositories.id -ccontains 'cirnet-future-tool' -and
         $inspection.rejectedCheckouts -eq 1) 'Repository discovery did not validate new identities dynamically.'
+    Invoke-Git $external @('config','--local','cirnet.storageIdentity','origin-v1')
+    $withExternal = Invoke-Storage @('-Action','Inspect','-DiscoveryRoot',$fixture)
+    $externalRow = $withExternal.repositories | Where-Object checkout -CEQ $external
+    Assert ($withExternal.repositories.Count -eq 3 -and $externalRow.id -cmatch '^repo-[a-f0-9]{64}$' -and
+        $externalRow.checkpoints.Contains($externalRow.id) -and $externalRow.health -ceq 'PASS') 'Opted-in external Storage identity was not scoped correctly.'
+    Invoke-Git $external @('remote','set-url','origin','https://fixture-user@example.invalid/unrelated/cirnet-future-tool.git')
+    $rejectedExternal = Invoke-Storage @('-Action','Inspect','-DiscoveryRoot',$fixture)
+    Assert ($rejectedExternal.repositories.Count -eq 2 -and $rejectedExternal.rejectedCheckouts -eq 1) 'Storage accepted an origin containing credentials.'
+    Invoke-Git $external @('remote','set-url','origin','https://example.invalid/unrelated/cirnet-future-tool.git')
+    Invoke-Git $external @('config','--local','--unset','cirnet.storageIdentity')
     $null = Invoke-Storage @('-Action','Configure','-Root',$target) 'environment override'
 
     $scope = @{ Repository=$primary; AgentFamily='codex'; ConfirmScope=$true }
@@ -152,7 +162,34 @@ Inspect pointers and seals.
     [IO.File]::WriteAllText((Join-Path $archived.plan.destination 'payload/build.json'), 'tampered')
     $null = Invoke-Storage @('-Action','Restore','-Area','artifacts','-Item','dashboard','-TargetRoot',$target) 'integrity'
     $null = Invoke-Storage @('-Action','Migrate','-Area','artifacts','-Item','../dashboard','-TargetRoot',$target) 'directory name'
-    Write-Output 'PASS active build protection, stale preview rejection, archive and artifact restore'
+    $legacyArchive = Join-Path $main '.cirnet/storage-archives/cirnet-testing/artifacts/dashboard'
+    [void][IO.Directory]::CreateDirectory($legacyArchive)
+    Copy-Item -LiteralPath (Join-Path $archived.plan.destination 'archive.json') -Destination $legacyArchive
+    Copy-Item -LiteralPath (Join-Path $restored.plan.destination 'build.json') -Destination (New-Item -ItemType Directory -Path (Join-Path $legacyArchive 'payload'))
+    $catalog = Invoke-Storage @('-Action','List','-Operation','Restore','-Area','artifacts')
+    Assert ($catalog.items.Count -eq 2 -and $catalog.items.selection -ccontains 'cirnet-testing/dashboard' -and
+        $catalog.items.selection -ccontains 'cirnet-devkit/dashboard') 'The archive catalog hid a same-name namespace.'
+    $null = Invoke-Storage @('-Action','Restore','-Area','artifacts','-Item','dashboard','-TargetRoot',$target) 'ambiguous'
+    $null = Invoke-Storage @('-Action','Restore','-Area','artifacts','-Item','cirnet-devkit/dashboard','-TargetRoot',$target) 'integrity'
+    $oldIni = Join-Path $main '.cirnet/storage-archives/cirnet-testing/dashboard/dashboard.ini'
+    [void][IO.Directory]::CreateDirectory((Split-Path $oldIni -Parent))
+    [IO.File]::WriteAllText($oldIni, "[General]`nlanguage=vi`n")
+    $settings = Invoke-Storage @('-Action','Dashboard')
+    Assert (@($settings.legacy | Where-Object path -CEQ $oldIni).Count -eq 1) 'The previous Dashboard INI was omitted.'
+    $previousRules = Join-Path $main '.cirnet/storage-archives/cirnet-rules/dashboard/dashboard.ini'
+    [void][IO.Directory]::CreateDirectory((Split-Path $previousRules -Parent))
+    [IO.File]::WriteAllText($previousRules, "[General]`nlanguage=en`n")
+    $settingsArgs = @('-Action','TransferDashboard','-Root',$main,'-TargetRoot',$target)
+    $null = Invoke-Storage $settingsArgs 'settings conflict'
+    [IO.File]::WriteAllBytes($previousRules,[IO.File]::ReadAllBytes($oldIni))
+    $settingsPreview = Invoke-Storage $settingsArgs
+    Assert ($settingsPreview.plan.decision -ceq 'copy' -and $settingsPreview.plan.source -ceq $oldIni) 'Expected the previous settings as the qualified transfer source.'
+    $null = Apply-Storage $settingsArgs $settingsPreview
+    $repeat = Invoke-Storage $settingsArgs
+    Assert ($repeat.plan.decision -ceq 'unchanged') 'Repeated settings migration would duplicate data.'
+    $null = Apply-Storage $settingsArgs $repeat
+    Assert ((Get-FileHash $repeat.plan.destination).Hash -ceq (Get-FileHash $oldIni).Hash) 'Repeated settings migration changed the original bytes.'
+    Write-Output 'PASS archive identity, duplicate detection, prior Dashboard INI and artifact integrity'
 
     $verify = Join-Path $repo 'scripts/run-verification.ps1'
     $run = [guid]::NewGuid().ToString('N')

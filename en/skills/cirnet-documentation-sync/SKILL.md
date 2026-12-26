@@ -29,7 +29,7 @@ Use the repository's documentation policy for the affected scope.
    changed pairs, decisions and verification limits.
 
 Follow the local-first reference policy in `en/policies/documentation.md` from
-the approved `cirnet-testing` checkout. Verify local targets and cross-repository
+the approved `cirnet-devkit` checkout. Verify local targets and cross-repository
 bindings. Preserve historical commit, path and digest pins. Maintain changelogs
 and their indexes as shared English documents. Review existing translations for
 unique release facts and keep those facts in English.

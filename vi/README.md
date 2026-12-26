@@ -14,6 +14,7 @@ rule và [Skill](skills/README.md) liên quan đến tác vụ.
 | Xác định ownership file và kiểm tra di chuyển | [Đề xuất tiêu chuẩn tổ chức](rules/repository-organization.md) · [Mẫu bản đồ repository](templates/repository-map.md) |
 | Thiết lập client, đóng gói hoặc restore bundle local | [Thiết lập](docs/setup.md) · [Phân phối](docs/distribution.md) |
 | Bảo trì tài liệu song ngữ và chạy checker | [Policy tài liệu](policies/documentation.md) · [Kiểm tra](hooks/README.md) |
+| Thực hiện một tác vụ từ đặc tả đến kiểm chứng | [Quy trình phát triển có kiểm chứng](workflows/development.md) |
 | Soạn chỉ dẫn local hoặc ghi hồ sơ task | [AGENTS local](templates/AGENTS.md) · [Task Continuity](docs/distribution.md#task-continuity) |
 
 Thay đổi candidate nằm trong [changelog](../CHANGELOG.md).
@@ -25,4 +26,4 @@ hoặc ranh giới công cụ.
 [Giấy phép](../LICENSE) · [Thông báo bên thứ ba](../THIRD_PARTY_NOTICES.md)
 
 <!-- source: en/README.md -->
-<!-- source-sha256: 40092b314fac81e1901e27832fa17ef57749363f56da6b9027366692a2c68fdc -->
+<!-- source-sha256: 833d3e33a484a95601d2929d1a82589c74a5afffd6d8bb6d7f6f8f3a8a25dc8f -->

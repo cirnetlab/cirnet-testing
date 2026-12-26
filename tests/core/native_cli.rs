@@ -55,7 +55,7 @@ fn committed_repository_binding_checks_local_origin_head_and_root() {
     let git = |args: &[&str]| {
         successful(
             Command::new("git")
-                .current_dir(&repo)
+                .current_dir(repo)
                 .args(args)
                 .output()
                 .unwrap(),
@@ -66,9 +66,9 @@ fn committed_repository_binding_checks_local_origin_head_and_root() {
     let revision = git(&["rev-parse", "HEAD"]);
     let origin = git(&["config", "--local", "--get", "remote.origin.url"]);
     let verify = cirnet_devkit::management::snapshot::verify_binding;
-    assert!(Path::new(&verify(&repo, &origin, &revision).unwrap()).is_absolute());
-    assert!(verify(&repo, &origin, &"0".repeat(40)).is_err());
-    assert!(verify(&repo, "https://example.invalid/unrelated", &revision).is_err());
+    assert!(Path::new(&verify(repo, &origin, &revision).unwrap()).is_absolute());
+    assert!(verify(repo, &origin, &"0".repeat(40)).is_err());
+    assert!(verify(repo, "https://example.invalid/unrelated", &revision).is_err());
     assert!(verify(&repo.join("management"), &origin, &revision).is_err());
 }
 

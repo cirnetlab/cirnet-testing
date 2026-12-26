@@ -9,6 +9,18 @@
 
 namespace DashboardTools {
 
+struct ToolDefinition {
+    QString id;
+    QString name;
+    QString program;
+    QString adapter;
+    QString needs;
+    QString needsVi;
+    QString reference;
+};
+
+const QList<ToolDefinition> &catalog();
+
 struct Readiness {
     int total = 0;
     int ready = 0;

@@ -127,11 +127,22 @@ function Get-ContinuityLocalOrigin($Repository) {
 
 function Get-CirnetRepositoryId($Repository, [switch]$Optional) {
     $origins = @(Get-ContinuityLocalOrigin $Repository)
-    if ($origins.Count -ne 1 -or $origins[0] -notmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/(cirnet-[a-z0-9]+(?:-[a-z0-9]+)*)(?:\.git)?\z') {
+    if ($origins.Count -eq 1 -and
+        $origins[0] -match '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/(cirnet-[a-z0-9]+(?:-[a-z0-9]+)*)(?:\.git)?\z') {
+        $id = $Matches[1].ToLowerInvariant()
+    } else {
+        # Explicit opt-in from local Git configuration, never from a tracked file.
+        $mode = @(Get-GitRecords (Invoke-ContinuityGit $Repository.root @('config','--local','--no-includes','--null','--get-all','cirnet.storageIdentity') @(0,1)))
+        if ($mode.Count -eq 1 -and $mode[0] -ceq 'origin-v1') {
+            if ($origins.Count -ne 1 -or
+                $origins[0] -cnotmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)+[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\z') {
+                throw 'An opted-in Storage repository requires one HTTPS origin without credentials, query or fragment.'
+            }
+            return 'repo-' + (Get-ContinuityTextHash $origins[0])
+        }
         if ($Optional) { return }
-        throw 'Storage requires one canonical CIRNETLAB GitHub origin in the owning repository.'
+        throw 'Storage requires one canonical CIRNETLAB GitHub origin or an explicit local cirnet.storageIdentity binding.'
     }
-    $id = $Matches[1].ToLowerInvariant()
     if ($id -ceq 'cirnet-shared-repository' -or $id.Length -gt 100) { throw 'Reserved or unsupported CIRNET repository identity.' }
     if ($id -ceq 'cirnet-rules' -or $id -ceq 'cirnet-testing') { return 'cirnet-devkit' }
     $id
@@ -174,6 +185,9 @@ function Get-CirnetDashboardPaths($Repository, $Configuration) {
         directory = $directory
         storage = Resolve-CirnetPath $directory 'storage.json'
         settings = Resolve-CirnetPath $directory 'dashboard.ini'
+        previousSettings = @(foreach ($name in 'cirnet-testing','cirnet-rules') {
+            Join-Path $root ".cirnet/storage-archives/$name/dashboard/dashboard.ini"
+        })
     }
 }
 

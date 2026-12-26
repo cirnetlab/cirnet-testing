@@ -19,9 +19,10 @@ $script:EntryPoints = @(
     'scripts/task-quality.ps1', 'scripts/report-claim.ps1', 'scripts/verify-claim.ps1',
     'scripts/preview-owner-checks.mjs', 'scripts/eval-codex.ps1', 'scripts/eval-codex-model-smoke.ps1',
     'scripts/distribution/OperationalPackage.psm1',
-    'third_party/backlog-md/LICENSE-BACKLOG', 'third_party/backlog-md/PROVENANCE.md',
     'AGENTS.md', 'LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'VERSION'
 )
+$script:BacklogPaths = @('LICENSE-BACKLOG', 'PROVENANCE.md' | ForEach-Object { "third_party/backlog-md/$_" })
+$script:BacklogV1Paths = @('LICENSE-BACKLOG', 'PROVENANCE.md' | ForEach-Object { "management/task-engine-poc/$_" })
 # Format 1 packages produced before the workflow can omit the entire group.
 $script:WorkflowPaths = @(
     'scripts/development-plan.ps1', 'scripts/management/DevelopmentPlan.psm1',
@@ -31,6 +32,7 @@ $script:SourceGroups = @(
     'scripts/(?:benchmark|continuity|execution|quality|shared|verification)/.+',
     'tests/(?:benchmark|quality/fixtures)/.+',
     'en/(?:AGENTS\.md|docs/.+|policies/.+|references/.+|rules/.+|skills/.+)',
+    '(?:en|vi)/(?:hooks|templates|workflows)/.+\.md',
     'docs/(?:architecture-sources\.tsv|cirnetlab-FPGA-architecture-(?:en|vi)\.md|tai-lieu-kien-tuc-he-thong/.+-(?:en|vi)\.md)',
     'profiles/.+', 'knowledge/(?:schema|workflows|hooks)/.+', 'third_party/(?:README\.md|manifest\.json)',
     'LICENSES/.+'
@@ -57,7 +59,7 @@ $script:RequiredReferences = @(
     'LICENSES/Apache-2.0.txt', 'LICENSES/GPL-3.0.txt'
 )
 
-function Read-OperationalJson([string]$Path, [string]$ExpectedHash, [string]$Label) {
+function Read-OperationalJson([string]$Path, [string]$ExpectedHash, [string]$Label, [int[]]$Formats = @(1)) {
     if (![IO.File]::Exists($Path)) { throw "$Label is missing: '$Path'." }
     if ([IO.FileInfo]::new($Path).Length -gt 1MB) { throw "$Label exceeds the metadata size limit." }
     $bytes = [IO.File]::ReadAllBytes($Path)
@@ -67,14 +69,14 @@ function Read-OperationalJson([string]$Path, [string]$ExpectedHash, [string]$Lab
     }
     try { $value = $script:Utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -Depth 8 }
     catch { throw "$Label contains invalid JSON." }
-    if ($value -isnot [Collections.IDictionary] -or $value['format'] -isnot [long] -or $value['format'] -ne 1) {
+    if ($value -isnot [Collections.IDictionary] -or $value['format'] -isnot [long] -or $value['format'] -notin $Formats) {
         throw "$Label has an unsupported format."
     }
     [pscustomobject]@{ Data = $value; Bytes = $bytes; Sha256 = $hash }
 }
 
 function Test-CirnetOperationalPath([string]$Relative) {
-    return $Relative -cin ($script:EntryPoints + $script:WorkflowPaths + $script:Components + @(
+    return $Relative -cin ($script:EntryPoints + $script:WorkflowPaths + $script:Components + $script:BacklogPaths + $script:BacklogV1Paths + @(
         'operational.json', 'components.json', 'bin/qt.conf', 'Start-Dashboard.ps1'
     )) -or $Relative -cmatch $script:SourcePattern -or $Relative -cmatch '^toolkit/.+\z'
 }
@@ -126,18 +128,19 @@ function Get-CirnetOperationalBuildIdentity {
         @(Get-ChildItem -LiteralPath $coreRoot -Recurse -File -Filter '*.rs' | ForEach-Object {
             [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
         })
-    $groups = [ordered]@{
-        core = $corePaths
-        dashboard = @('desktop/CMakeLists.txt', 'desktop/main.cpp', 'desktop/core_client.cpp',
-            'desktop/core_client.h', 'desktop/dashboard.cpp', 'desktop/dashboard.h',
-            'desktop/dashboard_pages.cpp', 'desktop/dashboard_pages.h',
-            'desktop/dashboard_settings.cpp', 'desktop/dashboard_settings.h',
-            'desktop/dashboard_workflow.cpp', 'desktop/dashboard_workflow.h')
-    }
-    # Older source revisions predate the preferences implementation.
-    if ([IO.File]::ReadAllText((Resolve-CirnetPath $root 'desktop/CMakeLists.txt')).Contains('dashboard_preferences.cpp')) {
-        $groups.dashboard += @('desktop/dashboard_preferences.cpp', 'desktop/dashboard_preferences.h')
-    }
+    $desktop = Resolve-CirnetPath $root 'desktop'
+    # The production CMake targets use files under desktop. Test fixtures and
+    # the PowerShell runtime are packaged independently of the native build.
+    $dashboardPaths = @(Get-ChildItem -LiteralPath $desktop -Recurse -File | ForEach-Object {
+        $path = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
+        if ($path -cnotmatch '^desktop/tests/' -and
+            ($_.Name -ceq 'CMakeLists.txt' -or $_.Extension -cin @('.cmake','.cpp','.cc','.cxx','.h','.hpp','.ui','.qrc','.svg','.png','.ico','.rc'))) {
+            $path
+        }
+    })
+    $environmentProfile = 'profiles/default/environment-tools.json'
+    if ([IO.File]::Exists((Resolve-CirnetPath $root $environmentProfile))) { $dashboardPaths += $environmentProfile }
+    $groups = [ordered]@{ core = $corePaths; dashboard = $dashboardPaths }
     foreach ($name in @('core', 'dashboard')) {
         $paths = [string[]]$groups[$name]
         [Array]::Sort($paths, [StringComparer]::Ordinal)
@@ -151,7 +154,8 @@ function Get-CirnetOperationalBuildIdentity {
 
 function Get-CirnetOperationalSourcePaths {
     param([string[]]$TrackedPaths)
-    $required = $script:EntryPoints + $script:WorkflowPaths + @('scripts/quality/Product.psm1')
+    $required = $script:EntryPoints + $script:BacklogPaths + $script:WorkflowPaths +
+        @('scripts/quality/Product.psm1','scripts/shared/KnowledgeProfile.psm1','profiles/default/knowledge.tsv')
     return $required + @($TrackedPaths | Where-Object {
         $_ -cmatch $script:SourcePattern -and $_ -cnotin $required
     })
@@ -173,13 +177,7 @@ function Get-CirnetOperationalPayload {
     $files['bin/qt.conf'] = $script:Utf8.GetBytes("[Paths]`nPrefix=.`nPlugins=.`n")
     $files['Start-Dashboard.ps1'] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative 'scripts/distribution/Start-Dashboard.ps1'))
     foreach ($path in $SourcePaths) {
-        $source = $path
-        # Format 1 packages retain their notice paths across the source move.
-        if ($path.StartsWith('management/task-engine-poc/', [StringComparison]::Ordinal)) {
-            $current = $path.Replace('management/task-engine-poc/', 'third_party/backlog-md/')
-            if ([IO.File]::Exists((Resolve-CirnetPath $Root $current))) { $source = $current }
-        }
-        $files[$path] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative $source))
+        $files[$path] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative $path))
     }
     foreach ($path in $script:Components) {
         $bytes = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $componentRoot -Relative $path))
@@ -194,7 +192,7 @@ function Get-CirnetOperationalPayload {
     [Array]::Sort($paths, [StringComparer]::Ordinal)
     $records = @(foreach ($path in $paths) { [ordered]@{ path = $path; sha256 = Get-CirnetPayloadHash -Bytes $files[$path] } })
     $manifest = [ordered]@{
-        format = 1; platform = $script:Platform; version = $ToolkitManifest.version; revision = $ToolkitManifest.revision
+        format = 2; platform = $script:Platform; version = $ToolkitManifest.version; revision = $ToolkitManifest.revision
         dirty = $ToolkitManifest.dirty; componentsSha256 = $component.Sha256; distribution = 'local-qualification-only'
         files = $records
     }
@@ -205,7 +203,7 @@ function Get-CirnetOperationalPayload {
 function Read-CirnetOperationalPackage {
     param([string]$Source, [string]$ManifestSha256)
     $root = Resolve-CirnetRoot -Path $Source
-    $metadata = Read-OperationalJson (Resolve-CirnetPath -Root $root -Relative 'operational.json') $ManifestSha256 'Operational manifest'
+    $metadata = Read-OperationalJson (Resolve-CirnetPath -Root $root -Relative 'operational.json') $ManifestSha256 'Operational manifest' @(1,2)
     $data = $metadata.Data
     if ($data['platform'] -cne $script:Platform -or $data['distribution'] -cne 'local-qualification-only' -or
         $data['version'] -isnot [string] -or !(Test-CirnetVersion $data['version']) -or
@@ -221,8 +219,15 @@ function Read-CirnetOperationalPackage {
     foreach ($path in ($script:EntryPoints + $script:RequiredReferences + @('components.json', 'bin/qt.conf', 'Start-Dashboard.ps1', 'toolkit/bundle.json'))) {
         if (!$files.ContainsKey($path)) { throw "Operational package is missing required file '$path'." }
     }
+    $currentBacklog = @($script:BacklogPaths | Where-Object { $files.ContainsKey($_) }).Count
+    $oldBacklog = @($script:BacklogV1Paths | Where-Object { $files.ContainsKey($_) }).Count
+    $currentLayout = $currentBacklog -eq $script:BacklogPaths.Count -and $oldBacklog -eq 0
+    $oldLayout = $data.format -eq 1 -and $oldBacklog -eq $script:BacklogV1Paths.Count -and $currentBacklog -eq 0
+    if (!$currentLayout -and !$oldLayout) { throw 'Operational package contains an incomplete or mixed Backlog notice layout.' }
+    if ($data.format -eq 2 -and (!$files.ContainsKey('scripts/shared/KnowledgeProfile.psm1') -or
+        !$files.ContainsKey('profiles/default/knowledge.tsv'))) { throw 'Operational package is missing its knowledge profile.' }
     $workflowCount = @($script:WorkflowPaths | Where-Object { $files.ContainsKey($_) }).Count
-    if ($workflowCount -gt 0 -and $workflowCount -ne $script:WorkflowPaths.Count) {
+    if (($data.format -eq 2 -or $workflowCount -gt 0) -and $workflowCount -ne $script:WorkflowPaths.Count) {
         throw 'Operational package contains an incomplete planning or independent verification workflow.'
     }
     $toolkit = Read-CirnetBundle -Source (Resolve-CirnetPath -Root $root -Relative 'toolkit')

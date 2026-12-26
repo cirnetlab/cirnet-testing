@@ -296,8 +296,10 @@ function Read-CirnetBundle {
     $manifest = ConvertFrom-Json -InputObject $manifestText -Depth 8 -AsHashtable
     if ($manifest -isnot [Collections.IDictionary] -or
         -not ($manifest.Contains('format') -and $manifest.Contains('version') -and $manifest.Contains('revision') -and
-            $manifest.Contains('dirty') -and $manifest.Contains('files')) -or $manifest.Count -ne 5 -or
-        $manifest.format -isnot [long] -or $manifest.format -ne 1 -or
+            $manifest.Contains('dirty') -and $manifest.Contains('files')) -or
+        $manifest.format -isnot [long] -or $manifest.format -notin 1,2 -or
+        ($manifest.format -eq 1 -and $manifest.Count -ne 5) -or
+        ($manifest.format -eq 2 -and ($manifest.Count -ne 6 -or $manifest['defaultSkills'] -isnot [array])) -or
         $manifest.version -isnot [string] -or -not (Test-CirnetVersion -Version $manifest.version) -or
         $manifest.revision -isnot [string] -or $manifest.revision -cnotmatch '^[0-9a-f]{40}\z' -or
         $manifest.dirty -isnot [bool] -or $manifest.files -isnot [array]) {
@@ -336,6 +338,15 @@ function Read-CirnetBundle {
         if (-not $payload.ContainsKey($record.path)) { throw "Bundle path '$($record.path)' is not a referenced payload file." }
         $hash = Get-CirnetPayloadHash -Bytes $payload[$record.path]
         if ($hash -cne $record.sha256) { throw "SHA-256 hash mismatch for '$($record.path)'." }
+    }
+    if ($manifest.format -eq 2) {
+        $defaults = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($name in $manifest['defaultSkills']) {
+            if ($name -isnot [string] -or $name -cnotmatch '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*\z' -or
+                !$defaults.Add($name) -or !$payload.ContainsKey("skills/$name/SKILL.md")) {
+                throw 'Invalid or unknown default Skill in bundle.json.'
+            }
+        }
     }
     return [pscustomobject]@{ Root = $root; Manifest = [pscustomobject]$manifest }
 }

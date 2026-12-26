@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "tools": [
+    {
+      "id": "rustc",
+      "name": "Rust compiler",
+      "program": "rustc",
+      "adapter": "",
+      "needs": "Direct Rust compiler for independent verification",
+      "needsVi": "Trình biên dịch Rust trực tiếp cho kiểm chứng độc lập",
+      "reference": ""
+    },
+    {
+      "id": "cargo",
+      "name": "Cargo",
+      "program": "cargo",
+      "adapter": "cargo-test",
+      "needs": "Direct toolchain, Cargo.lock and local offline registry",
+      "needsVi": "Toolchain trực tiếp, Cargo.lock và registry ngoại tuyến cục bộ",
+      "reference": ""
+    },
+    {
+      "id": "clippy",
+      "name": "Clippy",
+      "program": "cargo-clippy",
+      "adapter": "clippy",
+      "needs": "Direct toolchain, Cargo.lock and local offline registry",
+      "needsVi": "Toolchain trực tiếp, Cargo.lock và registry ngoại tuyến cục bộ",
+      "reference": "rust/rust-clippy"
+    },
+    {
+      "id": "llvm-cov",
+      "name": "cargo-llvm-cov",
+      "program": "cargo-llvm-cov",
+      "adapter": "",
+      "needs": "Instrumented owner workload and LLVM coverage tools",
+      "needsVi": "Workload của chủ sở hữu có đo coverage và bộ công cụ LLVM",
+      "reference": "rust/cargo-llvm-cov"
+    },
+    {
+      "id": "rustsec",
+      "name": "RustSec / cargo-audit",
+      "program": "cargo-audit",
+      "adapter": "",
+      "needs": "Reviewed local advisory database and owner audit workflow",
+      "needsVi": "Cơ sở dữ liệu tư vấn cục bộ và luồng kiểm tra đã rà soát",
+      "reference": "rust/rustsec"
+    },
+    {
+      "id": "cmake",
+      "name": "CMake",
+      "program": "cmake",
+      "adapter": "",
+      "needs": "Reviewed CMake build and toolchain for the selected source",
+      "needsVi": "Bản build CMake và toolchain đã rà soát cho nguồn được chọn",
+      "reference": "cpp/llvm-project"
+    },
+    {
+      "id": "ctest",
+      "name": "CTest",
+      "program": "ctest",
+      "adapter": "",
+      "needs": "Reviewed CTest configuration and existing build artifacts",
+      "needsVi": "Cấu hình CTest đã rà soát và artifact build hiện có",
+      "reference": "cpp/llvm-project"
+    },
+    {
+      "id": "clang-tidy",
+      "name": "clang-tidy",
+      "program": "clang-tidy",
+      "adapter": "",
+      "needs": "Reviewed compile database, compiler and owner analysis configuration",
+      "needsVi": "Cơ sở dữ liệu compile, trình biên dịch và cấu hình phân tích đã rà soát",
+      "reference": "cpp/llvm-project"
+    },
+    {
+      "id": "node",
+      "name": "Node.js",
+      "program": "node",
+      "adapter": "npm-node",
+      "needs": "Committed direct Node package script and local dependencies",
+      "needsVi": "Script Node trực tiếp đã commit và phụ thuộc cục bộ",
+      "reference": ""
+    },
+    {
+      "id": "vitest",
+      "name": "Vitest",
+      "program": "node",
+      "adapter": "vitest",
+      "needs": "Committed selector and reviewed node_modules containing Vitest",
+      "needsVi": "Selector đã commit và node_modules chứa Vitest đã rà soát",
+      "reference": "web/vitest"
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright",
+      "program": "node",
+      "adapter": "playwright",
+      "needs": "Committed selector, reviewed node_modules and browser cache",
+      "needsVi": "Selector đã commit, node_modules và bộ nhớ đệm trình duyệt đã rà soát",
+      "reference": "web/playwright"
+    },
+    {
+      "id": "eslint",
+      "name": "ESLint",
+      "program": "node",
+      "adapter": "eslint",
+      "needs": "Committed selector and reviewed node_modules containing ESLint",
+      "needsVi": "Selector đã commit và node_modules chứa ESLint đã rà soát",
+      "reference": "web/eslint"
+    },
+    {
+      "id": "rtl",
+      "name": "Icarus Verilog",
+      "program": "iverilog",
+      "adapter": "",
+      "needs": "Reviewed RTL software-only workflow and matching simulator",
+      "needsVi": "Luồng RTL chỉ chạy phần mềm đã rà soát và trình mô phỏng tương ứng",
+      "reference": ""
+    },
+    {
+      "id": "palette",
+      "name": "Interface Component Palette",
+      "program": "node",
+      "adapter": "interface-palette",
+      "needs": "Committed owner benchmark and reviewed node_modules",
+      "needsVi": "Benchmark của chủ sở hữu đã commit và node_modules đã rà soát",
+      "reference": ""
+    }
+  ]
+}

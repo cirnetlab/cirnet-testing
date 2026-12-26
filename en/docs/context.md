@@ -22,7 +22,7 @@ When a task affects a CIRNET architecture decision, use
 [architecture selection](../policies/architecture.md) to find the applicable
 sections and [ownership routing](../references/architecture-routing.md) to find
 the repository owner. After installation, locate the policy in an approved
-`cirnet-testing` checkout or a verified architecture artifact.
+`cirnet-devkit` checkout or a verified architecture artifact.
 
 For a new repository or consequential structural work, read the
 [repository organization standard](../rules/repository-organization.md)

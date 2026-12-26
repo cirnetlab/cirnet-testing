@@ -1194,6 +1194,41 @@ fn duplicate_skill_metadata_name_is_rejected() {
 }
 
 #[test]
+fn product_knowledge_profile_selects_portable_roots_and_new_skills() {
+    let fixture = Fixture::new();
+    let profile = concat!(
+        "version\t1\n",
+        "languages\tcontent/english\tcontent/vietnamese\n",
+        "kind\tskills\tguides\n",
+        "kind\thooks\thooks\n",
+        "default-skill\tcirnet-example\n",
+    );
+    fixture.write("profiles/example/knowledge.tsv", profile);
+    let skill = "---\nname: cirnet-example\ndescription: Fixture skill.\n---\n\n# Skill\n";
+    for (path, description) in [
+        ("guides/cirnet-example/SKILL.md", skill),
+        ("hooks/inspect.md", "# Registered hook\n"),
+    ] {
+        fixture.write(&format!("content/english/{path}"), description);
+        fixture.write(&format!("content/vietnamese/{path}"), "# Translation\n");
+    }
+    fixture.check_with(0, &["--product", "--profile", "example"]);
+    let malformed = profile.replace("content/english", "../outside");
+    fixture.write("profiles/example/knowledge.tsv", malformed);
+    let report = fixture.check_with(1, &["--product", "--profile", "example"]);
+    assert!(report.contains("non-overlapping repository-relative language roots"));
+    fixture.write(
+        "profiles/example/knowledge.tsv",
+        profile.replace("cirnet-example", "cirnet-missing"),
+    );
+    let report = fixture.check_with(1, &["--product", "--profile", "example"]);
+    assert!(
+        report.contains("default skill \"cirnet-missing\" is absent"),
+        "{report}"
+    );
+}
+
+#[test]
 fn skill_name_must_match_its_folder() {
     let fixture = Fixture::new();
     fixture.pair(

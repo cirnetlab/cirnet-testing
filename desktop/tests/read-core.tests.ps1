@@ -193,13 +193,21 @@ try {
         if ((Read-FixtureReference $old Document $id).status -cne 'BLOCKED') { throw "Reader accepted $id." }
     }
 
+    Write-FixtureDocument 'profiles/default/knowledge.tsv' "version`t1`nlanguages`ten`tvi`nkind`tskills`tskills`nkind`tdocs`tdocs`nkind`thooks`thooks`n"
+    Write-FixtureDocument 'en/hooks/inspect.md' "# Inspect`n"
+    Write-FixtureDocument 'en/hooks/never-execute.ps1' 'throw "A catalog must not dispatch this file."'
     Write-FixtureDocument 'vi/skills/cirnet-example/SKILL.md' '# Ví dụ'
     Write-FixtureDocument 'en/docs/New Guide.md' '# New guide'
     Invoke-FixtureGit @('rm','--cached','-f','--','en/skills/cirnet-example/references/README.md') | Out-Null
-    Invoke-FixtureGit @('add','--','vi/skills','en/docs/New Guide.md') | Out-Null
+    Invoke-FixtureGit @('add','--','vi/skills','en/docs/New Guide.md','profiles/default/knowledge.tsv','en/hooks') | Out-Null
     Invoke-FixtureGit @('commit','-qm','Reference fixture after change') | Out-Null
     $new = Invoke-FixtureGit @('rev-parse','HEAD')
     $after = Read-FixtureReference $new Rules
+    $hook = @($after.data | Where-Object category -CEQ 'hooks')
+    if ($hook.Count -ne 1 -or $hook[0].path -cne 'en/hooks/inspect.md' -or
+        (Read-FixtureReference $new Document $hook[0].id).status -cne 'PASS') {
+        throw 'Pinned profile did not discover the new knowledge category as read-only Markdown.'
+    }
     $pair = @($after.data | Where-Object key -CEQ 'skills/cirnet-example/SKILL.md')
     if ($pair.Count -ne 2 -or !(($after.data | Where-Object id -CEQ 'reference:en/docs/New Guide.md').title -ceq 'New Guide') -or
         ($after.data | Where-Object id -CEQ $readmeId)) {

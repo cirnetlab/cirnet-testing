@@ -1,0 +1,11 @@
+version	1
+languages	en	vi
+kind	policies	policies
+kind	rules	rules
+kind	skills	skills
+kind	docs	docs
+kind	hooks	hooks
+kind	workflows	workflows
+default-skill	cirnet-implementation
+default-skill	cirnet-debugging
+default-skill	cirnet-verification

@@ -267,7 +267,7 @@ supply the cited evidence.
 
 A historical GitHub permalink records the owner, full SHA, original path
 and any fragment. Retrieve its source from the verified local checkout.
-In PowerShell, run this from the approved `cirnet-testing` checkout after
+In PowerShell, run this from the approved `cirnet-devkit` checkout after
 setting `$checkout` from the Registry, `$revision` to the full commit SHA,
 and `$relativePath` to the original Git path without the fragment.
 
@@ -653,7 +653,7 @@ the selected kit's `windeployqt`.
 
 The launcher requires a [configured Storage root](distribution.md#shared-storage-and-lifecycle).
 It allocates or reuses the Dashboard session under
-`<root>/.cirnet-build-output/cirnet-testing/`. `-Build` and `-Check` report
+`<root>/.cirnet-build-output/cirnet-devkit/`. `-Build` and `-Check` report
 the workspace and its marker SHA-256. Use the same session and Qt kit on the
 next launch. For a different compiler or generator, allocate a separate
 session and select it with `CIRNET_ARTIFACTS_SESSION`.

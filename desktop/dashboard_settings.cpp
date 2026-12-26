@@ -1734,7 +1734,9 @@ private:
             for (const auto &value : result.value("items").toArray()) {
                 const auto item = value.toObject();
                 const auto id = item.value("id").toString();
-                item_->addItem(id, id);
+                const auto selection = item.value("selection").toString(id);
+                const auto nameSpace = item.value("namespace").toString();
+                item_->addItem(nameSpace.isEmpty() ? id : nameSpace + " / " + id, selection);
                 item_->setItemData(item_->count() - 1, QDir::toNativeSeparators(item.value("path").toString()), Qt::ToolTipRole);
             }
             if (offset == 0) item_->setCurrentIndex(-1);

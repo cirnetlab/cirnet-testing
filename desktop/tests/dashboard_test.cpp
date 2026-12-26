@@ -5452,8 +5452,8 @@ void DashboardTest::toolsWorkspaceLayout()
     page.show();
     auto *tabs = page.findChild<QTabWidget *>();
     QVERIFY(qobject_cast<DashboardTabWidget *>(tabs));
-    QCOMPARE(tabs->tabText(0), "Tools");
-    QCOMPARE(tabs->tabText(1), "Environment");
+    QCOMPARE(tabs->tabText(0), "Toolchains & Dependencies");
+    QCOMPARE(tabs->tabText(1), "Environment Overview");
     page.showProfiles();
     QCOMPARE(tabs->currentIndex(), 2);
     auto *advanced = page.findChild<QToolButton *>("profileAdvanced");

@@ -5,7 +5,7 @@ description: Use when recovering an interrupted CIRNET task, resuming from a che
 
 # Recover or hand off a CIRNET task
 
-Use `scripts/task-continuity.ps1` from an approved `cirnet-testing` checkout.
+Use `scripts/task-continuity.ps1` from an approved `cirnet-devkit` checkout.
 Use the resolved `CIRNET_STORAGE` or an approved explicit checkpoint location.
 Legacy storage configuration remains supported. Use `-Shared` to discover
 shared tasks without a Task ID.

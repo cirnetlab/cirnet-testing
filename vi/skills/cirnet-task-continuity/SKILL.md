@@ -5,7 +5,7 @@ description: Dùng khi khôi phục công việc CIRNET bị gián đoạn, ti�
 
 # Khôi phục hoặc bàn giao công việc CIRNET
 
-Dùng `scripts/task-continuity.ps1` từ checkout `cirnet-testing` đã được duyệt.
+Dùng `scripts/task-continuity.ps1` từ checkout `cirnet-devkit` đã được duyệt.
 Dùng `CIRNET_STORAGE` đã phân giải hoặc đường dẫn checkpoint đã được duyệt.
 Cấu hình lưu trữ cũ vẫn được hỗ trợ. Dùng `-Shared` để dò tìm công việc dùng
 chung khi chưa biết Task ID.
@@ -58,4 +58,4 @@ Lệnh Task Continuity (`vi/docs/distribution.md#task-continuity`) ·
 Đặc tả Task Continuity (`vi/docs/task-continuity.md`)
 
 <!-- source: en/skills/cirnet-task-continuity/SKILL.md -->
-<!-- source-sha256: 9d2532cf3a32d563d99686927bc112fc55d21449e686a04ca7a03571072086ee -->
+<!-- source-sha256: ab0cb5e21545330c533bea5873bca35ccb38a45271df8b6dad35278445d08518 -->

@@ -23,7 +23,7 @@ Use Vietnamese for translation review or on request.
   `en/rules/repository-organization.md` and Repository Structure before placement.
 - For new or substantially changed docs, apply `en/policies/documentation.md`
   and Documentation Synchronization.
-- Use the approved local `cirnet-testing` checkout for these references. Read
+- Use the approved local `cirnet-devkit` checkout for these references. Read
   required uninstalled Skills at
   `en/skills/cirnet-repository-structure/SKILL.md` or
   `en/skills/cirnet-documentation-sync/SKILL.md`. Report inaccessible guidance.
@@ -51,7 +51,7 @@ Use Vietnamese for translation review or on request.
   out of comments and examples. Preserve unrelated comments, protected content,
   functional directives, intentional test or localization text, and approved
   owner exceptions. Read `en/rules/coding.md` in the approved local
-  `cirnet-testing` checkout. If unavailable, apply this instruction and report
+  `cirnet-devkit` checkout. If unavailable, apply this instruction and report
   incomplete convention coverage.
 - Confirm ownership before changing APIs, schemas, ABI, SDKs or selected versions.
   Generate derived files from owner inputs. Reading grants no write scope.

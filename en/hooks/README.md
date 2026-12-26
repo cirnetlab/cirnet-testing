@@ -28,7 +28,7 @@ fixture or a specific common-rules checkout, pass `--root` after `--`.
 cargo run --offline --locked --bin check-docs -- --root PATH
 ```
 
-The checker in `hooks/check_docs.rs` runs offline and is read-only. It and the
+The checker in `core/knowledge/check_docs.rs` runs offline and is read-only. It and the
 tests in `tests/check_docs.rs` use only the Rust standard library. Cargo places
 build output in ignored `target/` by default. Tests write fixtures only under
 this repo's ignored `.superpowers/bilingual-tests/`.

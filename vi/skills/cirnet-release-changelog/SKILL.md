@@ -8,7 +8,7 @@ description: Dùng khi đề xuất phiên bản hoặc chuẩn bị changelog, 
 Dùng để chuẩn bị release. Dùng implementation khi task chỉ sửa code.
 Phát hành cần quyền riêng.
 
-Khi ngừng hỗ trợ nội bộ trước phát hành, áp dụng `vi/docs/compatibility.md` trong checkout `cirnet-testing` đã duyệt và ghi quyết định của chủ sở hữu, lựa chọn chuẩn, hành vi runtime đã ngừng và phục hồi dữ liệu được phê duyệt riêng. Áp dụng chính sách tương thích hiện hành cho các bản đã phát hành ra bên ngoài.
+Khi ngừng hỗ trợ nội bộ trước phát hành, áp dụng `vi/docs/compatibility.md` trong checkout `cirnet-devkit` đã duyệt và ghi quyết định của chủ sở hữu, lựa chọn chuẩn, hành vi runtime đã ngừng và phục hồi dữ liệu được phê duyệt riêng. Áp dụng chính sách tương thích hiện hành cho các bản đã phát hành ra bên ngoài.
 
 Tối thiểu cần: Phiên bản đã phát hành gần nhất, policy owner, thay đổi người dùng thấy, artifact đã kiểm tra và giới hạn.
 
@@ -26,4 +26,4 @@ Cung cấp đề xuất version, changelog và ghi chú nâng cấp/rollback kè
 Ví dụ: Tên skill đổi. Liệt kê tên cũ/mới và migration an toàn cho bản cài chưa rõ ownership. Việc tạo tag thuộc thao tác release được phép.
 
 <!-- source: en/skills/cirnet-release-changelog/SKILL.md -->
-<!-- source-sha256: 6e7506809a13b2d5ece8183f5dc9eb2896bbe97f46070682219a6de4b4563de8 -->
+<!-- source-sha256: 16c3d9b063c657562588c112c7c72447c51ac289f53ba23137c7edf81b28d1cb -->

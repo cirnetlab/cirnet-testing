@@ -691,7 +691,10 @@ private:
         if (key == "policies") return copy("Policies", "Chính sách");
         if (key == "rules") return copy("Rules", "Quy tắc");
         if (key == "skills") return copy("Skills", "Kỹ năng");
-        return copy("Documentation", "Tài liệu");
+        if (key == "docs") return copy("Documentation", "Tài liệu");
+        if (key == "hooks") return copy("Hooks", "Hook");
+        if (key == "workflows") return copy("Workflows", "Quy trình");
+        return key;
     }
 
     QString splitPreference() const
@@ -716,14 +719,7 @@ private:
         tree_->setHeaderLabels({libraryName, QString{}});
         tree_->setAccessibleName(libraryName);
         {
-            const QSignalBlocker paused(categoryFilter_);
-            const auto category = categoryFilter_->currentData();
-            categoryFilter_->clear();
             categoryFilter_->setAccessibleName(copy("Document category", "Danh mục tài liệu"));
-            categoryFilter_->addItem(copy("All categories", "Mọi danh mục"), QString{});
-            for (const auto *key : {"instructions", "policies", "rules", "skills", "docs"})
-                categoryFilter_->addItem(categoryName(key), key);
-            categoryFilter_->setCurrentIndex(qMax(0, categoryFilter_->findData(category)));
         }
         find_->setPlaceholderText(copy("Find in document", "Tìm trong tài liệu"));
         find_->setAccessibleName(find_->placeholderText());
@@ -784,11 +780,29 @@ private:
 
         tree_->clear();
         leaves_.clear();
-        const QList<QPair<QString, DashboardGlyph>> categories{
+        const QHash<QString, DashboardGlyph> glyphs{
             {"instructions", DashboardGlyph::Evidence}, {"policies", DashboardGlyph::Shield},
-            {"rules", DashboardGlyph::List}, {"skills", DashboardGlyph::Tools}, {"docs", DashboardGlyph::Book}
+            {"rules", DashboardGlyph::List}, {"skills", DashboardGlyph::Tools}
         };
-        for (const auto &[key, glyph] : categories) {
+        QStringList categories;
+        for (auto it = byKey_.cbegin(); it != byKey_.cend(); ++it)
+            if (!it->category.isEmpty() && !it->navigationIndex) categories.append(it->category);
+        categories.removeDuplicates();
+        categories.sort(Qt::CaseSensitive);
+        const QStringList preferredOrder{"instructions", "policies", "rules", "skills", "docs"};
+        QStringList orderedCategories;
+        for (const auto &key : preferredOrder) {
+            if (categories.removeOne(key)) orderedCategories.append(key);
+        }
+        orderedCategories.append(categories);
+        const QSignalBlocker pausedCategory(categoryFilter_);
+        const auto previousCategory = categoryFilter_->currentData();
+        categoryFilter_->clear();
+        categoryFilter_->addItem(copy("All categories", "Mọi danh mục"), QString{});
+        for (const auto &key : orderedCategories) categoryFilter_->addItem(categoryName(key), key);
+        categoryFilter_->setCurrentIndex(qMax(0, categoryFilter_->findData(previousCategory)));
+        for (const auto &key : orderedCategories) {
+            const auto glyph = glyphs.value(key, DashboardGlyph::Book);
             auto *group = new QTreeWidgetItem(tree_, {categoryName(key)});
             group->setFlags(Qt::ItemIsEnabled);
             auto font = tree_->font();

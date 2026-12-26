@@ -1572,46 +1572,7 @@ void RepositoryWorkspace::setInk(const QColor &ink)
 
 namespace {
 
-struct ToolDefinition {
-    const char *id;
-    const char *name;
-    const char *program;
-    const char *adapter;
-    const char *needs;
-    const char *needsVi;
-    const char *reference;
-};
-
-constexpr ToolDefinition definitions[] = {
-    {"rustc", "Rust compiler", "rustc", "", "Direct Rust compiler for independent verification",
-     "Trình biên dịch Rust trực tiếp cho kiểm chứng độc lập", ""},
-    {"cargo", "Cargo", "cargo", "cargo-test", "Direct toolchain, Cargo.lock and local offline registry",
-     "Toolchain trực tiếp, Cargo.lock và registry ngoại tuyến cục bộ", ""},
-    {"clippy", "Clippy", "cargo-clippy", "clippy", "Direct toolchain, Cargo.lock and local offline registry",
-     "Toolchain trực tiếp, Cargo.lock và registry ngoại tuyến cục bộ", "rust/rust-clippy"},
-    {"llvm-cov", "cargo-llvm-cov", "cargo-llvm-cov", "", "Instrumented owner workload and LLVM coverage tools",
-     "Workload của chủ sở hữu có đo coverage và bộ công cụ LLVM", "rust/cargo-llvm-cov"},
-    {"rustsec", "RustSec / cargo-audit", "cargo-audit", "", "Reviewed local advisory database and owner audit workflow",
-     "Cơ sở dữ liệu tư vấn cục bộ và luồng kiểm tra đã rà soát", "rust/rustsec"},
-    {"cmake", "CMake", "cmake", "", "Reviewed CMake build and toolchain for the selected source",
-     "Bản build CMake và toolchain đã rà soát cho nguồn được chọn", "cpp/llvm-project"},
-    {"ctest", "CTest", "ctest", "", "Reviewed CTest configuration and existing build artifacts",
-     "Cấu hình CTest đã rà soát và artifact build hiện có", "cpp/llvm-project"},
-    {"clang-tidy", "clang-tidy", "clang-tidy", "", "Reviewed compile database, compiler and owner analysis configuration",
-     "Cơ sở dữ liệu compile, trình biên dịch và cấu hình phân tích đã rà soát", "cpp/llvm-project"},
-    {"node", "Node.js", "node", "npm-node", "Committed direct Node package script and local dependencies",
-     "Script Node trực tiếp đã commit và phụ thuộc cục bộ", ""},
-    {"vitest", "Vitest", "node", "vitest", "Committed selector and reviewed node_modules containing Vitest",
-     "Selector đã commit và node_modules chứa Vitest đã rà soát", "web/vitest"},
-    {"playwright", "Playwright", "node", "playwright", "Committed selector, reviewed node_modules and browser cache",
-     "Selector đã commit, node_modules và bộ nhớ đệm trình duyệt đã rà soát", "web/playwright"},
-    {"eslint", "ESLint", "node", "eslint", "Committed selector and reviewed node_modules containing ESLint",
-     "Selector đã commit và node_modules chứa ESLint đã rà soát", "web/eslint"},
-    {"rtl", "Icarus Verilog", "iverilog", "", "Reviewed RTL software-only workflow and matching simulator",
-     "Luồng RTL chỉ chạy phần mềm đã rà soát và trình mô phỏng tương ứng", ""},
-    {"palette", "Interface Component Palette", "node", "interface-palette", "Committed owner benchmark and reviewed node_modules",
-     "Benchmark của chủ sở hữu đã commit và node_modules đã rà soát", ""},
-};
+using DashboardTools::ToolDefinition;
 
 QStringList directRustTools(const QString &program)
 {
@@ -1634,7 +1595,7 @@ QStringList directRustTools(const QString &program)
 
 QString detectRegistryTool(const ToolDefinition &tool)
 {
-    const auto program = QString::fromLatin1(tool.program);
+    const auto program = tool.program;
     if (program == "cargo" || program == "cargo-clippy" || program == "rustc") {
         const auto direct = directRustTools(program).value(0);
         if (!direct.isEmpty()) return direct;
@@ -1733,7 +1694,7 @@ QStringList dashboardRustCompilerChoices(const QStringList &preferred)
 
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath)
 {
-    for (const auto &tool : definitions) {
+    for (const auto &tool : DashboardTools::catalog()) {
         if (toolId != tool.id) continue;
         return configuredPath.isEmpty() ? detectRegistryTool(tool) : localExecutable(configuredPath);
     }
@@ -1843,8 +1804,8 @@ struct ToolsWorkspace::State : QObject {
         toolsLayout->insertWidget(1, scanStatus);
         connect(useTool, &QPushButton::clicked, this, [this] {
             const auto row = toolRow();
-            if (row < 0 || !*definitions[row].adapter) return;
-            const auto adapterId = QString::fromLatin1(definitions[row].adapter);
+            if (row < 0 || DashboardTools::catalog().at(row).adapter.isEmpty()) return;
+            const auto adapterId = DashboardTools::catalog().at(row).adapter;
             tabs->setCurrentIndex(2);
             for (int index = 0; index < suggestions->count(); ++index) {
                 const auto workload = suggestions->itemData(index).toStringList();
@@ -2236,12 +2197,12 @@ struct ToolsWorkspace::State : QObject {
 
     QString configuredPath(const ToolDefinition &tool) const
     {
-        return settings.value("workspace/tools/" + QString::fromLatin1(tool.id)).toString();
+        return settings.value("workspace/tools/" + tool.id).toString();
     }
 
     QString effective(const ToolDefinition &tool) const
     {
-        return toolObservation.paths.value(QString::fromLatin1(tool.id));
+        return toolObservation.paths.value(tool.id);
     }
 
     int toolRow() const
@@ -2283,10 +2244,10 @@ struct ToolsWorkspace::State : QObject {
 
     QString toolVersion(const ToolDefinition &tool) const
     {
-        const QString package = packageTool(QString::fromLatin1(tool.id));
+        const QString package = packageTool(tool.id);
         if (!package.isEmpty() && !selected.path.isEmpty())
             return toolObservation.versions.value(package);
-        const auto versionRecord = versions.value(QString::fromLatin1(tool.id));
+        const auto versionRecord = versions.value(tool.id);
         return samePath(versionRecord.first, effective(tool)) ? versionRecord.second : QString{};
     }
 
@@ -2300,7 +2261,7 @@ struct ToolsWorkspace::State : QObject {
     void refreshTools(bool force = false)
     {
         QHash<QString, QString> bindings;
-        for (const auto &tool : definitions) bindings.insert(tool.id, configuredPath(tool));
+        for (const auto &tool : DashboardTools::catalog()) bindings.insert(tool.id, configuredPath(tool));
         if (!force && toolRepository.path == selected.path && toolRepository.revision == selected.revision
             && toolBindings == bindings && toolHistory == history && toolChecks == checks && (toolRead || toolObserved)) {
             paintTools();
@@ -2332,9 +2293,9 @@ struct ToolsWorkspace::State : QObject {
             QHash<QString, QJsonObject> reports;
             QHash<QString, QString> detected;
             const auto referenceRoot = QDir(QFileInfo(QFileInfo(connection.repository).absolutePath()).absolutePath()).filePath("TOOLS");
-            for (const auto &tool : definitions) {
-                const QString name = QString::fromLatin1(tool.id);
-                const QString program = QString::fromLatin1(tool.program);
+            for (const auto &tool : DashboardTools::catalog()) {
+                const QString name = tool.id;
+                const QString program = tool.program;
                 if (!detected.contains(program)) detected.insert(program, detectRegistryTool(tool));
                 observed->automatic.insert(name, detected.value(program));
                 const auto bound = bindings.value(name);
@@ -2349,7 +2310,7 @@ struct ToolsWorkspace::State : QObject {
                 }
                 observed->selectors.insert(tool.adapter, selectorSuggestions(repository.path, tool.adapter));
                 observed->evidence.insert(name, executionEvidence(tool, history, checks, repository.revision, storage, reports));
-                if (*tool.reference && QFileInfo(QDir(referenceRoot).filePath(tool.reference)).isDir())
+                if (!tool.reference.isEmpty() && QFileInfo(QDir(referenceRoot).filePath(tool.reference)).isDir())
                     observed->references.insert(name);
             }
             if (!repository.path.isEmpty()) {
@@ -2400,14 +2361,14 @@ struct ToolsWorkspace::State : QObject {
         QList<QStringList> rows;
         QStringList searchPaths;
         QList<int> flags;
-        for (const auto &tool : definitions) {
-            const QString id = QString::fromLatin1(tool.id);
+        for (const auto &tool : DashboardTools::catalog()) {
+            const QString id = tool.id;
             const QString path = effective(tool);
             const bool hasBinding = !configuredPath(tool).isEmpty();
             const QString package = packageTool(id);
             const bool missing = !package.isEmpty() && !toolObservation.packages.contains(package);
             const auto state = readiness(tool);
-            const bool external = !*tool.adapter;
+            const bool external = tool.adapter.isEmpty();
             const bool detected = toolObserved && !path.isEmpty() && !missing;
             const bool blocked = !verifiedDraft.isEmpty() && state.ready < state.total;
             const bool attention = toolObserved && ((!external && (!detected || blocked)) || (hasBinding && path.isEmpty()));
@@ -2426,7 +2387,7 @@ struct ToolsWorkspace::State : QObject {
                 : !state.matched ? txt("Path mismatch", "Khác đường dẫn")
                 : verifiedDraft.isEmpty() ? txt("Not verified", "Chưa xác minh")
                 : txt("%1/%2 ready", "%1/%2 sẵn sàng").arg(state.ready).arg(state.total);
-            rows.append({QString::fromLatin1(tool.name), toolVersion(tool).isEmpty() ? QStringLiteral("—") : toolVersion(tool),
+            rows.append({tool.name, toolVersion(tool).isEmpty() ? QStringLiteral("—") : toolVersion(tool),
                          local, project});
         }
         toolProxy->setMetadata(searchPaths, flags);
@@ -2441,9 +2402,9 @@ struct ToolsWorkspace::State : QObject {
         const int row = toolRow();
         toolBrowse->setEnabled(row >= 0 && !toolRead);
         repair->setEnabled(row >= 0 && !toolRead);
-        repair->setVisible(row >= 0 && !configuredPath(definitions[row]).isEmpty());
-        version->setEnabled(row >= 0 && !toolRead && !effective(definitions[row]).isEmpty());
-        useTool->setVisible(row >= 0 && *definitions[row].adapter);
+        repair->setVisible(row >= 0 && !configuredPath(DashboardTools::catalog().at(row)).isEmpty());
+        version->setEnabled(row >= 0 && !toolRead && !effective(DashboardTools::catalog().at(row)).isEmpty());
+        useTool->setVisible(row >= 0 && !DashboardTools::catalog().at(row).adapter.isEmpty());
         useTool->setEnabled(exactRevision(selected.revision));
         toolName->clear();
         toolState->clear();
@@ -2455,10 +2416,10 @@ struct ToolsWorkspace::State : QObject {
             toolInfo->setText(txt("No matching tools. Try a different filter.", "Không có công cụ phù hợp. Hãy đổi bộ lọc."));
             return;
         }
-        const auto &tool = definitions[row];
+        const auto &tool = DashboardTools::catalog().at(row);
         const auto package = packageTool(tool.id);
         const bool manual = !configuredPath(tool).isEmpty();
-        toolName->setText(QString::fromLatin1(tool.name) + "   " + toolVersion(tool));
+        toolName->setText(tool.name + "   " + toolVersion(tool));
         toolState->setText(toolModel->index(row, 2).data().toString() + "   ·   " +
                            toolModel->index(row, 3).data().toString() + "\n" +
                            (package.isEmpty() ? txt("Executable", "Tệp thực thi") : txt("Node.js runtime", "Runtime Node.js"))
@@ -2472,8 +2433,8 @@ struct ToolsWorkspace::State : QObject {
         if (!package.isEmpty() && !toolObservation.packages.contains(package))
             lines << txt("Check %1 in the repository’s node_modules. Node.js alone does not supply this package.",
                          "Kiểm tra %1 trong node_modules của kho. Node.js không bao gồm gói này.").arg(package);
-        lines << txt(tool.needs, tool.needsVi);
-        if (!*tool.adapter) {
+        lines << (vietnamese ? tool.needsVi : tool.needs);
+        if (tool.adapter.isEmpty()) {
             lines << txt("Use the repository owner's verified workflow and prerequisites. A Dashboard executable adapter is unavailable.",
                          "Dùng quy trình và các điều kiện đã được chủ kho xác nhận. Dashboard chưa có adapter thực thi cho công cụ này.");
         } else if (!readiness(tool).total || readiness(tool).ready < readiness(tool).total) {
@@ -2485,7 +2446,7 @@ struct ToolsWorkspace::State : QObject {
         if (toolObservation.references.contains(tool.id))
             lines << txt("Local source reference", "Nguồn tham khảo cục bộ") + "  •  "
                 + QDir::toNativeSeparators(QDir(referenceRoot).filePath(tool.reference));
-        const QString error = toolErrors.value(QString::fromLatin1(tool.id));
+        const QString error = toolErrors.value(tool.id);
         if (!error.isEmpty())
             lines << error;
         evidence->setText(toolObservation.evidence.value(tool.id,
@@ -2498,7 +2459,7 @@ struct ToolsWorkspace::State : QObject {
         const int row = toolRow();
         if (row < 0)
             return;
-        const auto &tool = definitions[row];
+        const auto &tool = DashboardTools::catalog().at(row);
         QString path;
         if (restore) {
             const auto detected = toolObservation.automatic.value(tool.id);
@@ -2514,8 +2475,8 @@ struct ToolsWorkspace::State : QObject {
             if (path.isEmpty())
                 return;
         }
-        const QString toolId = QString::fromLatin1(tool.id);
-        if (!path.isEmpty() && QFileInfo(path).fileName() != QString::fromLatin1(tool.program) + suffix) {
+        const QString toolId = tool.id;
+        if (!path.isEmpty() && QFileInfo(path).fileName() != tool.program + suffix) {
             toolErrors[toolId] = txt("The executable filename does not match this tool.",
                                     "Tên tệp thực thi không khớp với công cụ.");
             showTool();
@@ -2537,8 +2498,8 @@ struct ToolsWorkspace::State : QObject {
         const int row = toolRow();
         if (row < 0)
             return;
-        const auto &tool = definitions[row];
-        const QString toolId = QString::fromLatin1(tool.id);
+        const auto &tool = DashboardTools::catalog().at(row);
+        const QString toolId = tool.id;
         const QString path = effective(tool);
         if (path.isEmpty())
             return;
@@ -2574,7 +2535,7 @@ struct ToolsWorkspace::State : QObject {
         selector->clear();
         selector->addItems(toolObservation.selectors.value(key));
         if (populate) {
-            for (const auto &tool : definitions) {
+            for (const auto &tool : DashboardTools::catalog()) {
                 if (key == tool.adapter) {
                     executable->setText(QDir::toNativeSeparators(effective(tool)));
                     break;
@@ -2614,10 +2575,10 @@ struct ToolsWorkspace::State : QObject {
         const auto current = suggestions->currentData();
         suggestions->clear();
         if (exactRevision(selected.revision)) {
-            for (const auto &tool : definitions) {
-                const auto key = QString::fromLatin1(tool.adapter);
+            for (const auto &tool : DashboardTools::catalog()) {
+                const auto key = tool.adapter;
                 for (const auto &workload : toolObservation.selectors.value(key))
-                    suggestions->addItem(QString::fromLatin1(tool.name) + " · " + workload, QStringList{key, workload});
+                    suggestions->addItem(tool.name + " · " + workload, QStringList{key, workload});
             }
         }
         suggestions->setPlaceholderText(txt("Choose a repository workload", "Chọn tác vụ phát hiện từ kho mã"));
@@ -2934,8 +2895,8 @@ struct ToolsWorkspace::State : QObject {
     void applyLanguage(bool vi)
     {
         vietnamese = vi;
-        tabs->setTabText(0, txt("Tools", "Công cụ"));
-        tabs->setTabText(1, txt("Environment", "Môi trường"));
+        tabs->setTabText(0, txt("Toolchains & Dependencies", "Toolchain và phụ thuộc"));
+        tabs->setTabText(1, txt("Environment Overview", "Tổng quan môi trường"));
         tabs->setTabText(2, txt("Product Profiles", "Hồ sơ sản phẩm"));
         suggestionTitle->setText(txt("Suggested workload", "Tác vụ gợi ý"));
         configureTitle->setText(txt("Configure checks", "Cấu hình phép kiểm"));
@@ -2996,9 +2957,9 @@ struct ToolsWorkspace::State : QObject {
         const auto chosen = adapter->currentData().toString();
         const QSignalBlocker adapterBlock(adapter);
         adapter->clear();
-        for (const auto &tool : definitions) {
-            if (*tool.adapter)
-                adapter->addItem(QString::fromLatin1(tool.name), QString::fromLatin1(tool.adapter));
+        for (const auto &tool : DashboardTools::catalog()) {
+            if (!tool.adapter.isEmpty())
+                adapter->addItem(tool.name, tool.adapter);
         }
         if (!chosen.isEmpty())
             adapter->setCurrentIndex(adapter->findData(chosen));

@@ -51,9 +51,9 @@ pub(super) fn is_snapshot(path: &Path) -> bool {
 }
 
 pub(super) fn check_link(path: &Path) -> Result<(), String> {
-    let legacy_file = path
-        .parent()
-        .is_some_and(|parent| crate::knowledge::checker::path_text(parent).eq_ignore_ascii_case(LEGACY_DIRECTORY));
+    let legacy_file = path.parent().is_some_and(|parent| {
+        crate::knowledge::checker::path_text(parent).eq_ignore_ascii_case(LEGACY_DIRECTORY)
+    });
     if let Some(source) = source_of_same_name(path).filter(|_| legacy_file) {
         return Err(format!("superseded architecture path; use {source}"));
     }

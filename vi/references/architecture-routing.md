@@ -92,4 +92,4 @@ hợp đồng tài sản Three.js và quyết định nghiệm thu sản phẩm.
 cho việc chọn đối tượng, chỉnh sửa và lưu trạng thái trong workbench tương tác.
 
 <!-- source: en/references/architecture-routing.md -->
-<!-- source-sha256: 3cfc9888c5384834531b4dc18d076215995b72f544f8c603ec13cd5c76f90db3 -->
+<!-- source-sha256: d01fc1a7e75ca657f4ceaad5e6f7dfde3b6c901dbeeeb62533ff7b6d87f69667 -->

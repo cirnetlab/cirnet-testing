@@ -240,7 +240,9 @@ fn parse(input: Input<'_>) -> Result<Task<'_>, AssessError<'_>> {
     })
 }
 
-pub(crate) fn verify_graph<'a>(tasks: &BTreeMap<&'a str, Task<'a>>) -> Result<Vec<&'a str>, AssessError<'a>> {
+pub(crate) fn verify_graph<'a>(
+    tasks: &BTreeMap<&'a str, Task<'a>>,
+) -> Result<Vec<&'a str>, AssessError<'a>> {
     let mut remaining = BTreeMap::new();
     let mut dependents = BTreeMap::<&str, Vec<&str>>::new();
     for task in tasks.values() {

@@ -39,7 +39,7 @@ Tối thiểu cần: File được phép sửa, hành vi đích, interface của
    và các biện pháp an toàn cần thiết. Sinh đầu ra dẫn xuất từ đầu vào của bên
    sở hữu.
    Với mã mới hoặc thay đổi, áp dụng quy ước chú thích trong
-   `en/rules/coding.md` từ checkout `cirnet-testing` cục bộ đã duyệt.
+   `en/rules/coding.md` từ checkout `cirnet-devkit` cục bộ đã duyệt.
    Ghi lý do khó nhận ra và hợp đồng áp dụng. Dùng tên rõ ràng và cấu trúc
    mạch lạc để thể hiện những chi tiết đã có trong mã.
 6. Bổ sung coverage có ý nghĩa khi cần và cập nhật cặp tài liệu bị ảnh hưởng.
@@ -61,4 +61,4 @@ Mở [Ví dụ kỹ thuật](references/engineering-examples.md#ví-dụ-kỹ-th
 thể tham khảo ca tương tự về API, Vue, testbench RTL hoặc kiểm thử hồi quy.
 
 <!-- source: en/skills/cirnet-implementation/SKILL.md -->
-<!-- source-sha256: e287b324154b41fe0830522187543bd1ce10578514a1af612dda68528a0fd8d1 -->
+<!-- source-sha256: 2df402097f6a005bbf1988325c97b7b5486cf93cdbd49d95e7ac52347725f22d -->

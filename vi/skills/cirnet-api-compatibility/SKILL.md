@@ -7,7 +7,7 @@ description: Dùng khi đổi HTTP API hoặc bề mặt SDK công khai được
 
 Dùng cho semantics API client thấy. Dùng contract change khi đổi wire/schema chuẩn.
 
-Với thao tác nội bộ ngừng hỗ trợ trước phát hành, áp dụng `vi/docs/compatibility.md` trong checkout `cirnet-testing` đã duyệt, truy vết bên gọi sang thao tác chuẩn tương đương, kiểm tra quyền và tác động, rồi xác nhận endpoint đã ngừng bị từ chối.
+Với thao tác nội bộ ngừng hỗ trợ trước phát hành, áp dụng `vi/docs/compatibility.md` trong checkout `cirnet-devkit` đã duyệt, truy vết bên gọi sang thao tác chuẩn tương đương, kiểm tra quyền và tác động, rồi xác nhận endpoint đã ngừng bị từ chối.
 
 Tối thiểu cần: Operation công khai hoặc method SDK, policy phiên bản, producer hiện tại và phiên bản consumer chọn.
 
@@ -20,4 +20,4 @@ Nêu operation thay đổi, chiều tương thích client, bằng chứng và mi
 Ví dụ: Response thêm field tùy chọn. Chạy client đang pin có kiểm tra additional properties trước khi kết luận tương thích.
 
 <!-- source: en/skills/cirnet-api-compatibility/SKILL.md -->
-<!-- source-sha256: ece38c80d4970e81d1648b8ac8bbce74dda4367c4ae719c1e797873bc4ebbcbd -->
+<!-- source-sha256: 7b4a2ed8f23a2ba7adb7dfc4d8200d190abefa80016f73ee662e4d2238f81256 -->

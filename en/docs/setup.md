@@ -42,7 +42,7 @@ $skills = @(
 ```
 
 For repository initialization, significant structure changes or documentation
-work, keep the three defaults and add the required
+work, keep the profile defaults and add the required
 `cirnet-repository-structure` and `cirnet-documentation-sync` names to
 `$skills` when you want Agent discovery. Use the same array for preview,
 apply and verification. If a triggered Skill is not installed, read its
@@ -51,11 +51,36 @@ session read access to that checkout for the canonical Rules and policies
 even when the Skill bodies are installed.
 
 To install the Engineering Workspace UI Skill alongside the defaults, put
-the three default names and `cirnet-engineering-workspace-ui` in `$skills`
+the profile default names and `cirnet-engineering-workspace-ui` in `$skills`
 and use the same commands. Give the Agent session the path and read access
-to an approved `cirnet-testing` checkout. The bundle supplies the Skill body.
+to an approved `cirnet-devkit` checkout. The bundle supplies the Skill body.
 The [canonical UI Rule](../rules/engineering-workspace-ui.md) stays in the
 checkout, so applying the Skill requires access to that source.
+
+### Configure knowledge discovery
+
+Edit `profiles/default/knowledge.tsv` to change the default profile. Use a
+different profile by adding `profiles/<id>/knowledge.tsv` and selecting
+`--profile <id>` in `check-docs`, `-KnowledgeProfile <id>` in packaging, or
+`knowledgeProfile` in the Dashboard's existing JSON profile. Dashboard
+discovery reads the selected commit. Commit new documentation to make it
+appear in that revision's reference library.
+
+The tab-separated profile starts with `version` and `1`, followed by a
+`languages` row with two repository-relative roots for English and Vietnamese.
+Each `kind` row declares a category ID and directory relative to those roots.
+A `default-skill` row selects one installed Skill by name. The install set is
+bound to the bundle manifest. Skills still need valid `SKILL.md` metadata.
+Hooks are read-only documentation in the registry. Registering a hook grants
+no execution permission. Use the existing reviewed command workflow to
+authorize executable checks.
+
+To use managed Storage in a non-CIRNET checkout, the repository owner can set
+`git config --local cirnet.storageIdentity origin-v1` in that checkout.
+DevKit derives its namespace from the exact locally configured HTTPS origin.
+Use a credential-free origin and retain its exact spelling when relocating
+a worktree. Changing the origin changes the namespace. The local setting
+does not grant access to other worktrees or change existing CIRNET IDs.
 
 | Agent | User baseline destination | User skill directory |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   `en/rules/repository-organization.md` cùng Repository Structure trước khi bố trí.
 - Khi tạo hoặc sửa đáng kể tài liệu, áp dụng `en/policies/documentation.md` và
   Documentation Synchronization.
-- Dùng checkout `cirnet-testing` cục bộ đã duyệt cho các tham chiếu này.
+- Dùng checkout `cirnet-devkit` cục bộ đã duyệt cho các tham chiếu này.
   Đọc Skill cần dùng chưa cài tại `en/skills/cirnet-repository-structure/SKILL.md`
   hoặc `en/skills/cirnet-documentation-sync/SKILL.md`. Báo hướng dẫn không truy
   cập được. Dùng artifact kiến trúc đã xác minh khi phù hợp.
@@ -53,7 +53,7 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   không liên quan, nội dung được bảo vệ, chỉ thị có chức năng, văn bản kiểm
   thử hoặc bản địa hóa có chủ đích và ngoại lệ đã được chủ sở hữu duyệt.
   Đọc `en/rules/coding.md` trong
-  checkout `cirnet-testing` cục bộ đã duyệt. Nếu không truy cập được, áp dụng
+  checkout `cirnet-devkit` cục bộ đã duyệt. Nếu không truy cập được, áp dụng
   chỉ dẫn này và báo phần quy ước chưa được bao phủ.
 - Xác nhận chủ sở hữu trước khi đổi API, schema, ABI, SDK hoặc phiên bản được chọn.
   Sinh tệp dẫn xuất từ đầu vào của chủ sở hữu. Quyền đọc không cấp quyền ghi.
@@ -100,4 +100,4 @@ Dùng bản Việt khi soát bản dịch hoặc theo yêu cầu.
   cục bộ tương thích, báo mâu thuẫn và giữ bảo vệ liên quan.
 
 <!-- source: en/AGENTS.md -->
-<!-- source-sha256: b28fc41f9e3a1b04c0fc39de32e9dd57c304e4bfc82159c22bd047f6757d7c4a -->
+<!-- source-sha256: e7e38627a0946cc343ed1b4d01bf8cce88c94b00924b1c4399b5a9d902cd4cae -->

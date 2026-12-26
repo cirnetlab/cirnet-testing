@@ -31,6 +31,11 @@ qt_add_resources(cirnet_dashboard "dashboard_glyphs"
         icons/chevron-left-light.svg icons/chevron-left-dark.svg
         icons/chevron-right-light.svg icons/chevron-right-dark.svg
         icons/check-light.svg icons/check-dark.svg)
+set(environment_profile "${CMAKE_CURRENT_SOURCE_DIR}/../profiles/default/environment-tools.json")
+set_source_files_properties("${environment_profile}" PROPERTIES QT_RESOURCE_ALIAS "environment-tools.json")
+qt_add_resources(cirnet_dashboard "environment_profile"
+    PREFIX "/cirnet"
+    FILES "${environment_profile}")
 target_include_directories(cirnet_dashboard PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(cirnet_dashboard PUBLIC Qt6::Widgets PRIVATE Qt6::Concurrent)
 if(MSVC)

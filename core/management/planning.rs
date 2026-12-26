@@ -675,7 +675,8 @@ fn task_views(records: &BTreeMap<String, Record<'_>>) -> Result<TaskViews, Strin
             }
         }
     }
-    crate::management::readiness::verify_graph(&normal_graph).map_err(|error| format!("invalid task graph {error:?}"))?;
+    crate::management::readiness::verify_graph(&normal_graph)
+        .map_err(|error| format!("invalid task graph {error:?}"))?;
     let mut effective = normal_graph;
     for task in effective.values_mut() {
         task.dependencies = task

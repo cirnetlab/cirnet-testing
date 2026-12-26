@@ -62,10 +62,11 @@ tra trên Windows, Ubuntu và macOS đối chiếu manifest, hash payload và ch
 ## Kiểm chứng gói vận hành Windows
 
 Gói vận hành bổ sung Dashboard và Task Engine Windows x64, cầu nối cục bộ,
-Rules và các điểm vào kiểm chứng vào bundle toolkit định dạng 1 hiện có.
-Gói vận hành hiện tại chứa CLI Development Plan và kiểm chứng độc lập.
-Tên tệp nén mới bắt đầu bằng `cirnet-testing-`. Gói định dạng 1 đã giải nén
-trước đây được kiểm tra theo manifest và nội dung. Dùng checkout tin cậy đã
+Rules và các điểm vào kiểm chứng vào bundle toolkit. Tệp nén hiện tại có
+tiền tố `cirnet-devkit-` và dùng định dạng 2. Trình đọc chấp nhận định dạng 1
+cùng đường dẫn thông báo Backlog ban đầu. Manifest phải xác minh đúng một bộ
+thông báo đầy đủ. Bundle toolkit định dạng 2 ghi các Skill mặc định theo hồ
+sơ nguồn đã chọn. Dùng checkout tin cậy đã
 review và thư mục thành phần cục bộ. Tệp components.json
 ghim revision Git, định dạng, nền tảng, toolchain, fingerprint mã nguồn, hash
 bằng chứng build và SHA-256 của từng tệp runtime hoặc thông báo đã duyệt.
@@ -199,7 +200,7 @@ Thư mục `snapshots/<checkpoint-id>/` của snapshot đó chứa `task.md`,
 #### Cấu hình Dashboard
 
 Dashboard, hai launcher và CLI lưu trữ dùng chung đường dẫn
-`<root>/.cirnet/storage-archives/cirnet-testing/dashboard/`. Qt lưu tùy chọn trong
+`<root>/.cirnet/storage-archives/cirnet-devkit/dashboard/`. Qt lưu tùy chọn trong
 `dashboard.ini`. Giao diện và ngôn ngữ dùng chung. Bộ lọc, thông tin kết nối
 và đường dẫn công cụ cục bộ lưu theo worktree dùng để khởi chạy.
 `storage.json` tại mỗi root lưu tùy chọn dò tìm kho mã. Tệp
@@ -347,9 +348,9 @@ sát. Kiểm chứng riêng việc khôi phục native khi kết hợp Superpowe
 
 ### Phân giải môi trường Toolchains được quản lý
 
-Dùng checkout `cirnetlab/cirnet-toolchains` đã xác minh trong [Danh mục kho mã](development-management.md#phân-giải-tham-chiếu-cục-bộ). Từ checkout đó, cài client qua `Setup.ps1` hoặc `bash ./setup.sh --auto`. Dashboard và quy trình kiểm chứng được quản lý xác minh SHA-256 trước khi dùng lại client đã lưu. Nếu dùng thư mục trạng thái tùy chỉnh, đặt `CIRNET_TOOLCHAINS_ROOT` trước khi mở Dashboard. Để chọn tệp thực thi đã rà soát, đặt `CIRNET_TOOLCHAINS_EXE` và ghim SHA-256 chữ thường bằng `CIRNET_TOOLCHAINS_SHA256`. Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng Toolchains cho kiểm chứng độc lập. Trình kiểm chứng giữ nguyên phép kiểm đã được chủ sở hữu phê duyệt và commit chính xác, xác minh tệp thực thi cùng entry point đã chọn và ghi môi trường đã kích hoạt vào bằng chứng nguồn gốc. Trong **Công cụ và môi trường**, mở **Môi trường** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho. Các chỉ báo trạng thái hiển thị số lượng từ phản hồi Toolchains hiện tại. Mở **Phản hồi kỹ thuật** để xem phản hồi đó. Đưa tiêu điểm tới tay nắm giữa hai khung rồi dùng phím mũi tên để đổi kích thước.
+Dùng checkout `cirnetlab/cirnet-toolchains` đã xác minh trong [Danh mục kho mã](development-management.md#phân-giải-tham-chiếu-cục-bộ). Từ checkout đó, cài client qua `Setup.ps1` hoặc `bash ./setup.sh --auto`. Dashboard và quy trình kiểm chứng được quản lý xác minh SHA-256 trước khi dùng lại client đã lưu. Nếu dùng thư mục trạng thái tùy chỉnh, đặt `CIRNET_TOOLCHAINS_ROOT` trước khi mở Dashboard. Để chọn tệp thực thi đã rà soát, đặt `CIRNET_TOOLCHAINS_EXE` và ghim SHA-256 chữ thường bằng `CIRNET_TOOLCHAINS_SHA256`. Đặt `CIRNET_TESTING_MANAGED_TOOLS=1` để dùng Toolchains cho kiểm chứng độc lập. Trình kiểm chứng giữ nguyên phép kiểm đã được chủ sở hữu phê duyệt và commit chính xác, xác minh tệp thực thi cùng entry point đã chọn và ghi môi trường đã kích hoạt vào bằng chứng nguồn gốc. Trong **Công cụ và môi trường**, mở **Tổng quan môi trường** và chọn **Phân giải môi trường**. Tab này hiển thị kết quả phân giải của kho đang chọn hoặc danh sách công cụ đã cài khi chưa chọn kho. Các chỉ báo trạng thái hiển thị số lượng từ phản hồi Toolchains hiện tại. Mở **Phản hồi kỹ thuật** để xem phản hồi đó. Đưa tiêu điểm tới tay nắm giữa hai khung rồi dùng phím mũi tên để đổi kích thước.
 
-Ở tab **Công cụ**, chọn **Quét lại** để cập nhật danh sách và lịch sử. Tìm theo tên, phiên bản hoặc đường dẫn. Dù đã phát hiện runtime, dự án vẫn có thể thiếu gói. Chọn công cụ để xem tệp thực thi, kiểm tra phiên bản hoặc rà soát việc khôi phục đường dẫn tự động. Với quy trình riêng, hãy làm theo hướng dẫn của chủ kho.
+Ở tab **Toolchain và phụ thuộc**, chọn **Quét lại** để cập nhật danh sách và lịch sử. Tìm theo tên, phiên bản hoặc đường dẫn. Dù đã phát hiện runtime, dự án vẫn có thể thiếu gói. Chọn công cụ để xem tệp thực thi, kiểm tra phiên bản hoặc rà soát việc khôi phục đường dẫn tự động. Với quy trình riêng, hãy làm theo hướng dẫn của chủ kho.
 
 Ở tab **Hồ sơ sản phẩm**, chọn tác vụ và rà soát **Đường dẫn nâng cao**. Thêm hoặc cập nhật phép kiểm trong bản nháp trước khi chuyển phép kiểm, hoặc bỏ chỉnh sửa hiện tại. Bản nháp được giữ trong bộ nhớ theo kho mã và commit. Xác minh hồ sơ và xem trạng thái của từng phép kiểm. Xem trước lệnh đã chọn trước khi lưu và gắn hồ sơ. Khi sửa phép kiểm, kết quả xác minh cũ hết hiệu lực. Chạy tác vụ trong **Kiểm thử** hoặc **Đo kiểm** và xem kết quả trong **Báo cáo và bằng chứng**.
 
@@ -896,4 +897,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: en/docs/distribution.md -->
-<!-- source-sha256: a5303faa290f6f8a759324f803b44d4c4025578fda24d58f4beb610b70892ead -->
+<!-- source-sha256: b526101a0ac1800c88da96e663d6787e2ff144a5de289992f0ce98237a53cba3 -->

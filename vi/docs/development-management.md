@@ -266,7 +266,7 @@ cung cấp bằng chứng đã dẫn.
 
 Permalink GitHub lịch sử ghi chủ sở hữu, SHA đầy đủ, đường dẫn gốc và fragment
 nếu có. Đọc nội dung từ checkout cục bộ đã xác minh. Chạy PowerShell sau đây
-từ checkout `cirnet-testing` đã duyệt. Đặt `$checkout` theo Danh mục kho mã,
+từ checkout `cirnet-devkit` đã duyệt. Đặt `$checkout` theo Danh mục kho mã,
 `$revision` bằng SHA commit đầy đủ và `$relativePath` bằng đường dẫn Git gốc
 bỏ phần fragment.
 
@@ -648,7 +648,7 @@ chọn để triển khai thư viện và plugin nền tảng Windows.
 
 Launcher yêu cầu [root lưu trữ đã cấu hình](distribution.md#lưu-trữ-chung-và-vòng-đời-dữ-liệu).
 Launcher cấp phát hoặc dùng lại phiên Dashboard dưới
-`<root>/.cirnet-build-output/cirnet-testing/`. `-Build` và `-Check` trả về
+`<root>/.cirnet-build-output/cirnet-devkit/`. `-Build` và `-Check` trả về
 workspace và SHA-256 của marker. Dùng lại phiên và bộ Qt ở lần mở tiếp theo.
 Nếu đổi trình biên dịch hoặc bộ sinh, cấp phát phiên riêng và chọn phiên đó
 bằng `CIRNET_ARTIFACTS_SESSION`.
@@ -755,4 +755,4 @@ chọn hiển thị và tham số kết nối cục bộ.
 Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: ebdaa52359e344b3fb778f294a959f2f306ee01cfbb383e59b55d489c6dde312 -->
+<!-- source-sha256: a8025293fc8995cba935264697f842232b3084f9cd16965995680677be391c21 -->

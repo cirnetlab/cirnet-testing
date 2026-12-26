@@ -1,4 +1,4 @@
-# CIRNET Testing
+# CIRNET DevKit
 
 [English](en/README.md) · [Tiếng Việt](vi/README.md) · [Changelog](CHANGELOG.md)
 

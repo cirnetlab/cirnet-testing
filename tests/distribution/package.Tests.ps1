@@ -163,6 +163,29 @@ Read [Checklist][check].
         finally { [IO.Directory]::Delete($link) }
     }
 
+    $buildFixture = Join-Path $session 'source provenance'
+    foreach ($relative in @('Cargo.toml','Cargo.lock','core/lib.rs','desktop/CMakeLists.txt',
+        'desktop/dashboard_registry.cpp','desktop/dashboard_environment.cpp','desktop/icons/check.svg','desktop/tests/fixture.cpp')) {
+        $path = Join-Path $buildFixture $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
+        [IO.File]::WriteAllText($path,$relative)
+    }
+    $beforeIdentity = Get-CirnetOperationalBuildIdentity -Source $buildFixture
+    foreach ($relative in @('desktop/dashboard_registry.cpp','desktop/dashboard_environment.cpp','desktop/icons/check.svg')) {
+        $path = Join-Path $buildFixture $relative
+        [IO.File]::AppendAllText($path,'changed')
+        $afterIdentity = Get-CirnetOperationalBuildIdentity -Source $buildFixture
+        Assert-BundleTest ($afterIdentity.dashboard -cne $beforeIdentity.dashboard -and
+            $afterIdentity.core -ceq $beforeIdentity.core) "Fingerprint omitted '$relative'."
+        [IO.File]::WriteAllText($path,$relative)
+    }
+    [IO.File]::AppendAllText((Join-Path $buildFixture 'desktop/tests/fixture.cpp'),'changed')
+    Assert-BundleTest ((Get-CirnetOperationalBuildIdentity -Source $buildFixture).dashboard -ceq $beforeIdentity.dashboard) 'Test fixture entered the production fingerprint.'
+    foreach ($notice in @('LICENSE-BACKLOG','PROVENANCE.md')) {
+        Assert-BundleTest (Test-CirnetOperationalPath "management/task-engine-poc/$notice") 'The reader dropped an original package path.'
+        Assert-BundleTest (Test-CirnetOperationalPath "third_party/backlog-md/$notice") 'The reader dropped the current package path.'
+    }
+
     $workflowSources = @('scripts/development-plan.ps1', 'scripts/management/DevelopmentPlan.psm1',
         'scripts/run-verification.ps1', 'scripts/quality/Independent.psm1', 'scripts/quality/Product.psm1')
     $operationalPaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(
@@ -215,6 +238,62 @@ Read [Checklist][check].
     Assert-BundleTest (Test-Path -LiteralPath (Resolve-CirnetPath -Root $repo -Relative $uiRule) -PathType Leaf) 'The canonical UI Rule is missing from the toolkit checkout.'
     Assert-BundleTest (-not ($paths | Where-Object { $_ -clike '*/engineering-workspace-ui.md' })) 'The checkout-only UI Rule entered the bundle.'
 
+    $componentRoot = Join-Path $session 'operational components'
+    $componentNames = & (Get-Module OperationalPackage) { $script:Components }
+    $identity = Get-CirnetOperationalBuildIdentity -Source $repo
+    $componentManifest = [ordered]@{
+        format = 1; platform = 'windows-x64-mingw'; revision = $revision; qtVersion = '6.11.2'; mingwVersion = '13.1.0'
+        core = @{ sourceSha256=$identity.core; evidenceSha256=('a'*64); toolchain='fixture' }
+        dashboard = @{ sourceSha256=$identity.dashboard; evidenceSha256=('b'*64); toolchain='fixture' }
+        files = @(foreach ($relative in $componentNames) {
+            $file = Join-Path $componentRoot $relative
+            [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+            [IO.File]::WriteAllText($file,"Synthetic component $relative")
+            @{ path=$relative; sha256=(Get-CirnetHash $file) }
+        })
+    }
+    $componentFile = Join-Path $componentRoot 'components.json'
+    $componentManifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $componentFile
+    $operational = Get-CirnetOperationalPayload -Root $repo -Components $componentRoot -ComponentsSha256 (Get-CirnetHash $componentFile) `
+        -SourcePaths (Get-CirnetOperationalSourcePaths -TrackedPaths @(git -C $repo ls-files)) `
+        -ToolkitPayload (Get-CirnetPayload -Root $extracted -SkillRoot skills) -ToolkitManifest $extractedBundle.Manifest
+    function Write-OperationalFixture([string]$Directory, $Files, $Manifest) {
+        foreach ($relative in $Files.Keys) {
+            if ($relative -ceq 'operational.json') { continue }
+            $file = Join-Path $Directory $relative
+            [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+            [IO.File]::WriteAllBytes($file,$Files[$relative])
+        }
+        $manifestFile = Join-Path $Directory 'operational.json'
+        $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestFile
+        Get-CirnetHash $manifestFile
+    }
+    $newManifest = [Text.Encoding]::UTF8.GetString($operational['operational.json']) | ConvertFrom-Json -AsHashtable
+    $newDirectory = Join-Path $session 'current operational'
+    $newHash = Write-OperationalFixture $newDirectory $operational $newManifest
+    Assert-BundleTest ((Read-CirnetOperationalPackage $newDirectory $newHash).Manifest.format -eq 2) 'Current operational package did not validate.'
+    $oldDirectory = Join-Path $session 'historical operational'
+    $newManifest.format = 1
+    $modernPaths = @('scripts/shared/KnowledgeProfile.psm1', 'profiles/default/knowledge.tsv', 'profiles/default/environment-tools.json')
+    foreach ($path in $modernPaths) { $operational.Remove($path) }
+    $newManifest.files = @($newManifest.files | Where-Object path -CNotIn $modernPaths)
+    $oldToolkit = [Text.Encoding]::UTF8.GetString($operational['toolkit/bundle.json']) | ConvertFrom-Json -AsHashtable
+    $oldToolkit.format = 1
+    $oldToolkit.Remove('defaultSkills')
+    $operational['toolkit/bundle.json'] = [Text.Encoding]::UTF8.GetBytes(($oldToolkit | ConvertTo-Json -Depth 6))
+    ($newManifest.files | Where-Object path -CEQ 'toolkit/bundle.json').sha256 = Get-CirnetPayloadHash -Bytes $operational['toolkit/bundle.json']
+    foreach ($entry in $newManifest.files) {
+        if ($entry.path -cnotlike 'third_party/backlog-md/*') { continue }
+        $oldPath = $entry.path.Replace('third_party/backlog-md/','management/task-engine-poc/')
+        $operational[$oldPath] = $operational[$entry.path]
+        $operational.Remove($entry.path)
+        $entry.path = $oldPath
+    }
+    $oldHash = Write-OperationalFixture $oldDirectory $operational $newManifest
+    Assert-BundleTest ((Read-CirnetOperationalPackage $oldDirectory $oldHash).Manifest.format -eq 1) 'Historical operational package did not validate.'
+    $newManifest.format = 2
+    $mismatchHash = Write-OperationalFixture $oldDirectory $operational $newManifest
+    Assert-BundleRejected { Read-CirnetOperationalPackage $oldDirectory $mismatchHash } 'Backlog notice layout'
     $fakeClientHome = Join-Path $session 'fake client home'
     $install = Join-Path $repo 'scripts/install.ps1'
     $verify = Join-Path $repo 'scripts/verify-install.ps1'

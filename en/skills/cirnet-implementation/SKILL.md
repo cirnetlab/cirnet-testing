@@ -39,7 +39,7 @@ Minimum inputs: Authorized files, intended behavior, owning interfaces and nearb
 5. Make the smallest coherent change in the existing flow. Keep required failure
    handling and safety controls. Generate derived output from its owning input.
    For new or changed source, apply the commenting convention in
-   `en/rules/coding.md` from the approved local `cirnet-testing` checkout.
+   `en/rules/coding.md` from the approved local `cirnet-devkit` checkout.
    Document non-obvious rationale and applicable contracts. Let clear names
    and structure carry details the code already expresses.
 6. Add meaningful coverage where warranted and update affected documentation

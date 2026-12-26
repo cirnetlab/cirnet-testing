@@ -7,7 +7,7 @@ description: Use when changing an HTTP API or public SDK surface consumed outsid
 
 Use for client-visible API semantics. Use contract change for canonical wire/schema evolution.
 
-For a retired internal prerelease operation, apply `en/docs/compatibility.md` in the approved `cirnet-testing` checkout, trace its callers to the canonical equivalent, verify authorization and effects, and assert explicit rejection of the retired endpoint.
+For a retired internal prerelease operation, apply `en/docs/compatibility.md` in the approved `cirnet-devkit` checkout, trace its callers to the canonical equivalent, verify authorization and effects, and assert explicit rejection of the retired endpoint.
 
 Minimum inputs: Public operation or SDK method, version policy, current producer and selected consumer versions.
 

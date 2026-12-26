@@ -5,7 +5,7 @@ description: Use when specifying, authoring, inspecting, rendering, refining, or
 
 # Engineer CAD artifacts
 
-Read `en/rules/cad-engineering.md` from an approved `cirnet-testing` checkout.
+Read `en/rules/cad-engineering.md` from an approved `cirnet-devkit` checkout.
 For an installed Skill, use the checkout path and read access supplied by the
 operator for the Rule and `scripts/verify-cad-asset.mjs`. If the Rule is
 unavailable, report the CAD workflow as `BLOCKED` and identify the missing

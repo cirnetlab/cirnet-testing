@@ -18,7 +18,7 @@ Minimum inputs: Current behavior, callers, boundaries, covered invariants and pe
    When removing an import or helper, remove the blank separator that belonged only to the declaration.
    Review the scoped diff including whitespace and preserve neighboring bytes.
    Apply the commenting convention in `en/rules/coding.md` from the
-   approved local `cirnet-testing` checkout. Preserve accurate rationale,
+   approved local `cirnet-devkit` checkout. Preserve accurate rationale,
    contracts, invariants and functional directives. Update or remove
    affected stale comments within the scoped edit.
 4. Compare before/after behavior with the same inputs and assertions. Keep public

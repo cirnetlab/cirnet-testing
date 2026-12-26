@@ -27,7 +27,7 @@ fixture hoặc một checkout common-rules cụ thể, truyền `--root` sau `--
 cargo run --offline --locked --bin check-docs -- --root PATH
 ```
 
-Checker trong `hooks/check_docs.rs` chạy offline và chỉ đọc. Checker và các bài
+Checker trong `core/knowledge/check_docs.rs` chạy offline và chỉ đọc. Checker và các bài
 kiểm tra trong `tests/check_docs.rs` chỉ dùng thư viện chuẩn Rust. Theo mặc định,
 Cargo ghi đầu ra build vào `target/` đã được ignore. Các bài kiểm tra chỉ ghi
 fixture dưới `.superpowers/bilingual-tests/` đã được ignore của repo này.
@@ -143,4 +143,4 @@ entrypoint của common-rules. Kiểm tra sản phẩm và bộ cấp phát outp
 Xem [chính sách tài liệu](../policies/documentation.md) về nghĩa vụ cập nhật.
 
 <!-- source: en/hooks/README.md -->
-<!-- source-sha256: a2f1c8774b14868f12ea7e31911200eeeeb596da01654794d1e88e0119d3ee76 -->
+<!-- source-sha256: 5e0c18d05aaec8ecda431b7702cae02a295a0a9624f0bef8d0ecfdafefb00fd8 -->

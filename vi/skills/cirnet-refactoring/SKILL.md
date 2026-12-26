@@ -36,4 +36,4 @@ Khi tách helper cho parser, đối chiếu lỗi đầu vào không hợp lệ 
 cùng các fixture đã có.
 
 <!-- source: en/skills/cirnet-refactoring/SKILL.md -->
-<!-- source-sha256: bc988c03ec1f4babfde07db69629dfb9d1b458972021b39ad6edfbfcad941f36 -->
+<!-- source-sha256: a81ebf9975557e8fb1111b469c46343867df975084aabdb79123cedc9390143f -->

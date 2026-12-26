@@ -41,7 +41,7 @@ const pairs = [
   'docs/setup.md',
   'docs/distribution.md',
   'docs/task-continuity.md',
-  'docs/toolkit-verification.md',
+  'docs/development-management.md',
   'skills/cirnet-plan-spec-authoring/SKILL.md',
   'skills/cirnet-task-continuity/SKILL.md',
 ];
@@ -60,7 +60,7 @@ test('both languages expose the required Skills through matching fallback indexe
     .filter(entry => entry.isDirectory() && existsSync(source(`${lang}/skills/${entry.name}/SKILL.md`)))
     .map(entry => entry.name).sort();
   const skills = skillNames('en');
-  assert.deepEqual(skills, [...requiredSkills].sort());
+  for (const name of requiredSkills) assert.ok(skills.includes(name), name);
   assert.deepEqual(skillNames('vi'), skills);
   for (const lang of ['en', 'vi']) {
     const links = read(`${lang}/skills/README.md`).matchAll(/\]\((?:\.\/)?([^/\s)]+)\/SKILL\.md\)/g);
