@@ -20,9 +20,8 @@ và [định tuyến quyền sở hữu](../references/architecture-routing.md).
    bản phát hành. Phiên bản mã nguồn mới hơn không cập nhật sản phẩm đầu ra mà bên
    sử dụng đã chọn.
 
-Dùng [bản đồ repository có ghi thời điểm](../references/repository-map.md) để
-xem quan sát trước đây. Giữ phiên bản sản phẩm, quy tắc an toàn và điều kiện
-chấp thuận phát hành tại nơi sở hữu.
+Xác định kho sở hữu qua [Danh mục kho mã](../docs/development-management.md#phân-giải-tham-chiếu-cục-bộ).
+Kho sở hữu quản lý phiên bản sản phẩm, quy tắc an toàn và điều kiện phát hành.
 
 <!-- source: knowledge/en/rules/cross-repo.md -->
-<!-- source-sha256: a025231ae9b89a1f7f59a46e174e352de01b8bd3a62740b84d9a3ab3db1e5a18 -->
+<!-- source-sha256: 7cda28ecaf5b6807240e40285ec0d1cda0b50191a78cb5580d36032df1a78ddb -->

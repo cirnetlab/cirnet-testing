@@ -75,6 +75,10 @@ try {
         $repository.index -ceq (Join-Path $gitDirectory 'index')) 'An ordinary checkout did not resolve all Git paths.'
 
     $first = Get-ContinuityGitSnapshot $repository
+    $legacyEntries = Get-ContinuityIndexEntries $root
+    Assert-True ($first.entriesSha256 -ceq (Get-ContinuityTextHash $legacyEntries.Text) -and
+        $first.branch -ceq 'refs/heads/main' -and $first.head -ceq $head -and
+        $first.untracked.Count -eq 1 -and $first.untracked[0] -ceq 'Mixed note [1].txt') 'Batched Git capture changed sealed index or worktree semantics.'
     Assert-True ((Get-ContinuityGitFingerprint $first) -ceq
         (Get-ContinuityGitFingerprint (Get-ContinuityGitSnapshot $repository))) 'An unchanged worktree produced a different fingerprint.'
     Write-SameSizeFixtureEdit $tracked 'new'

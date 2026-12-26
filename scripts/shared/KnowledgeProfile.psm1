@@ -36,7 +36,7 @@ function ConvertFrom-CirnetKnowledgeProfile([string]$Text) {
             $fields[1] -cmatch $identifier -and !$stages.Contains($fields[1])) {
             $stages.Add($fields[1])
         } elseif ($fields.Count -eq 2 -and $fields[0] -ceq 'default-skill' -and
-            $fields[1].Length -le 64 -and $fields[1] -cmatch '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*\z' -and !$defaults.Contains($fields[1])) {
+            $fields[1] -cmatch $identifier -and $fields[1] -cmatch $path -and !$defaults.Contains($fields[1])) {
             $defaults.Add($fields[1])
         } else { throw "Invalid or duplicate knowledge profile row: '$($fields[0])'." }
     }

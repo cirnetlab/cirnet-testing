@@ -1570,6 +1570,25 @@ fn machine_specific_and_nonportable_document_links_are_rejected() {
 }
 
 #[test]
+fn validates_provenance_and_module_links_without_a_knowledge_index_entry() {
+    let fixture = Fixture::new();
+    for owner in [
+        "third_party/example",
+        "docs/guide",
+        "runtime/feature",
+        "profiles/example",
+    ] {
+        let path = format!("{owner}/README.md");
+        fixture.write(&path, "[Implementation](src/removed.rs)\n");
+        assert!(fixture.check(1).contains("target does not exist"));
+        fixture.write(&path, "[Documentation](../../en/guide.md#wrong)\n");
+        assert!(fixture.check(1).contains("heading fragment does not exist"));
+        fixture.write(&path, "[Documentation](../../en/guide.md#first-heading)\n");
+        fixture.check(0);
+    }
+}
+
+#[test]
 fn local_document_targets_require_exact_case_and_heading() {
     let fixture = Fixture::new();
     for (target, reason) in [

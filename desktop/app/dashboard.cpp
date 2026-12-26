@@ -1211,6 +1211,7 @@ void Dashboard::applyPreferences(bool vietnamese, bool automatic)
     if (!languageChanged) return;
     if (repositories_) repositories_->retranslate(vietnamese_);
     if (tools_) tools_->retranslate(vietnamese_);
+    if (profileEditor_) profileEditor_->retranslate(vietnamese_);
     if (overviewActivity_) overviewActivity_->retranslate(vietnamese_);
     if (activity_) activity_->retranslate(vietnamese_);
     if (reports_) reports_->retranslate(vietnamese_);
@@ -1763,10 +1764,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         });
         page = repositories_;
     } else if (key == "Tools") {
-        profileEditor_ = new QWidget(surface_);
-        profileEditor_->setObjectName("testingProfileEditor");
+        profileEditor_ = new Testing::ProductEditor(connection_, vietnamese_, surface_);
         profileEditor_->hide();
-        tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, *profileEditor_, surface_);
+        tools_ = new ToolsWorkspace(connection_, workspacePreferences_, vietnamese_, surface_);
         applyWorkspaceFont(tools_, font());
         applyWorkspaceFont(profileEditor_, font());
         connect(tools_, &ToolsWorkspace::destinationRequested, this, [this](const QString &key) { navigate(key); });
@@ -1775,8 +1775,9 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             auto *testing = workspaceFor("Quality")->findChild<QTabWidget *>("testingWorkspaceTabs");
             testing->setCurrentWidget(testing->findChild<QWidget *>("testingProductProfiles"));
         });
+        profileEditor_->bind(*tools_);
         tools_->setRepository(target_);
-        connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
+        connect(profileEditor_, &Testing::ProductEditor::profileSaved, this, [this](const QString &repository, const QString &profile) {
             if (repositories_) {
                 const auto result = repositories_->setProfile(repository, profile);
                 if (result == RepositoryWorkspace::ProfileUpdate::SaveFailed ||

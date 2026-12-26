@@ -87,9 +87,9 @@ Giữ bốn bản EN/VI trùng tên trong
 | Quét và bảo vệ trong Lab | §§8.2 và 10 yêu cầu trạng thái an toàn đã xác minh, kích thử có giới hạn, bằng chứng quan sát và vận hành có bảo vệ. | §6.2 dùng quyền kích quét riêng có giới hạn, giữ nguồn DUT và kích thí nghiệm tắt, đồng thời kiểm tra sơ bộ nguồn dư và nguồn ngoài. |
 | Bằng chứng Virtual Digital của Lab | §§6.4–6.5 quy định ghim chính xác và đầy đủ điều kiện VD-01–VD-10, tách tích hợp Windows khỏi xác nhận Mini PC Linux. | §§5 và 12 nêu lại các cổng nghiệm thu, chỉ rõ chuỗi tham chiếu AND/LED và thứ tự nghiệm thu trên Linux mục tiêu. |
 
-Phân biệt các quyết định trên với trạng thái triển khai đã quan sát. Dùng
-[bằng chứng có ngày của sáu repository](../references/repository-map.md) để tra
-cứu ban đầu và xác minh trạng thái hiện tại từ checkout repo sở hữu và bộ đã chọn.
+Kiểm tra việc triển khai tại phiên bản của kho sở hữu đã chọn trong
+[Danh mục kho mã](../docs/development-management.md#phân-giải-tham-chiếu-cục-bộ).
+Ghi nhận hành vi thực tế riêng với quyết định kiến trúc.
 
 <!-- source: knowledge/en/policies/architecture.md -->
-<!-- source-sha256: 3c9b0727806dd90f4a53c5ed1e8604066af809681ed9197e39c4429bf35ae2ee -->
+<!-- source-sha256: 049fcb12f22f24549f39c945bccb584502384f3f0377ac90a540833eb456d4b8 -->

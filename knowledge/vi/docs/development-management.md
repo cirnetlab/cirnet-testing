@@ -256,7 +256,7 @@ Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại mà
 
 ## Phân giải tham chiếu cục bộ
 
-Với một kho CIRNET khác, chọn danh tính chuẩn của kho trong **Kho mã** và
+Với một kho khác đã đăng ký, chọn danh tính chuẩn của kho trong **Kho mã** và
 xác nhận trạng thái **Liên kết sẵn sàng**. Dùng **Checkout cục bộ** được
 hiển thị rồi nối đường dẫn tương đối từ gốc kho trong tham chiếu. Kiểm tra
 tên và chữ hoa thường. Nếu tham chiếu ghim commit, đối chiếu với liên kết
@@ -755,4 +755,4 @@ chọn hiển thị và tham số kết nối cục bộ.
 Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
 <!-- source: knowledge/en/docs/development-management.md -->
-<!-- source-sha256: a898f4f284d1db8ff307020e4692ddcb5c592d2a85bccc12d774d3a5a9feee7b -->
+<!-- source-sha256: 378bc3fc4cf1feda16644b6c43b853655c0677325c291f7c0206d0f83d81fa17 -->

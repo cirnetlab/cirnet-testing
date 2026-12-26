@@ -19,28 +19,27 @@ Lệnh đầu xem trước đường dẫn chính xác. Rà soát các đường
 ./scripts/verify-install.ps1 -Source $bundle -Agent $agent
 ```
 
-Mặc định chọn `cirnet-implementation`, `cirnet-debugging` và
-`cirnet-verification`. Dùng cùng mảng `-Skills` khi preview, apply và verify
-một lựa chọn khác. Ghi rõ tên bổ sung. Preview và `-Apply -WhatIf` giữ nguyên
-đích. Khi test hoặc dùng vị trí riêng, truyền `-HomeRoot` rõ ràng và
-`-CodexHome` nếu cần.
-Dùng `-Skills @()` trong PowerShell để chỉ chọn baseline và adapter.
+Trường `defaultSkills` trong gói đã xác minh quyết định lựa chọn mặc định.
+Định dạng 1 giữ lựa chọn cũ. Dùng cùng danh sách khi xem trước, cài và kiểm tra.
+Xem trước và `-Apply -WhatIf` giữ nguyên đích. Dùng `-HomeRoot` và `-CodexHome`
+nếu cần cài cô lập. Truyền `-Skills @()` để chỉ cài hướng dẫn chung và adapter.
 
 `-Skills` xác định toàn bộ danh sách được chọn. Để giữ các Skill mặc định
 và thêm Task Continuity, soạn Plan/Spec và đánh giá Single Candidate, dùng
 cùng danh sách khi xem trước, cài đặt và xác minh.
 
 ```powershell
+$manifest = (./scripts/package.ps1 -Verify -Source $bundle).Manifest
 $skills = @(
-    'cirnet-implementation', 'cirnet-debugging', 'cirnet-verification',
+    $manifest.defaultSkills
     'cirnet-task-continuity', 'cirnet-plan-spec-authoring', 'cirnet-candidate-evaluation'
-)
+) | Sort-Object -Unique
 ./scripts/install.ps1 -Source $bundle -Agent $agent -Skills $skills
 ./scripts/install.ps1 -Source $bundle -Agent $agent -Skills $skills -Apply
 ./scripts/verify-install.ps1 -Source $bundle -Agent $agent -Skills $skills
 ```
 
-Khi khởi tạo repo, thay đổi cấu trúc đáng kể hoặc làm tài liệu, giữ ba Skill
+Khi khởi tạo repo, thay đổi cấu trúc đáng kể hoặc làm tài liệu, giữ các Skill
 mặc định và thêm tên `cirnet-repository-structure` và
 `cirnet-documentation-sync` cần dùng vào `$skills` nếu muốn Agent tự khám
 phá. Dùng cùng mảng khi xem trước, cài đặt và xác minh. Nếu Skill cần dùng
@@ -49,13 +48,17 @@ chưa được cài, đọc định nghĩa tiếng Anh trong `knowledge/en/skill
 sách chuẩn ngay cả khi đã cài nội dung Skill.
 
 Để cài Skill giao diện không gian làm việc kỹ thuật cùng bộ mặc định, đưa
-ba tên mặc định và `cirnet-engineering-workspace-ui` vào `$skills` rồi dùng
+các tên mặc định và `cirnet-engineering-workspace-ui` vào `$skills` rồi dùng
 cùng các lệnh trên. Cung cấp cho phiên Agent đường dẫn và quyền đọc một
 checkout `cirnet-devkit` đã duyệt. Bundle cung cấp nội dung Skill. Rule UI
 chuẩn tại `knowledge/en/rules/engineering-workspace-ui.md` nằm trong checkout, nên cần
 quyền đọc nguồn đó để áp dụng Skill.
 
 ### Cấu hình khám phá tri thức
+
+Gói định dạng 3 hỗ trợ Skill của dự án có tên hợp lệ. Trình cài đặt được
+quản lý chỉ ghi Skill có tiền tố `cirnet-`. Đọc các Skill khác từ checkout
+đã duyệt và chỉ chọn Skill thuộc phạm vi quản lý để cài đặt.
 
 Sửa `profiles/default/knowledge.tsv` để đổi hồ sơ mặc định. Để dùng hồ sơ khác,
 thêm `profiles/<id>/knowledge.tsv` và chọn `--profile <id>` trong `check-docs`,
@@ -183,4 +186,4 @@ chính xác khi đã bật tùy chọn này. Sai định danh sẽ chặn truy v
 không cấp quyền sửa hoặc công bố sổ quản lý.
 
 <!-- source: knowledge/en/docs/setup.md -->
-<!-- source-sha256: 566caf9905b44734e58eb66e30435e8a2e3b3adb5a6a3321497a78a67ceef947 -->
+<!-- source-sha256: 74b6ad98b4ed024cf35f2095ea76d4b5ae4f916d355634a6ac0a79c0f8924ea3 -->

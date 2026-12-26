@@ -784,8 +784,9 @@ impl Checker {
             );
         }
         let changelogs = Path::new("docs/changelogs");
+        let root = self.root.to_path_buf();
         let directory_present = |path: &Path| {
-            !fs::symlink_metadata(self.root.join(path))
+            !fs::symlink_metadata(root.join(path))
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         };
         let has_languages = profile_exists
@@ -803,9 +804,30 @@ impl Checker {
         if has_changelogs {
             self.collect(changelogs, &mut changelog_files);
         }
+        // Keep sealed architecture sources under their own digest and routing checks.
+        let mut supporting_docs = BTreeSet::new();
+        if !self.product {
+            for folder in [
+                "docs",
+                "third_party",
+                "profiles",
+                "scripts",
+                "runtime",
+                "desktop",
+                "core",
+            ] {
+                let directory = Path::new(folder);
+                if directory_present(directory) {
+                    self.collect(directory, &mut supporting_docs);
+                }
+            }
+            supporting_docs
+                .retain(|path| !architecture::is_snapshot(path) && !path.starts_with(changelogs));
+        }
         for path in root_files
             .iter()
             .filter(|path| is_markdown(path))
+            .chain(&supporting_docs)
             .chain(&english)
             .chain(&vietnamese)
             .chain(&changelog_files)

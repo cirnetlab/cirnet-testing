@@ -32,7 +32,7 @@ if ($Components -and (!$IsWindows -or [Runtime.InteropServices.RuntimeInformatio
 
 Import-Module (Join-Path $PSScriptRoot 'shared/ControlledProcess.psm1')
 
-function Invoke-SourceGit([string[]]$GitArgs) {
+function Invoke-SourceGit([string[]]$GitArgs, [switch]$NullTerminated) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = (Get-Command git -CommandType Application | Select-Object -First 1).Path
     $info.WorkingDirectory = $root
@@ -59,6 +59,11 @@ function Invoke-SourceGit([string[]]$GitArgs) {
     $stream = [IO.MemoryStream]::new($result.Stdout)
     $text = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false, $true))
     try {
+        if ($NullTerminated) {
+            $records = $text.ReadToEnd()
+            if (!$records.EndsWith([char]0)) { throw 'Incomplete Git source inventory.' }
+            return $records.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+        }
         while ($null -ne ($line = $text.ReadLine())) { $line }
     }
     finally { $text.Dispose() }
@@ -121,8 +126,26 @@ foreach ($name in $profile.defaultSkills) {
 $paths = [string[]]@($payload.Keys)
 [Array]::Sort($paths, [StringComparer]::Ordinal)
 
+# Use one pinned tree for dependency selection and every clean checkout blob check.
+if (!$dirty -or $Components) {
+    $blobs = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($entry in Invoke-SourceGit @('ls-tree','-r','-z',$head) -NullTerminated) {
+        if ($entry -cnotmatch '\A([0-9]{6}) (?:blob|commit) ([0-9a-f]{40})\t([\s\S]+)\z') {
+            throw 'Invalid Git source inventory.'
+        }
+        $path = $Matches[3]
+        if ($Matches[1] -cnotin @('100644','100755')) {
+            if ($path.StartsWith("$skillRoot/", [StringComparison]::Ordinal) -or
+                ($Components -and (Test-CirnetOperationalPath $path))) { throw "Unsafe package source '$path'." }
+            continue
+        }
+        $blobs.Add($path, $Matches[2])
+    }
+}
 if (-not $dirty) {
-    $gitSkills = @(Invoke-SourceGit @('ls-tree', '-d', '--name-only', "${head}:$skillRoot") | Where-Object { $_ -cmatch '^cirnet-' })
+    $gitSkills = @($blobs.Keys | Where-Object { $_.StartsWith("$skillRoot/", [StringComparison]::Ordinal) } |
+        ForEach-Object { $_.Substring($skillRoot.Length+1) } |
+        Where-Object { $_ -cmatch '^[^/]+/SKILL\.md\z' } | ForEach-Object { $_.Split('/')[0] })
     $packagedSkills = @($paths | ForEach-Object {
         if ($_ -cmatch '^skills/([^/]+)/SKILL\.md\z') { $Matches[1] }
     })
@@ -134,7 +157,7 @@ if (-not $dirty) {
         $tracked[(Get-CirnetPayloadSourcePath $path $skillRoot)] = $payload[$path]
     }
     foreach ($relative in $tracked.Keys) {
-        $expected = Invoke-SourceGit @('rev-parse', '--verify', '--quiet', '--end-of-options', "$head`:$relative")
+        $expected = $blobs[$relative]
         if ($expected -cne (Get-ReleaseBlobId $tracked[$relative])) {
             throw "Checkout bytes differ from the selected Git revision at '$relative'."
         }
@@ -159,16 +182,16 @@ $outputRoot = Resolve-CirnetRoot -Path $ExecutionContext.SessionState.Path.GetUn
 $manifestHash = $null
 $name = "cirnet-devkit-$version-$suffixedRevision-$KnowledgeProfile-$($profileHash.Substring(0,16))"
 if ($Components) {
-    $sourcePaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(Invoke-SourceGit @('ls-tree', '-r', '--name-only', $head)))
+    $sourcePaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @($blobs.Keys))
     if ($profilePath -cnotin $sourcePaths) { $sourcePaths += $profilePath }
     $payload = Get-CirnetOperationalPayload -Root $root -Components $Components -ComponentsSha256 $ComponentsSha256 `
         -SourcePaths $sourcePaths -ToolkitPayload $payload -ToolkitManifest $manifest
     if (-not $dirty) {
         foreach ($relative in $sourcePaths) {
-            $expected = Invoke-SourceGit @('rev-parse', '--verify', '--quiet', '--end-of-options', "$head`:$relative")
+            $expected = $blobs[$relative]
             if ($expected -cne (Get-ReleaseBlobId $payload[$relative])) { throw "Checkout bytes differ at '$relative'." }
         }
-        $launcher = Invoke-SourceGit @('rev-parse', '--verify', '--quiet', '--end-of-options', "$head`:scripts/distribution/Start-Dashboard.ps1")
+        $launcher = $blobs['scripts/distribution/Start-Dashboard.ps1']
         if ($launcher -cne (Get-ReleaseBlobId $payload['Start-Dashboard.ps1'])) { throw 'Checkout launcher bytes differ.' }
     }
     if ($head -cne (Invoke-SourceGit @('rev-parse', '--verify', 'HEAD^{commit}')) -or

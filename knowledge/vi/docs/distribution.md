@@ -1,8 +1,7 @@
 # Bundle và nâng cấp
 
-`VERSION` là phiên bản toolkit. Checker Cargo và mục release đầu ở changelog
-mỗi ngôn ngữ dùng cùng version. Phiên bản sản phẩm tách riêng. Version 0.2.0
-là candidate vì đổi tên skill mặc định và thêm định dạng phân phối local.
+`VERSION`, phiên bản gói Cargo và [nhật ký theo phiên bản](../../../CHANGELOG.md)
+xác định cùng bản phát hành DevKit. Sản phẩm có phiên bản riêng.
 
 ## CI native và kiểm chứng được quản lý
 
@@ -35,11 +34,10 @@ thư mục khác, rồi đặt `$bundle` là thư mục đã giải nén chứa 
 ./scripts/package.ps1 -Verify -Source $bundle
 ```
 
-Định dạng 1 chứa path và hash SHA-256 từng file, phiên bản toolkit, revision
-Git và trạng thái dirty. Payload gồm baseline, license, thông báo, cùng skill
-tiếng Anh và tài nguyên local liên kết. Checksum khớp giúp phát hiện thay đổi
-nội dung. Chọn bundle từ nguồn tin cậy. Manifest mô tả byte payload.
-Timestamp và metadata container ZIP có thể khác giữa hai lần build.
+Dùng `-KnowledgeProfile <id>` để đóng gói `profiles/<id>/knowledge.tsv`.
+Hồ sơ mặc định là `default`. Manifest ghi commit, mã băm hồ sơ, trạng thái
+thay đổi cục bộ, Skill mặc định và SHA-256 từng tệp. So sánh mã băm nội dung
+vì thời gian trong ZIP có thể khác. Chỉ xác minh gói từ nguồn tin cậy.
 
 Cung cấp cho Agent checkout toolkit hoặc artifact kiến trúc đã giải nén và
 được phê duyệt để đọc khi cần. Bắt đầu từ
@@ -48,16 +46,8 @@ chiếu byte cần dùng với [`docs/architecture-sources.tsv`](../../../docs/a
 Bundle cài hướng dẫn, còn các nguồn kiến trúc nằm ngoài payload cài đặt.
 Nếu không có nguồn tham chiếu được phép, báo giới hạn trước khi quyết định về kiến trúc.
 
-Bundle cung cấp Cấu trúc repository và Đồng bộ tài liệu để chọn cài riêng.
-Cài mặc định vẫn gồm Triển khai, Chẩn đoán lỗi và Kiểm chứng. Nếu Agent
-không khám phá được Skill liên quan, đọc định nghĩa tiếng Anh trong
-`knowledge/en/skills/` của checkout đã được duyệt. Giữ quyền đọc checkout để tra
-[chuẩn tổ chức repo](../rules/repository-organization.md) và
-[chính sách tài liệu](../policies/documentation.md). Xác minh gói và kiểm tra
-cài đặt cô lập chứng minh tệp sẵn có và có nguồn gốc xác định. Các lượt kiểm
-tra trên Windows, Ubuntu và macOS đối chiếu manifest, hash payload và chu trình cài
-đặt rồi khôi phục trên layout tệp cô lập của Codex, Claude Code và Antigravity.
-Để kiểm tra Agent thực sự phát hiện nội dung đã cài, xem [thiết lập](setup.md).
+Xem [thiết lập](setup.md) để chọn Skill, cài đặt cô lập và kiểm tra khả
+năng phát hiện của client. Phải kiểm tra riêng việc client nạp nội dung.
 
 ## Kiểm chứng gói vận hành Windows
 
@@ -897,4 +887,4 @@ vẫn nhận receipt định dạng 1 khi tất cả đích khớp với trạng
 đã thử trước đó để phục hồi.
 
 <!-- source: knowledge/en/docs/distribution.md -->
-<!-- source-sha256: d317b244db5090641d5a11c7451614130e13255332bd9a1484a11d47cdc16296 -->
+<!-- source-sha256: 4512e025a3bb4f1929305ee1af81ed605a0069d610d04d541f4338b3589d8caa -->

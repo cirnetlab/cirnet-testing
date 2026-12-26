@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Testing owns Product Profile drafts and validation. Environments publishes tool observations and receives readiness updates.
+- Inspect project guidance and pinned module dependencies during packaging. Check links in module documentation and third-party provenance.
+- Capture Git index and untracked entries together while preserving checkpoint fingerprints.
+
 - Separate planning, verification and presentation modules while retaining the command entry points and Protocol V1.
 - Discover local guidance under the configured knowledge roots. Bundle format 3 records the profile ID and SHA-256. Earlier formats remain readable.
 

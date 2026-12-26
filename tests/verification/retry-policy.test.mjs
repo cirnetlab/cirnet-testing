@@ -183,8 +183,13 @@ test('checkpoint-backed correction keeps a reviewed budget across interrupted ru
   const read = { repository, checkpointRoot, taskId, clusterId, agentFamily: 'codex', confirmScope: true };
   const scope = { Repository: repository, CheckpointRoot: checkpointRoot, TaskId: taskId, AgentFamily: 'codex', ConfirmScope: true };
   const run = (program, args, cwd = fixture) => {
+    const start = performance.now();
     const result = spawnSync(program, args, { cwd, env: childEnv, encoding: 'utf8', timeout: 30_000, windowsHide: true });
-    assert.equal(result.error, undefined);
+    const elapsed = Math.round(performance.now() - start);
+    const step = program === 'pwsh' ? JSON.parse(readFileSync(join(fixture, 'args.json'), 'utf8')) : null;
+    const operation = step ? [step.Action, step.Options.EvidenceId].filter(Boolean).join(' ') : program;
+    t.diagnostic(`${operation} completed in ${elapsed} ms`);
+    assert.equal(result.error, undefined, `${operation} after ${elapsed} ms: ${result.error}`);
     assert.equal(result.signal, null);
     return result;
   };

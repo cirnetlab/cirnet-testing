@@ -1,4 +1,5 @@
 #pragma once
+#include "dashboard_registry.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -21,6 +22,13 @@ struct ToolDefinition {
     QString minimumVersion;
     QStringList dependencies;
     bool discoveryOnly = false;
+};
+
+struct ToolObservation {
+    QHash<QString, QString> paths, automatic, versions, evidence;
+    QHash<QString, QStringList> selectors;
+    QSet<QString> packages, references;
+    QString guide, cargoDependencies, nodeDependencies;
 };
 
 const QList<ToolDefinition> &catalog();
@@ -69,3 +77,27 @@ private:
 };
 
 }
+
+class ToolsWorkspace final : public QWidget {
+    Q_OBJECT
+public:
+    ToolsWorkspace(const DashboardConnection &connection, QSettings &settings, bool vietnamese,
+                   QWidget *parent = nullptr);
+    ~ToolsWorkspace() override;
+
+    void setRepository(const WorkspaceRepository &repository);
+    void showProfiles(const QString &adapter = {});
+    void setReadiness(const QJsonArray &checks, const QSet<QString> &ready, bool verified);
+    void retranslate(bool vietnamese);
+
+signals:
+    void destinationRequested(const QString &key);
+    void productEditorRequested(const QString &adapter);
+    void repositoryChanged(const WorkspaceRepository &repository);
+    void inventoryChanged(const DashboardTools::ToolObservation &observation);
+    void bindingsChanged();
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};

@@ -88,6 +88,6 @@ found under `docs/tai-lieu-kien-tuc-chuyen-biet/` in the source checkout. These 
 | Lab scan and protection | §§8.2 and 10 require a verified safe state, bounded test excitation, observed evidence and protected operation. | §6.2 gives scan excitation its own bounded permit, with DUT supply and experiment stimuli disabled and a separate pre-check for residual and external energy. |
 | Lab Virtual Digital evidence | §§6.4–6.5 define exact pins and the full VD-01–VD-10 conditions, separating Windows integration from Linux Mini PC qualification. | §§5 and 12 restate the gates and give the AND/LED reference sequence and target-Linux acceptance sequence explicit operational detail. |
 
-Keep these decisions separate from observed product implementation. Consult
-the [dated six-repository evidence](../references/repository-map.md) for initial
-navigation and verify present scope in the owners' checkouts and selected set.
+Verify current implementation against the selected owner revision in the
+[Repository Registry](../docs/development-management.md#resolve-local-references).
+Record observed behavior separately from architecture decisions.

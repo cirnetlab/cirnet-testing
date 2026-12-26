@@ -257,7 +257,7 @@ filters are restored when reopening their views.
 
 ## Resolve local references
 
-For another CIRNET repository, select its canonical identity in
+For another registered repository, select its canonical identity in
 **Repositories** and confirm **Binding ready**. Use the listed **Local
 checkout** and append the repository-relative path from the reference.
 Check the spelling and case. If the reference specifies a commit, match it

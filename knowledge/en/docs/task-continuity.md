@@ -2,17 +2,13 @@
 
 ## 1. Objective
 
-CIRNET DevKit owns the shared **Task Continuity Engine**. It recovers task
-context after an interrupted session and supports handoff within the same
-Agent family across CIRNETLAB repositories.
-
-The system must allow a new Agent to accurately recover the original requirements, implementation progress, technical decisions, Git state, verification results, and next action without depending on the previous Agent's conversation history.
-
-Task Continuity integration preserves repository ownership and the existing recovery and verification contracts.
+Task Continuity preserves the authorized scope, decisions, Git state, checks
+and next action across interrupted sessions. Handoffs stay within the same
+Agent family. Planning records remain with their management owner.
 
 ### Dashboard checkpoint workspace
 
-**Task Continuity** lists eligible checkpoints for the connected Testing
+**Task Continuity** lists eligible checkpoints for the connected DevKit
 worktree. Search by task, repository, or Agent family. The list shows the
 saved time when available, and identifies duplicate checkpoint identities
 that cannot be inspected from the workspace.
@@ -136,7 +132,8 @@ Checkpoints must clearly distinguish verified information from Agent-recorded in
 
 ## 6. Local Task Continuity Manager
 
-Develop a local tool using **PowerShell 7**, capable of performing technical state management operations without depending on an AI Model.
+Use `scripts/task-continuity.ps1` in PowerShell 7. See the
+[operating commands](distribution.md#inspect-and-resume) for recovery and resume.
 
 ### 6.1. Core Functions
 

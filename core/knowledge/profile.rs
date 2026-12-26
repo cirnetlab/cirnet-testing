@@ -107,7 +107,7 @@ impl KnowledgeProfile {
                     if workflow.is_some() && valid_skill_name(id) && stages.insert(*id) => {}
                 ["default-skill", name]
                     if valid_skill_name(name)
-                        && name.starts_with("cirnet-")
+                        && portable_component(name)
                         && defaults.insert((*name).to_owned()) => {}
                 _ => return Err("invalid or duplicate knowledge profile row"),
             }

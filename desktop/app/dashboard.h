@@ -3,6 +3,7 @@
 #include "core_client.h"
 #include "dashboard_settings.h"
 #include "dashboard_registry.h"
+#include "dashboard_product_form.h"
 #include "dashboard_overview.h"
 
 #include <QDateTime>
@@ -174,7 +175,7 @@ private:
     WorkspaceRepository target_;
     QHash<QString,QWidget *> workspaces_;
     RepositoryWorkspace *repositories_ = nullptr;
-    QWidget *profileEditor_ = nullptr;
+    Testing::ProductEditor *profileEditor_ = nullptr;
     ToolsWorkspace *tools_ = nullptr;
     DashboardActivity *activity_ = nullptr;
     DashboardActivity *reports_ = nullptr;

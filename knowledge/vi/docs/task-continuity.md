@@ -2,20 +2,14 @@
 
 ## 1. Mục tiêu
 
-CIRNET DevKit sở hữu **công cụ Task Continuity** dùng chung. Công cụ phục hồi
-ngữ cảnh sau khi phiên làm việc gián đoạn và hỗ trợ bàn giao giữa các Agent
-cùng loại trong các repository CIRNETLAB.
-Agent mới phải khôi phục chính xác yêu cầu gốc, tiến độ triển khai, quyết định
-kỹ thuật, trạng thái Git, kết quả kiểm chứng và bước tiếp theo mà không phụ
-thuộc vào lịch sử hội thoại của agent trước.
-
-Việc tích hợp Task Continuity giữ quyền sở hữu của repo và các contract
-khôi phục, kiểm chứng hiện có.
+Task Continuity lưu phạm vi được phép, quyết định, trạng thái Git, kết quả kiểm
+tra và bước tiếp theo khi phiên làm việc bị gián đoạn. Chỉ bàn giao trong cùng
+nhóm Agent. Kho sở hữu tiếp tục quản lý dữ liệu kế hoạch.
 
 ### Không gian checkpoint trong Dashboard
 
 **Tiếp nối nhiệm vụ** liệt kê các checkpoint đủ điều kiện trong worktree
-Testing đã kết nối. Có thể tìm theo nhiệm vụ, kho mã hoặc nhóm tác nhân.
+DevKit đã kết nối. Có thể tìm theo nhiệm vụ, kho mã hoặc nhóm tác nhân.
 Danh sách hiển thị thời điểm lưu khi có dữ liệu và đánh dấu checkpoint trùng
 định danh không thể kiểm chứng từ giao diện này.
 
@@ -143,8 +137,8 @@ mà chưa có bằng chứng hỗ trợ.
 
 ## 6. Công cụ quản lý Task Continuity cục bộ
 
-Phát triển công cụ cục bộ bằng **PowerShell 7** để thực hiện các thao tác quản
-lý trạng thái kỹ thuật mà không phụ thuộc vào mô hình AI.
+Dùng `scripts/task-continuity.ps1` với PowerShell 7. Xem [hướng dẫn thao tác](distribution.md)
+để phục hồi và tiếp tục công việc.
 
 ### 6.1. Các chức năng chính
 
@@ -340,4 +334,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: knowledge/en/docs/task-continuity.md -->
-<!-- source-sha256: ca0a31806c658d6ac3139a024fa977a5ddf79800930d8ac0b190d3899f19113c -->
+<!-- source-sha256: 49ed83c313ec6c9e7f42de8dd36c2cd151e44a5e1e164701ff9d248cfdb91f2a -->

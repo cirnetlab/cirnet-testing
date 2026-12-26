@@ -19,5 +19,5 @@ and [ownership routing](../references/architecture-routing.md).
 5. Report compatibility and availability separately from deployment or release
    selection. A newer source version does not update a consumer's selected artifact.
 
-Use the [dated repository map](../references/repository-map.md) for earlier
-observations. Keep product versions, safety rules and release gates at their owners.
+Resolve the owner through the [Repository Registry](../docs/development-management.md#resolve-local-references).
+Keep product versions, safety rules and release gates at their owners.

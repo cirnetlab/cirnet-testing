@@ -28,7 +28,8 @@ $script:WorkflowPaths = @(
     'scripts/development-plan.ps1', 'scripts/management/DevelopmentPlan.psm1',
     'scripts/run-verification.ps1', 'scripts/quality/Independent.psm1'
 )
-$script:RuntimePaths = @(
+# Frozen format 3 minimum. Additional runtime modules come from the pinned Git tree.
+$script:Format3RuntimeMinimum = @(
     'runtime/continuity/Queries.ps1'
     'runtime/continuity/Workflow.ps1'
     'runtime/distribution/BuildIdentity.ps1'
@@ -64,13 +65,14 @@ $script:RuntimePaths = @(
     'runtime/storage/Transfer.ps1'
 )
 $script:SourceGroups = @(
-    'knowledge/(?:en|vi)/.+',
+    'runtime/(?:[a-z][a-z0-9-]*/)+[A-Za-z][A-Za-z0-9_-]*\.(?:ps1|psm1|mjs)',
+    'knowledge/(?:[a-zA-Z0-9_-]+/)+[^/\\]+\.md',
     'scripts/(?:benchmark|continuity|execution|quality|shared|verification)/.+',
     'tests/(?:benchmark|quality/fixtures)/.+',
     'en/(?:AGENTS\.md|docs/.+|policies/.+|references/.+|rules/.+|skills/.+)',
     '(?:en|vi)/(?:hooks|templates|workflows)/.+\.md',
     'docs/(?:architecture-sources\.tsv|cirnetlab-FPGA-architecture-(?:en|vi)\.md|tai-lieu-kien-tuc-he-thong/.+-(?:en|vi)\.md)',
-    'profiles/.+', 'knowledge/(?:schema|workflows|hooks)/.+', 'third_party/(?:README\.md|manifest\.json)',
+    'profiles/.+', 'knowledge/(?:en|vi|schema|workflows|hooks)/.+', 'third_party/(?:README\.md|manifest\.json)',
     'LICENSES/.+'
 )
 $script:SourcePattern = '^(?:' + ($script:SourceGroups -join '|') + ')\z'
@@ -112,7 +114,7 @@ function Read-OperationalJson([string]$Path, [string]$ExpectedHash, [string]$Lab
 }
 
 function Test-CirnetOperationalPath([string]$Relative) {
-    return $Relative -cin ($script:EntryPoints + $script:RuntimePaths + $script:WorkflowPaths + $script:Components + $script:BacklogPaths + $script:BacklogV1Paths + @(
+    return $Relative -cin ($script:EntryPoints + $script:Format3RuntimeMinimum + $script:WorkflowPaths + $script:Components + $script:BacklogPaths + $script:BacklogV1Paths + @(
         'operational.json', 'components.json', 'bin/qt.conf', 'Start-Dashboard.ps1'
     )) -or $Relative -cmatch $script:SourcePattern -or $Relative -cmatch '^toolkit/.+\z'
 }
@@ -160,11 +162,16 @@ function Read-OperationalComponents([string]$Root, [string]$ExpectedHash) {
 
 function Get-CirnetOperationalSourcePaths {
     param([string[]]$TrackedPaths)
-    $required = $script:EntryPoints + $script:RuntimePaths + $script:BacklogPaths + $script:WorkflowPaths +
+    $required = $script:EntryPoints + $script:Format3RuntimeMinimum + $script:BacklogPaths + $script:WorkflowPaths +
         @('scripts/quality/Product.psm1','scripts/shared/KnowledgeProfile.psm1','profiles/default/knowledge.tsv')
-    return $required + @($TrackedPaths | Where-Object {
-        $_ -cmatch $script:SourcePattern -and $_ -cnotin $required
-    })
+    $paths = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $required + $TrackedPaths) {
+        if ($path -cnotin $required -and $path -cnotmatch $script:SourcePattern) { continue }
+        if ($path -match '(^|/)\.{1,2}(/|$)|//|[\\\x00-\x1f]') { throw "Unsafe operational path '$path'." }
+        if ($paths.Add($path) -and !$seen.Add($path)) { throw "Operational path collision '$path'." }
+    }
+    $paths
 }
 
 function Get-CirnetOperationalPayload {
@@ -226,7 +233,7 @@ function Read-CirnetOperationalPackage {
     $references = if ($data.format -eq 3) {
         @($script:RequiredReferences | ForEach-Object { $_ -creplace '^en/', 'knowledge/en/' })
     } else { $script:RequiredReferences }
-    if ($data.format -eq 3) { $references += $script:RuntimePaths }
+    if ($data.format -eq 3) { $references += $script:Format3RuntimeMinimum }
     foreach ($path in ($script:EntryPoints + $references + @('components.json', 'bin/qt.conf', 'Start-Dashboard.ps1', 'toolkit/bundle.json'))) {
         if (!$files.ContainsKey($path)) { throw "Operational package is missing required file '$path'." }
     }

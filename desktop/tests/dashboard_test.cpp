@@ -5482,8 +5482,10 @@ void DashboardTest::toolsWorkspaceLayout()
     QSettings prefs(root_.filePath("tools-layout.ini"), QSettings::IniFormat);
     const QString overrideKey = "workspace/tools/vitest";
     prefs.setValue(overrideKey, root_.filePath("missing-node.exe"));
-    QWidget profileHost;
-    ToolsWorkspace page(connection_, prefs, false, profileHost);
+    Testing::ProductEditor profileHost(connection_, false);
+    ToolsWorkspace page(connection_, prefs, false);
+    profileHost.bind(page);
+    QVERIFY(!page.findChild<Testing::ProductEditor *>());
     page.setRepository({root_.path(), QString(40, 'd'), {}});
     page.resize(1220, 680);
     page.show();

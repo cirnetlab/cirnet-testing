@@ -186,6 +186,16 @@ Read [Checklist][check].
         Assert-BundleTest (Test-CirnetOperationalPath "third_party/backlog-md/$notice") 'The reader dropped the current package path.'
     }
 
+    $dynamic = @('runtime/quality/testing/ProjectChecks.ps1', 'runtime/knowledge/Lookup.psm1', 'knowledge/fr/notes/help.md')
+    $inventory = @(Get-CirnetOperationalSourcePaths -TrackedPaths ($dynamic + $dynamic + @('runtime/a.cmd','runtime/tmp/hidden.exe')))
+    foreach ($path in $dynamic) {
+        Assert-BundleTest (@($inventory | Where-Object { $_ -ceq $path }).Count -eq 1 -and
+            (Test-CirnetOperationalPath $path)) "Missing dynamic dependency '$path'."
+    }
+    Assert-BundleTest ('runtime/a.cmd' -cnotin $inventory -and 'runtime/tmp/hidden.exe' -cnotin $inventory) 'Unexpected binary in source selection.'
+    Assert-BundleRejected { Get-CirnetOperationalSourcePaths @('runtime/testing/Foo.ps1','runtime/testing/foo.ps1') } 'collision'
+    Assert-BundleRejected { Get-CirnetOperationalSourcePaths @('profiles/../secret.json') } 'unsafe'
+
     $workflowSources = @('scripts/development-plan.ps1', 'scripts/management/DevelopmentPlan.psm1',
         'scripts/run-verification.ps1', 'scripts/quality/Independent.psm1', 'scripts/quality/Product.psm1')
     $operationalPaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(
@@ -198,6 +208,34 @@ Read [Checklist][check].
     Assert-BundleTest ($operationalPaths -ccontains 'scripts/task-quality.ps1' -and
         $operationalPaths -ccontains 'scripts/quality/Adapters.psm1' -and
         $operationalPaths -cnotcontains 'scripts/unreviewed.ps1') 'Operational composition lost an existing entry point or accepted an unreviewed one.'
+
+    # Exercise a clean, unrelated source tree and a profile added without changing DevKit.
+    $project = Join-Path $session 'acme'
+    $custom = Join-Path $project 'profiles/review'
+    $skill = Join-Path $project 'manual/abilities/acme-review'
+    [void][IO.Directory]::CreateDirectory($custom)
+    [void][IO.Directory]::CreateDirectory($skill)
+    foreach ($path in 'AGENTS.md','LICENSE','LICENSING.md','LICENSES/GPL-3.0.txt','LICENSES/Apache-2.0.txt','THIRD_PARTY_NOTICES.md') {
+        $file = Join-Path $project $path
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+        [IO.File]::WriteAllText($file, "Fixture $path`n")
+    }
+    [IO.File]::WriteAllText("$project/VERSION", "1.0.0`n")
+    [IO.File]::WriteAllText("$custom/knowledge.tsv", "version`t1`nlanguages`tmanual`nkind`tskills`tabilities`ndefault-skill`tacme-review`n")
+    [IO.File]::WriteAllText("$skill/SKILL.md", "---`nname: acme-review`ndescription: Verify project changes.`n---`n# Review`n")
+    & git -C $project init --quiet --template= -b main
+    if ($LASTEXITCODE) { throw 'Could not initialize project fixture.' }
+    & git -C $project -c core.autocrlf=false add -- .
+    if ($LASTEXITCODE) { throw 'Could not stage project fixture.' }
+    & git -C $project -c core.autocrlf=false -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false -c core.hooksPath=absent-hooks commit -qm project
+    if ($LASTEXITCODE) { throw 'Could not commit project fixture.' }
+    $commit = git -C $project rev-parse HEAD
+    $release = & $package -Source $project -KnowledgeProfile review -Output "$session/acme-output" -Revision $commit -Apply
+    [IO.Compression.ZipFile]::ExtractToDirectory($release.Archive, "$session/acme-read")
+    $acme = (& $package -Verify -Source "$session/acme-read").Manifest
+    Assert-BundleTest ($acme.revision -ceq $commit -and $acme.profile -ceq 'review' -and
+        !$acme.dirty -and $acme.defaultSkills[0] -ceq 'acme-review' -and
+        $acme.files.path -ccontains 'skills/acme-review/SKILL.md') 'Independent profile selection or Git identity lost.'
 
     $output = Join-Path $session 'output'
     $revision = git --no-optional-locks -C $repo rev-parse HEAD

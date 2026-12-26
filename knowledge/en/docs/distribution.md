@@ -1,9 +1,7 @@
 # Bundle and upgrade
 
-`VERSION` is the toolkit version. The Cargo checker and first release entry
-in each language changelog use the same version. Product versions are separate.
-Version 0.2.0 is a candidate because it changes the default skill names and adds
-the local distribution format.
+`VERSION`, the Cargo package version and the [versioned changelog](../../../CHANGELOG.md)
+identify the same DevKit release. Product versions are independent.
 
 ## Native CI and managed verification
 
@@ -37,11 +35,10 @@ development manifest records the actual revision and dirty state. Inspect
 ./scripts/package.ps1 -Verify -Source $bundle
 ```
 
-Format 1 includes file paths and SHA-256 hashes, toolkit version, Git revision
-and dirty state. The payload is the baseline, license and notices, and English
-skills with linked local resources. A matching checksum detects content changes.
-Use a bundle from a source you trust. The manifest describes payload bytes.
-ZIP timestamps and container metadata can differ between builds.
+Select `-KnowledgeProfile <id>` to package `profiles/<id>/knowledge.tsv`.
+The default is `default`. The manifest pins the revision, profile hash, dirty
+state, default Skills and SHA-256 of each file. Compare payload hashes because
+ZIP timestamps may vary. Verify only bundles from a trusted source.
 
 Provide the Agent with an approved toolkit checkout or an approved extracted
 architecture artifact so it can read architecture on demand.
@@ -52,17 +49,8 @@ bundle installs guidance and leaves the architecture sources outside the
 installed payload. If an approved reference is unavailable, record that limit
 before making architecture decisions.
 
-The bundle makes Repository Structure and Documentation Synchronization
-available for explicit selection. The default install remains Implementation,
-Debugging and Verification. If a relevant Skill is absent from Agent
-discovery, read its English definition in the approved checkout under
-`knowledge/en/skills/`. Keep the checkout available for the
-[organization standard](../rules/repository-organization.md) and
-[documentation policy](../policies/documentation.md). Package verification
-and isolated installation checks establish file availability and provenance.
-The Windows, Ubuntu and macOS checks verify the package manifest, payload hashes and
-round trips through isolated Codex, Claude Code and Antigravity file layouts.
-For evidence of actual Agent discovery, follow [setup](setup.md).
+Use [setup](setup.md) for Skill selection, isolated installation and client
+discovery. A verified file layout alone does not establish client loading.
 
 ## Qualify the Windows operational package
 

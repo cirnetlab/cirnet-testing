@@ -404,13 +404,29 @@ function Get-WorktreeDigest([string]$Root, [string]$Relative) {
 
 function Read-GitSnapshot($Repository, [switch]$IncludeIgnored) {
     $root = $Repository.root
-    $head = Get-ContinuityHead $Repository
-    $branch = Get-GitLine (Invoke-ContinuityGit $root @('symbolic-ref', '--quiet', 'HEAD') @(0, 1))
+    # Capture both values in one process for a normal, attached worktree.
+    # Preserve Git's handling of detached, ambiguous and unborn HEADs.
+    $identity = Invoke-ContinuityGit $root @('rev-parse', 'HEAD^{commit}', '--symbolic-full-name', 'HEAD') @(0, 128)
+    if ($identity.Code -eq 0 -and $identity.Text -cmatch '\A([a-f0-9]{40}|[a-f0-9]{64})\r?\n(refs/heads/[^\r\n]+)\r?\n\z') {
+        $head = $Matches[1]
+        $branch = $Matches[2]
+    } else {
+        $head = Get-ContinuityHead $Repository
+        $branch = Get-GitLine (Invoke-ContinuityGit $root @('symbolic-ref', '--quiet', 'HEAD') @(0, 1))
+    }
     $indexHash = if ([IO.File]::Exists($Repository.index)) { Get-ContinuityFileDigest $Repository.index } else { '' }
-    $entries = Get-ContinuityIndexEntries $root
+    # Tags distinguish untracked paths (including tabs and newlines) from stage records.
+    # Strip the tags before hashing to preserve the original sealed index representation.
+    $inventory = Invoke-ContinuityGit $root @('ls-files', '-t', '--stage', '--others', '--exclude-standard', '-z', '--')
+    $entries = [Text.StringBuilder]::new()
+    $other = [Collections.Generic.List[string]]::new()
     $unmerged = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     $tracked = @(
-        foreach ($entry in (Get-GitRecords $entries)) {
+        foreach ($record in (Get-GitRecords $inventory)) {
+            if ($record.StartsWith('? ')) { $other.Add($record.Substring(2)); continue }
+            if ($record.Length -lt 3 -or $record[1] -ne ' ') { throw 'Git returned an invalid inventory tag.' }
+            $entry = $record.Substring(2)
+            [void]$entries.Append($entry).Append([char]0)
             $tab = $entry.IndexOf([char]9)
             if ($tab -lt 0) { throw 'Git returned an invalid index entry.' }
             if ($entry.StartsWith('160000 ')) { throw 'Gitlink state needs a separate submodule-aware check.' }
@@ -419,7 +435,7 @@ function Read-GitSnapshot($Repository, [switch]$IncludeIgnored) {
             $relative
         }
     )
-    $untracked = @(Get-GitRecords (Invoke-ContinuityGit $root @('ls-files', '--others', '--exclude-standard', '-z', '--')))
+    $untracked = $other.ToArray()
     $untrackedPaths = [Collections.Generic.HashSet[string]]::new([string[]]$untracked, [StringComparer]::Ordinal)
     Assert-NoGitFilters $root $tracked $untracked
     $status = @(Get-GitRecords (Invoke-ContinuityGit $root @('status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all')))
@@ -460,7 +476,7 @@ function Read-GitSnapshot($Repository, [switch]$IncludeIgnored) {
         branch = $branch
         head = $head
         indexSha256 = $indexHash
-        entriesSha256 = Get-ContinuityTextHash $entries.Text
+        entriesSha256 = Get-ContinuityTextHash $entries.ToString()
         staged = $staged.ToArray()
         unstaged = $unstaged.ToArray()
         untracked = $untracked

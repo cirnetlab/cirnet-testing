@@ -61,24 +61,3 @@ private:
     struct State;
     std::unique_ptr<State> state_;
 };
-
-class ToolsWorkspace final : public QWidget {
-    Q_OBJECT
-public:
-    ToolsWorkspace(const DashboardConnection &connection, QSettings &settings, bool vietnamese,
-                   QWidget &profileHost, QWidget *parent = nullptr);
-    ~ToolsWorkspace() override;
-
-    void setRepository(const WorkspaceRepository &repository);
-    void showProfiles();
-    void retranslate(bool vietnamese);
-
-signals:
-    void destinationRequested(const QString &key);
-    void productEditorRequested();
-    void profileSaved(const QString &repository, const QString &profile);
-
-private:
-    struct State;
-    std::unique_ptr<State> state_;
-};

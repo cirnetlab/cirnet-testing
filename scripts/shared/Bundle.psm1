@@ -3,7 +3,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $bundleRootFiles = @('AGENTS.md', 'LICENSE', 'LICENSING.md', 'LICENSES/GPL-3.0.txt', 'LICENSES/Apache-2.0.txt', 'THIRD_PARTY_NOTICES.md')
-$skillNamePattern = '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*\z'
+$skillNamePattern = '^(?=.{1,64}\z)[a-z0-9]+(?:-[a-z0-9]+)*\z'
 $versionPattern = '^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z'
 $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
 function Assert-CirnetName([string]$Name) {
@@ -213,7 +213,7 @@ function Resolve-CirnetReference([string]$Path, [string]$Link) {
 function Get-CirnetSkillEntries([string]$Root, [string]$SkillRoot) {
     $directory = Resolve-CirnetPath -Root $Root -Relative $SkillRoot
     if (-not [IO.Directory]::Exists($directory)) { throw "Missing skill directory '$directory'." }
-    $entries = @([IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos() | Where-Object { $_.Name -like 'cirnet-*' })
+    $entries = @([IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos() | Where-Object { $_ -is [IO.DirectoryInfo] -or $_.Name -like 'cirnet-*' })
     if ($entries.Count -eq 0) { throw "No namespaced skills found in '$directory'." }
     foreach ($entry in $entries) {
         Assert-CirnetNotLink $entry
@@ -319,7 +319,8 @@ function Read-CirnetBundle {
             throw 'Invalid file path or hash in bundle.json.'
         }
         $path = $record.path
-        if (($path -cnotin $bundleRootFiles -and $path -cnotmatch '^skills/cirnet-[a-z0-9]+(?:-[a-z0-9]+)*/.+\z') -or
+        if (($path -cnotin $bundleRootFiles -and ($path -cnotmatch '^skills/([^/]+)/.+\z' -or
+                $Matches[1] -cnotmatch $skillNamePattern -or ($manifest.format -lt 3 -and !$path.StartsWith('skills/cirnet-', [StringComparison]::Ordinal)))) -or
             -not $caseInsensitive.Add($path)) { throw "Invalid or case-colliding bundle path '$path'." }
         $file = Resolve-CirnetPath -Root $root -Relative $path
         if (-not [IO.File]::Exists($file)) { throw "Missing manifest file '$path'." }
@@ -345,7 +346,7 @@ function Read-CirnetBundle {
     if ($manifest.format -ge 2) {
         $defaults = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($name in $manifest['defaultSkills']) {
-            if ($name -isnot [string] -or $name -cnotmatch '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*\z' -or
+            if ($name -isnot [string] -or $name -cnotmatch $skillNamePattern -or
                 !$defaults.Add($name) -or !$payload.ContainsKey("skills/$name/SKILL.md")) {
                 throw 'Invalid or unknown default Skill in bundle.json.'
             }

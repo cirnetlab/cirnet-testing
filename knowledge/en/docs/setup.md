@@ -20,22 +20,21 @@ command previews the exact paths. Review them before applying the installation.
 ./scripts/verify-install.ps1 -Source $bundle -Agent $agent
 ```
 
-The default selection is `cirnet-implementation`, `cirnet-debugging` and
-`cirnet-verification`. Use the same `-Skills` array when previewing, applying
-and verifying a different selection. Add optional names explicitly. Installer
-preview and `-Apply -WhatIf` leave the destination untouched. For tests or custom
-locations, pass `-HomeRoot` explicitly, plus `-CodexHome` when needed.
-Use `-Skills @()` in PowerShell to select only the baseline and adapter.
+The verified bundle supplies `defaultSkills`. Format 1 uses its historical defaults.
+Use the same selection for preview, installation and verification. Preview and
+`-Apply -WhatIf` leave destinations untouched. Use `-HomeRoot` and, where needed,
+`-CodexHome` for isolated layouts. Pass `-Skills @()` for baseline and adapter only.
 
 `-Skills` sets the full selection. To keep the defaults and add Task Continuity,
 Plan/Spec authoring and Single Candidate evaluation, preview, install and verify
 with the same list.
 
 ```powershell
+$manifest = (./scripts/package.ps1 -Verify -Source $bundle).Manifest
 $skills = @(
-    'cirnet-implementation', 'cirnet-debugging', 'cirnet-verification',
+    $manifest.defaultSkills
     'cirnet-task-continuity', 'cirnet-plan-spec-authoring', 'cirnet-candidate-evaluation'
-)
+) | Sort-Object -Unique
 ./scripts/install.ps1 -Source $bundle -Agent $agent -Skills $skills
 ./scripts/install.ps1 -Source $bundle -Agent $agent -Skills $skills -Apply
 ./scripts/verify-install.ps1 -Source $bundle -Agent $agent -Skills $skills
@@ -70,8 +69,10 @@ The tab-separated profile starts with `version` and `1`, followed by a
 `languages` row with primary and optional translation roots. DevKit requires both.
 Products can use one root with `--product --profile <id>`.
 Each `kind` row declares a category ID and directory relative to those roots.
-A `default-skill` row selects one installed Skill by name. The install set is
-bound to the bundle manifest. Skills still need valid `SKILL.md` metadata.
+A `default-skill` row selects a Skill by its `SKILL.md` name. Format 3 can
+package project Skills with portable names. The managed installer retains
+the `cirnet-` write boundary. For other names, read them from the approved
+checkout and select only managed Skills for installation.
 Use `default` for the selected checkout or `cirnetlab` for registry metadata
 and extra repository and documentation Skills. The optional `workspace` row
 declares repository selection, Toolchains, pinned resolution and a workflow
