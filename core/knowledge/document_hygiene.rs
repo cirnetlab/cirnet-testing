@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use crate::{markdown, path_text, sha256, stamp};
+use crate::knowledge::checker::{path_text, stamp};
+use crate::knowledge::markdown;
+use crate::shared::sha256;
 
 const MIN_WORDS: usize = 40;
 const MIN_SHINGLES: usize = 24;

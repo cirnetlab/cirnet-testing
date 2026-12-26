@@ -82,7 +82,7 @@ jobs:
       CI_IMAGE: ${{ matrix.os }}
       CIRNET_TOOLCHAINS_BUILD_REVISION: 1592fa608f64b4694240dcc84f751b5237c44029
       CLI_REVISION: 4f9596d4a17f846d08d4bcfa7fd757e70eb4ffef
-      TESTING_REVISION: ${{ github.sha }}
+      DEVKIT_REVISION: ${{ github.sha }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -100,7 +100,7 @@ jobs:
         id: host
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -cne $env:TESTING_REVISION -or
+          if ((git rev-parse HEAD) -cne $env:DEVKIT_REVISION -or
               (git -C target/kit rev-parse HEAD) -cne $env:CIRNET_TOOLCHAINS_BUILD_REVISION) { throw 'Source revision mismatch.' }
           ./target/kit/.github/ci/verify.ps1 Host
           $pin = [regex]::Match((Get-Content "$env:GITHUB_WORKSPACE/target/kit/rust-toolchain.toml" -Raw), '(?m)^channel = "([0-9.]+)"\r?$').Groups[1].Value
@@ -125,7 +125,7 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: testing-${{ matrix.target }}-${{ steps.host.outputs.identity }}-${{ hashFiles('Cargo.lock', 'management/task-engine/Cargo.lock', 'target/kit/Cargo.lock', 'target/kit/target/consumers/cli/Cargo.lock') }}
+          key: devkit-${{ matrix.target }}-${{ steps.host.outputs.identity }}-${{ hashFiles('Cargo.lock', 'target/kit/Cargo.lock', 'target/kit/target/consumers/cli/Cargo.lock') }}
       - name: Allocate isolated CI build paths
         shell: pwsh
         run: |
@@ -186,14 +186,12 @@ jobs:
         shell: pwsh
         run: ./tests/benchmark/rtl.tests.ps1
       - run: cargo test --offline --locked
-      - name: Check native Task Engine
+      - name: Check native core formatting and lints
         shell: pwsh
         run: |
-          cargo fmt --manifest-path management/task-engine/Cargo.toml -- --check
+          cargo fmt --all -- --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --offline --locked --manifest-path management/task-engine/Cargo.toml
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo clippy --offline --locked --manifest-path management/task-engine/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --offline --locked --all-targets -- -D warnings
       - name: Test Agent capability discovery
         shell: pwsh
         run: ./tests/execution/providers.tests.ps1
@@ -300,7 +298,6 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --offline --locked --release
-          cargo build --offline --locked --release --manifest-path management/task-engine/Cargo.toml
       - name: Verify the pinned consumers and Protocol V1
         id: integration
         shell: pwsh

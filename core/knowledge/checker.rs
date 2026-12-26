@@ -1,9 +1,5 @@
-mod architecture;
-mod changelog;
-mod context;
-mod document_hygiene;
-mod markdown;
-mod sha256;
+use crate::knowledge::{architecture, changelog, context, document_hygiene, markdown};
+use crate::shared::sha256;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -98,11 +94,11 @@ fn cargo_package_field<'a>(manifest: &'a str, field: &str) -> Option<&'a str> {
     values.next().is_none().then_some(value)
 }
 
-fn path_text(path: &Path) -> String {
+pub(crate) fn path_text(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-fn percent_decode(text: &str) -> String {
+pub(crate) fn percent_decode(text: &str) -> String {
     let mut bytes = Vec::with_capacity(text.len());
     let mut input = text.bytes();
     while let Some(byte) = input.next() {
@@ -149,7 +145,7 @@ fn skill_citation(destination: &str) -> bool {
     })
 }
 
-fn link_target(source: &Path, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn link_target(source: &Path, name: &str) -> Result<PathBuf, String> {
     if name.is_empty() {
         return Ok(source.to_path_buf());
     }
@@ -219,7 +215,7 @@ fn skill_target(source: &Path, root: &Path, name: &str) -> Result<PathBuf, &'sta
     Ok(target)
 }
 
-fn stamp(text: &str) -> Option<(&str, &str)> {
+pub(crate) fn stamp(text: &str) -> Option<(&str, &str)> {
     let mut lines = text.strip_suffix('\n').unwrap_or(text).rsplit('\n');
     let hash = lines
         .next()?
@@ -241,13 +237,13 @@ fn stamp(text: &str) -> Option<(&str, &str)> {
     }
 }
 
-struct Checker {
-    root: PathBuf,
-    product: bool,
-    documents: BTreeMap<PathBuf, String>,
-    errors: Vec<String>,
-    warnings: Vec<String>,
-    information: Vec<String>,
+pub(crate) struct Checker {
+    pub(crate) root: PathBuf,
+    pub(crate) product: bool,
+    pub(crate) documents: BTreeMap<PathBuf, String>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) information: Vec<String>,
 }
 
 enum RunError {
@@ -256,23 +252,23 @@ enum RunError {
 }
 
 impl Checker {
-    fn fail(&mut self, path: &Path, message: impl std::fmt::Display) {
+    pub(crate) fn fail(&mut self, path: &Path, message: impl std::fmt::Display) {
         self.errors.push(format!("{}: {message}", path_text(path)));
     }
 
-    fn warn(&mut self, path: &Path, message: impl std::fmt::Display) {
+    pub(crate) fn warn(&mut self, path: &Path, message: impl std::fmt::Display) {
         self.warnings
             .push(format!("{}: {message}", path_text(path)));
     }
 
-    fn info(&mut self, path: &Path, message: impl std::fmt::Display) {
+    pub(crate) fn info(&mut self, path: &Path, message: impl std::fmt::Display) {
         self.information
             .push(format!("{}: {message}", path_text(path)));
     }
 
     // All paths inside the checker are relative to the canonical checkout.
     // Inspect each component before reading a file or descending into a directory.
-    fn metadata(&self, path: &Path) -> Result<Metadata, String> {
+    pub(crate) fn metadata(&self, path: &Path) -> Result<Metadata, String> {
         self.path_metadata(path, false)
     }
 
@@ -324,7 +320,7 @@ impl Checker {
         Ok(entries)
     }
 
-    fn collect(&mut self, directory: &Path, files: &mut BTreeSet<PathBuf>) {
+    pub(crate) fn collect(&mut self, directory: &Path, files: &mut BTreeSet<PathBuf>) {
         let entries = match self
             .metadata(directory)
             .and_then(|_| self.entries(directory))
@@ -353,7 +349,7 @@ impl Checker {
         }
     }
 
-    fn read(&mut self, path: &Path) -> Option<&str> {
+    pub(crate) fn read(&mut self, path: &Path) -> Option<&str> {
         if !self.documents.contains_key(path) {
             let text = match self.regular_file_text(path, false) {
                 Ok(text) => text,
@@ -392,7 +388,7 @@ impl Checker {
         self.documents.get(path).map(String::as_str)
     }
 
-    fn regular_file_text(&self, path: &Path, exact_case: bool) -> Result<String, String> {
+    pub(crate) fn regular_file_text(&self, path: &Path, exact_case: bool) -> Result<String, String> {
         if !self.path_metadata(path, exact_case)?.is_file() {
             return Err("expected a regular file".into());
         }
@@ -690,7 +686,7 @@ impl Checker {
         self.info(Path::new("en/skills"), format!("metadata total: {metadata_bytes} bytes in parsed name and description values across {metadata_count} Skills"));
     }
 
-    fn validate_link(
+    pub(crate) fn validate_link(
         &mut self,
         source: &Path,
         destination: &str,
@@ -802,7 +798,7 @@ impl Checker {
                 cargo_manifest
                     .as_deref()
                     .and_then(|text| cargo_package_field(text, "name")),
-                Some("cirnet-testing" | "cirnet-rules")
+                Some("cirnet-devkit" | "cirnet-testing" | "cirnet-rules")
             );
             let skills = self.skills(&english);
             self.context_checks(&root_files, &skills);
@@ -892,7 +888,7 @@ fn new_file_path(arg: &str) -> Option<PathBuf> {
     is_markdown(&path).then_some(path)
 }
 
-fn main() -> ExitCode {
+pub fn run_cli() -> ExitCode {
     let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut new_files = BTreeSet::new();
     let mut product = false;

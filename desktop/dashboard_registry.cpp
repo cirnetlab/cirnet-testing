@@ -1106,7 +1106,7 @@ struct RepositoryWorkspace::State : QObject {
     }
 
     QString discoveryRoot() const {
-        for (const auto *file : {".cirnet/storage-archives/cirnet-testing/dashboard/storage.json", "cirnet-testing-storage/dashboard/storage.json"}) {
+        for (const auto *file : {".cirnet/storage-archives/cirnet-devkit/dashboard/storage.json", ".cirnet/storage-archives/cirnet-testing/dashboard/storage.json", "cirnet-testing-storage/dashboard/storage.json"}) {
             if (!localPath(connection.storageRoot)) break;
             const auto path = QDir(connection.storageRoot).filePath(file);
             if (!QFileInfo::exists(path)) continue;

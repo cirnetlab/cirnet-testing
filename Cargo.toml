@@ -1,10 +1,30 @@
 [package]
-name = "cirnet-testing"
+name = "cirnet-devkit"
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 publish = false
 
+[lib]
+name = "cirnet_devkit"
+path = "core/lib.rs"
+
 [[bin]]
 name = "check-docs"
-path = "hooks/check_docs.rs"
+path = "core/knowledge/check_docs.rs"
+
+[[bin]]
+name = "cirnet-task"
+path = "core/management/main.rs"
+
+[[test]]
+name = "check_docs"
+path = "tests/check_docs.rs"
+
+[[test]]
+name = "native_cli"
+path = "tests/core/native_cli.rs"
+
+[[test]]
+name = "readiness"
+path = "tests/core/readiness.rs"

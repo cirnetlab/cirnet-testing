@@ -1,5 +1,5 @@
-use crate::sha256::hex;
-use crate::{assess_index, is_name, is_task_id, Readiness, Task};
+use crate::management::readiness::{assess_index, is_name, is_task_id, Readiness, Task};
+use crate::shared::sha256::hex;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MARKER: &str = "<!-- cirnet-planning-v1";
@@ -577,7 +577,7 @@ fn validate_relationships(records: &BTreeMap<String, Record<'_>>) -> Result<(), 
             _ => {}
         }
     }
-    crate::verify_graph(&milestone_graph)
+    crate::management::readiness::verify_graph(&milestone_graph)
         .map(|_| ())
         .map_err(|error| format!("invalid milestone graph {error:?}"))
 }
@@ -675,7 +675,7 @@ fn task_views(records: &BTreeMap<String, Record<'_>>) -> Result<TaskViews, Strin
             }
         }
     }
-    crate::verify_graph(&normal_graph).map_err(|error| format!("invalid task graph {error:?}"))?;
+    crate::management::readiness::verify_graph(&normal_graph).map_err(|error| format!("invalid task graph {error:?}"))?;
     let mut effective = normal_graph;
     for task in effective.values_mut() {
         task.dependencies = task
@@ -788,7 +788,7 @@ fn milestone_gates<'a>(
         milestones.insert(record.id.as_str());
         combined.insert(&record.id, graph_node(record, dependencies, false));
     }
-    let order = crate::verify_graph(&combined)
+    let order = crate::management::readiness::verify_graph(&combined)
         .map_err(|error| format!("invalid combined planning graph {error:?}"))?;
     let mut gates = BTreeMap::new();
     for id in order.into_iter().filter(|id| milestones.contains(id)) {

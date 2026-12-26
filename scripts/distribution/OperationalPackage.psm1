@@ -19,7 +19,7 @@ $script:EntryPoints = @(
     'scripts/task-quality.ps1', 'scripts/report-claim.ps1', 'scripts/verify-claim.ps1',
     'scripts/preview-owner-checks.mjs', 'scripts/eval-codex.ps1', 'scripts/eval-codex-model-smoke.ps1',
     'scripts/distribution/OperationalPackage.psm1',
-    'management/task-engine-poc/LICENSE-BACKLOG', 'management/task-engine-poc/PROVENANCE.md',
+    'third_party/backlog-md/LICENSE-BACKLOG', 'third_party/backlog-md/PROVENANCE.md',
     'AGENTS.md', 'LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'VERSION'
 )
 # Format 1 packages produced before the workflow can omit the entire group.
@@ -32,6 +32,7 @@ $script:SourceGroups = @(
     'tests/(?:benchmark|quality/fixtures)/.+',
     'en/(?:AGENTS\.md|docs/.+|policies/.+|references/.+|rules/.+|skills/.+)',
     'docs/(?:architecture-sources\.tsv|cirnetlab-FPGA-architecture-(?:en|vi)\.md|tai-lieu-kien-tuc-he-thong/.+-(?:en|vi)\.md)',
+    'profiles/.+', 'knowledge/(?:schema|workflows|hooks)/.+', 'third_party/(?:README\.md|manifest\.json)',
     'LICENSES/.+'
 )
 $script:SourcePattern = '^(?:' + ($script:SourceGroups -join '|') + ')\z'
@@ -120,12 +121,8 @@ function Read-OperationalComponents([string]$Root, [string]$ExpectedHash) {
 function Get-CirnetOperationalBuildIdentity {
     param([Parameter(Mandatory)][string]$Source)
     $root = Resolve-CirnetRoot -Path $Source
-    $coreDirectory = 'management/task-engine'
-    if (![IO.File]::Exists((Resolve-CirnetPath $root "$coreDirectory/Cargo.toml"))) {
-        $coreDirectory = 'management/task-engine-poc'
-    }
-    $coreRoot = Resolve-CirnetPath -Root $root -Relative "$coreDirectory/src"
-    $corePaths = @("$coreDirectory/Cargo.toml", "$coreDirectory/Cargo.lock") +
+    $coreRoot = Resolve-CirnetPath -Root $root -Relative 'core'
+    $corePaths = @('Cargo.toml', 'Cargo.lock') +
         @(Get-ChildItem -LiteralPath $coreRoot -Recurse -File -Filter '*.rs' | ForEach-Object {
             [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
         })
@@ -179,7 +176,7 @@ function Get-CirnetOperationalPayload {
         $source = $path
         # Format 1 packages retain their notice paths across the source move.
         if ($path.StartsWith('management/task-engine-poc/', [StringComparison]::Ordinal)) {
-            $current = $path.Replace('management/task-engine-poc/', 'management/task-engine/')
+            $current = $path.Replace('management/task-engine-poc/', 'third_party/backlog-md/')
             if ([IO.File]::Exists((Resolve-CirnetPath $Root $current))) { $source = $current }
         }
         $files[$path] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative $source))

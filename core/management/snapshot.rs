@@ -2,7 +2,7 @@
 
 mod process;
 
-use crate::sha256;
+use crate::shared::sha256;
 use process::{Control, Failure};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -381,9 +381,6 @@ mod tests {
 
     fn repository() -> &'static Path {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .unwrap()
     }
 
     #[test]
@@ -595,7 +592,7 @@ mod tests {
         command
             .args([
                 "--exact",
-                "snapshot::tests::git_subprocess_fixture",
+                "management::snapshot::tests::git_subprocess_fixture",
                 "--nocapture",
             ])
             .env("CIRNET_SNAPSHOT_TEST_SCENARIO", scenario);

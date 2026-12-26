@@ -94,7 +94,7 @@ Inspect pointers and seals.
         relatedRepositories = @() }
     $references | ConvertTo-Json -Depth 8 | Set-Content $seed.ReferencesFile
     $single = & $manager save @scope @seed -TaskId storage-local
-    Assert ($single.CheckpointDirectory -like '*cirnet-testing*') 'Single task used the wrong namespace.'
+    Assert ($single.CheckpointDirectory -like '*cirnet-devkit*') 'Single task used the wrong namespace.'
     $revision = Invoke-Git $other @('rev-parse','HEAD')
     $references.relatedRepositories = @(@{id='cirnet-future-tool';revision=$revision;access='read'})
     $references | ConvertTo-Json -Depth 8 | Set-Content $seed.ReferencesFile
@@ -130,7 +130,7 @@ Inspect pointers and seals.
     $null = Invoke-Storage @('-Action','Archive','-Item','storage-local') 'open checkpoint'
     Write-Output 'PASS migration confirmation, conflict rejection and exact checkpoint resume'
 
-    $artifact = Join-Path $main '.cirnet-build-output/cirnet-testing/dashboard'
+    $artifact = Join-Path $main '.cirnet-build-output/cirnet-devkit/dashboard'
     [void][IO.Directory]::CreateDirectory($artifact)
     $file = Join-Path $artifact 'build.json'
     [IO.File]::WriteAllText($file, 'artifact fixture')
@@ -156,7 +156,7 @@ Inspect pointers and seals.
 
     $verify = Join-Path $repo 'scripts/run-verification.ps1'
     $run = [guid]::NewGuid().ToString('N')
-    $runPath = Join-Path $main ".cirnet-build-output/cirnet-testing/verification/v1/$run"
+    $runPath = Join-Path $main ".cirnet-build-output/cirnet-devkit/verification/v1/$run"
     [void][IO.Directory]::CreateDirectory($runPath)
     $revision = Invoke-Git $primary @('rev-parse','HEAD')
     $reportPath = Join-Path $runPath 'report.json'

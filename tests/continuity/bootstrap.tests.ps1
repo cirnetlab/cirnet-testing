@@ -97,7 +97,7 @@ Review the latest evidence.
         Assert-True ($repeat.CheckpointId -ceq $central.CheckpointId -and $repeat.TaskKey -ceq $central.TaskKey) 'An unchanged save published a new checkpoint.'
         $resume = & $manager resume @scope -TaskId central
         Assert-True ($resume.TaskKey -ceq $central.TaskKey) 'Artifact owner key was not recovered from the original task.'
-        $centralTask = Join-Path $configured '.cirnet/tasks/cirnet-rules/central'
+        $centralTask = Join-Path $configured '.cirnet/tasks/cirnet-devkit/central'
         Assert-True ([IO.File]::Exists((Join-Path $centralTask 'current.json'))) 'Canonical Git origin did not select the namespaced checkpoint.'
         Assert-True ((& $manager bootstrap @scope -TaskId central).CheckpointId -ceq $central.CheckpointId) 'Central checkpoint recovery failed.'
         Import-Module (Join-Path $repo 'scripts/continuity/Repository.psm1')
@@ -108,7 +108,9 @@ Review the latest evidence.
         Assert-True ($renamed.ContextRecovered -and $renamed.CheckpointId -ceq $central.CheckpointId -and
             $renamed.TaskKey -ceq $central.TaskKey) 'The renamed origin could not recover the original checkpoint and Task Key.'
         Assert-True ((Get-ContinuityLocalStorage $checkout artifacts) -ceq $artifactRoot) 'The renamed origin changed the artifact namespace.'
-        Assert-True (-not [IO.Directory]::Exists((Join-Path $configured '.cirnet/tasks/cirnet-testing'))) 'The renamed origin created a parallel checkpoint namespace.'
+        foreach ($legacyName in @('cirnet-testing', 'cirnet-rules')) {
+            Assert-True (-not [IO.Directory]::Exists((Join-Path $configured ".cirnet/tasks/$legacyName"))) "The renamed origin created a parallel $legacyName checkpoint namespace."
+        }
         Invoke-FixtureGit $worktree @('remote','set-url','origin','https://github.com/other-lab/cirnet-testing-fork.git')
         Assert-Rejected { & $manager discover @scope } 'canonical CIRNETLAB GitHub origin'
         Invoke-FixtureGit $worktree @('remote','set-url','origin','https://github.com/cirnetlab/cirnet-rules.git')

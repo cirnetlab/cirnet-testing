@@ -54,10 +54,12 @@ function New-NativeFixture([switch]$Slow) {
     Import-Module (Join-Path $repo 'scripts/continuity/Repository.psm1')
     $fixtureName = if ($Slow) { 'slow-check' } else { 'failed-check' }
     $root = Join-Path $testRoot $fixtureName
-    [void][IO.Directory]::CreateDirectory((Join-Path $root 'hooks'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'core/knowledge'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'core/shared'))
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'tests'))
-    foreach ($path in @('hooks/architecture.rs', 'hooks/changelog.rs', 'hooks/check_docs.rs', 'hooks/context.rs',
-        'hooks/document_hygiene.rs', 'hooks/markdown.rs', 'hooks/sha256.rs', 'tests/check_docs.rs')) {
+    foreach ($path in @('core/knowledge/architecture.rs', 'core/knowledge/changelog.rs', 'core/knowledge/check_docs.rs',
+        'core/knowledge/checker.rs', 'core/knowledge/context.rs', 'core/knowledge/document_hygiene.rs',
+        'core/knowledge/markdown.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs')) {
         $source = Invoke-ContinuityGit $repo @('show', ('{0}:{1}' -f $revision, $path)) -RawOutput
         [IO.File]::WriteAllBytes((Join-Path $root $path), $source.Bytes)
     }

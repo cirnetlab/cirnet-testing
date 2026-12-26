@@ -130,7 +130,7 @@ try {
     Invoke-FixtureGit @('add', '--', 'en/docs/development-management.md', 'scripts/development-plan.ps1')
     Invoke-FixtureGit @('commit', '--quiet', '-m', 'Change testing workflow')
     $toolkitCandidate = Invoke-FixtureGit @('rev-parse', 'HEAD')
-    foreach ($origin in @('cirnet-rules', 'cirnet-testing')) {
+    foreach ($origin in @('cirnet-rules', 'cirnet-testing', 'cirnet-devkit')) {
         Invoke-FixtureGit @('remote', 'set-url', 'origin', "https://github.com/cirnetlab/$origin.git")
         $toolkit = Get-CirnetQualityImpact -Repository $repo -Baseline $newCandidate -Candidate $toolkitCandidate
         Assert-True ($toolkit.affectedComponents -ccontains 'cirnet-rules' -and

@@ -749,8 +749,8 @@ function Assert-PlanWriteScope($Repository, [bool]$Isolated) {
         if ($branch -cne $masterRef) {
             Stop-PlanOperation 'Open the canonical master worktree to edit planning records.' 'BLOCKED'
         }
-        if ($origins.Count -ne 1 -or $origins[0] -notmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-testing(?:\.git)?/?\z') {
-            Stop-PlanOperation 'Writes require the verified CIRNET Testing Git origin or an explicit isolated worktree.' 'BLOCKED'
+        if ($origins.Count -ne 1 -or $origins[0] -notmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-(?:devkit|testing|rules)(?:\.git)?/?\z') {
+            Stop-PlanOperation 'Writes require the verified CIRNET DevKit Git origin or an explicit isolated worktree.' 'BLOCKED'
         }
         $ledgerEntry = Invoke-ContinuityGit $Repository.root @('ls-tree', '-z', 'HEAD', '--', $ledgerPath)
         if ($ledgerEntry.Text -cnotmatch '^100644 blob [a-f0-9]+\tmanagement/development-plans\.json\x00\z') {
@@ -1329,8 +1329,8 @@ function Get-PlanPublicationTarget($Repository, [bool]$Isolated) {
     else {
         Assert-PlanWriteScope $Repository $false
         $origin = $origins[0]
-        if ($origin -cnotmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-testing(?:\.git)?/?\z') {
-            Stop-PlanOperation 'Publication requires the canonical CIRNET Testing origin.' 'BLOCKED'
+        if ($origin -cnotmatch '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-(?:devkit|testing|rules)(?:\.git)?/?\z') {
+            Stop-PlanOperation 'Publication requires the canonical CIRNET DevKit origin.' 'BLOCKED'
         }
         $protocol = if ($origin.StartsWith('https://')) { 'https' } else { 'ssh' }
     }

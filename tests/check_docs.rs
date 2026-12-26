@@ -1,6 +1,6 @@
 //! Run the checker against isolated trees below the ignored fixture output directory.
 
-#[path = "../hooks/sha256.rs"]
+#[path = "../core/shared/sha256.rs"]
 mod sha256;
 
 use std::collections::BTreeMap;
@@ -63,11 +63,7 @@ impl Fixture {
         fixture.pair("guide.md", GUIDE);
         fixture.write(
             "CHANGELOG.md",
-            "# Changelog\n\n[Versions](docs/changelogs/README.md)\n",
-        );
-        fixture.write(
-            "docs/changelogs/README.md",
-            "# Versions\n\n[Version 2](CHANGELOG_V2.md)\n",
+            "# Changelog\n\n[Version 2](docs/changelogs/CHANGELOG_V2.md)\n",
         );
         fixture.write(
             "docs/changelogs/CHANGELOG_V2.md",
@@ -226,7 +222,7 @@ fn toolkit_fixture(package: &str) -> Fixture {
 }
 
 fn architecture_fixture() -> Fixture {
-    let fixture = toolkit_fixture("cirnet-testing");
+    let fixture = toolkit_fixture("cirnet-devkit");
     let mut manifest = format!("{ARCHITECTURE_REVISION}\n# source\tlanguage\tpath\tsha256\n");
     for (id, stem, english) in [
         (
@@ -264,7 +260,7 @@ fn write_architecture_routing(fixture: &Fixture, english_web: &str, vietnamese_f
 
 #[test]
 fn architecture_toolkit_cannot_omit_all_required_sources() {
-    for package in ["cirnet-testing", "cirnet-rules"] {
+    for package in ["cirnet-devkit", "cirnet-testing", "cirnet-rules"] {
         let fixture = toolkit_fixture(package);
         let report = fixture.check(1);
         for path in [
@@ -864,12 +860,8 @@ fn product_layout_checks_pairs_links_and_changelog_without_toolkit_metadata() {
     );
     fixture.write("product/docs/vi/index.md", "# Tiếng Việt\n");
     fixture.write(
-        "product/docs/changelogs/README.md",
-        "# Changelog\n\n[Version 0](CHANGELOG_V0.md)\n",
-    );
-    fixture.write(
         "product/CHANGELOG.md",
-        "# Changelog\n\n[Versions](docs/changelogs/README.md)\n",
+        "# Changelog\n\n[Version 0](docs/changelogs/CHANGELOG_V0.md)\n",
     );
     fixture.write(
         "product/docs/changelogs/CHANGELOG_V0.md",
@@ -894,8 +886,8 @@ fn product_layout_checks_pairs_links_and_changelog_without_toolkit_metadata() {
         "# Product\n\n[Guide](docs/EN/index.md#usage)\n",
     );
     fixture.write(
-        "product/docs/changelogs/README.md",
-        "# Changelog\n\n[Version 1](CHANGELOG_V1.md)\n",
+        "product/CHANGELOG.md",
+        "# Changelog\n\n[Version 1](docs/changelogs/CHANGELOG_V1.md)\n",
     );
     let report = Fixture::check_root(&product, 1, &["--product"]);
     for expected in [
@@ -916,11 +908,7 @@ fn product_changelog_enforces_major_files_versions_and_navigation() {
     fixture.write("product/README.md", "# Product\n");
     fixture.write(
         "product/CHANGELOG.md",
-        "# Changelog\n\n[Versions](docs/changelogs/README.md)\n",
-    );
-    fixture.write(
-        "product/docs/changelogs/README.md",
-        "# Versions\n\n[Version 1](CHANGELOG_V1.md)\n[Version 0](CHANGELOG_V0.md)\n",
+        "# Changelog\n\n[Version 1](docs/changelogs/CHANGELOG_V1.md)\n[Version 0](docs/changelogs/CHANGELOG_V0.md)\n",
     );
     fixture.write("product/docs/changelogs/CHANGELOG_V1.md", "# Version 1\n\n## Unreleased\n\n### Fixed\n\n- Repair integration links.\n\n## v1.2.3 — Candidate\n\n### Changed\n\n- Verify integration inputs.\n");
     fixture.write(
@@ -931,8 +919,8 @@ fn product_changelog_enforces_major_files_versions_and_navigation() {
     fixture.write("product/docs/changelogs/CHANGELOG_V0.9.md", "# Minor\n");
     fixture.write("product/docs/changelogs/CHANGELOG_V1.md", "# Version 1\n\n## Unreleased\n\n## v0.9.0 — Development\n\n## v1.2.3 — Candidate\n\n## v1.2.3 — Candidate\n\n### Changed\n\n- Duplicate.\n- Duplicate.\n");
     fixture.write(
-        "product/docs/changelogs/README.md",
-        "# Versions\n\n[Version 0](CHANGELOG_V0.md)\n",
+        "product/CHANGELOG.md",
+        "# Changelog\n\n[Version 0](docs/changelogs/CHANGELOG_V0.md)\n",
     );
     let report = Fixture::check_root(&root, 1, &["--product"]);
     for expected in [
@@ -952,11 +940,7 @@ fn product_changelog_is_shared_without_a_vietnamese_counterpart() {
     let root = fixture.root.join("product");
     fixture.write(
         "product/CHANGELOG.md",
-        "# Changelog\n\n[Versions](docs/changelogs/README.md)\n",
-    );
-    fixture.write(
-        "product/docs/changelogs/README.md",
-        "# Versions\n\n[Version 0](CHANGELOG_V0.md)\n",
+        "# Changelog\n\n[Version 0](docs/changelogs/CHANGELOG_V0.md)\n",
     );
     fixture.write("product/docs/changelogs/CHANGELOG_V0.md", "# Version 0\n\n## Unreleased\n\n## v0.2.0 — Candidate\n\n### Fixed\n\n- Repair navigation.\n");
     Fixture::check_root(&root, 0, &["--product"]);
@@ -1449,6 +1433,7 @@ fn code_and_external_links_are_ignored() {
 fn current_toolkit_source_links_must_be_relative() {
     let fixture = architecture_fixture();
     for target in [
+        "https://github.com/cirnetlab/cirnet-devkit/blob/master/en/guide.md",
         "https://github.com/cirnetlab/cirnet-testing/blob/master/en/guide.md",
         "https://github.com/CIRNETLAB/cirnet-rules/tree/main/en",
         "https://raw.githubusercontent.com/cirnetlab/cirnet-testing/refs/heads/main/en/guide.md",

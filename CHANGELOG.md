@@ -1,3 +1,3 @@
-# CIRNET Rules Toolkit changelog
+# CIRNET DevKit changelog
 
-[Changelog by major version](docs/changelogs/README.md)
+- [Version 0](docs/changelogs/CHANGELOG_V0.md)

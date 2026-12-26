@@ -1,8 +1,12 @@
-# CIRNET Rules Toolkit version 0 changelog
-
-[Changelog index](README.md)
+# CIRNET DevKit version 0 changelog
 
 ## Unreleased
+
+### Changed
+
+- Rename the repository identity from `cirnet-testing` to `cirnet-devkit`, reusing existing Storage namespaces and reading historical archives without creating parallel data.
+- Consolidate the Rust core into cohesive `core/knowledge`, `core/management` and `core/shared` modules behind one package and one `cirnet-task` entry point.
+- Adopt the Node.js changelog model: the root `CHANGELOG.md` indexes `docs/changelogs/CHANGELOG_V<major>.md` directly.
 
 - Rename the Rust packages and native Task Engine source directory. Share executable and package entry-point definitions for product adapters, and remove Graphify and SolidCraft from current tool discovery.
 

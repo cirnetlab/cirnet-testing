@@ -53,7 +53,9 @@ function Get-ToolchainsClient {
 }
 
 function Get-CirnetToolchainsEnvironment([string]$Repository, [string]$Revision, [string[]]$AdditionalTool, [switch]$Build) {
-    if (!$Build -and $env:CIRNET_TESTING_MANAGED_TOOLS -cne '1') { return }
+    $managed = $env:CIRNET_DEVKIT_MANAGED_TOOLS
+    if (!$managed) { $managed = $env:CIRNET_TESTING_MANAGED_TOOLS }
+    if (!$Build -and $managed -cne '1') { return }
     $client = Get-ToolchainsClient
     $info = [Diagnostics.ProcessStartInfo]::new($client.path)
     $info.UseShellExecute = $false

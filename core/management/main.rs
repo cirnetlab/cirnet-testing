@@ -1,7 +1,7 @@
-use cirnet_task_engine::planning::Catalog;
-use cirnet_task_engine::quality;
-use cirnet_task_engine::queries::{envelope, query, Value};
-use cirnet_task_engine::snapshot;
+use cirnet_devkit::management::planning::Catalog;
+use cirnet_devkit::management::quality;
+use cirnet_devkit::management::queries::{envelope, query, Value};
+use cirnet_devkit::management::snapshot;
 use std::{collections::BTreeMap, env, path::Path, process::ExitCode, sync::atomic::AtomicBool};
 
 static SNAPSHOT_CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -94,7 +94,7 @@ fn run(args: &[&str]) -> Result<Value, String> {
                 let record = catalog
                     .records
                     .get(*id)
-                    .filter(|r| r.kind == cirnet_task_engine::planning::Kind::Repository)
+                    .filter(|r| r.kind == cirnet_devkit::management::planning::Kind::Repository)
                     .ok_or_else(|| format!("unknown repository binding {id}"))?;
                 let verified = snapshot::verify_binding_with_cancel(
                     Path::new(root),

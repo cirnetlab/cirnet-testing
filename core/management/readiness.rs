@@ -1,12 +1,3 @@
-//! CIRNET native planning and task management.
-
-pub mod planning;
-pub mod quality;
-pub mod queries;
-#[path = "../../../hooks/sha256.rs"]
-mod sha256;
-pub mod snapshot;
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Copy)]
@@ -66,15 +57,15 @@ impl Readiness {
 }
 
 #[derive(Clone)]
-struct Task<'a> {
-    id: &'a str,
-    status: &'a str,
-    repository: &'a str,
-    milestone: &'a str,
-    evidence: Option<&'a str>,
-    accepted: bool,
-    archived: bool,
-    dependencies: BTreeSet<&'a str>,
+pub(crate) struct Task<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) status: &'a str,
+    pub(crate) repository: &'a str,
+    pub(crate) milestone: &'a str,
+    pub(crate) evidence: Option<&'a str>,
+    pub(crate) accepted: bool,
+    pub(crate) archived: bool,
+    pub(crate) dependencies: BTreeSet<&'a str>,
 }
 
 #[derive(Debug)]
@@ -130,13 +121,13 @@ impl<'a> Assessment<'a> {
     }
 }
 
-fn is_task_id(value: &str) -> bool {
+pub(crate) fn is_task_id(value: &str) -> bool {
     value
         .strip_prefix("NV-")
         .is_some_and(|number| number.len() == 3 && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn is_name(value: &str) -> bool {
+pub(crate) fn is_name(value: &str) -> bool {
     value
         .as_bytes()
         .first()
@@ -146,7 +137,7 @@ fn is_name(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-fn is_evidence_path(value: &str) -> bool {
+pub(crate) fn is_evidence_path(value: &str) -> bool {
     value.split('/').all(|part| {
         !matches!(part, "" | "." | "..")
             && part
@@ -249,7 +240,7 @@ fn parse(input: Input<'_>) -> Result<Task<'_>, AssessError<'_>> {
     })
 }
 
-fn verify_graph<'a>(tasks: &BTreeMap<&'a str, Task<'a>>) -> Result<Vec<&'a str>, AssessError<'a>> {
+pub(crate) fn verify_graph<'a>(tasks: &BTreeMap<&'a str, Task<'a>>) -> Result<Vec<&'a str>, AssessError<'a>> {
     let mut remaining = BTreeMap::new();
     let mut dependents = BTreeMap::<&str, Vec<&str>>::new();
     for task in tasks.values() {
@@ -308,7 +299,7 @@ pub fn assess<'a>(inputs: &[Input<'a>]) -> Result<Assessment<'a>, AssessError<'a
     assess_index(&tasks)
 }
 
-fn assess_index<'a>(
+pub(crate) fn assess_index<'a>(
     tasks: &BTreeMap<&'a str, Task<'a>>,
 ) -> Result<Assessment<'a>, AssessError<'a>> {
     verify_graph(tasks)?;

@@ -195,7 +195,7 @@ Read [Checklist][check].
 
     $report = & $package -Output $output @selection -Apply
     Assert-BundleTest (Test-Path -LiteralPath $report.Archive -PathType Leaf) 'ZIP was not created.'
-    Assert-BundleTest ([IO.Path]::GetFileName($report.Archive).StartsWith('cirnet-testing-', [StringComparison]::Ordinal)) 'Archive did not use the current repository name.'
+    Assert-BundleTest ([IO.Path]::GetFileName($report.Archive).StartsWith('cirnet-devkit-', [StringComparison]::Ordinal)) 'Archive did not use the current repository name.'
     $extracted = Join-Path $session 'extracted Việt Nam'
     [IO.Compression.ZipFile]::ExtractToDirectory($report.Archive, $extracted)
     $extractedBundle = & $package -Verify -Source $extracted

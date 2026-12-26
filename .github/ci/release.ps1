@@ -5,7 +5,7 @@ $destination = Join-Path $env:RUNNER_TEMP 'testing-release'
 New-Item -ItemType Directory -Path $destination | Out-Null
 $logs = Join-Path $env:RUNNER_TEMP 'cirnet-ci-logs'
 $hostInfo = Get-Content "$logs/environment.json" -Raw | ConvertFrom-Json
-if ($hostInfo.target -cne $env:CI_TARGET -or (git rev-parse HEAD) -cne $env:TESTING_REVISION) {
+if ($hostInfo.target -cne $env:CI_TARGET -or (git rev-parse HEAD) -cne $env:DEVKIT_REVISION) {
     throw 'Release source or platform changed.'
 }
 $consumers = [ordered]@{}
@@ -33,7 +33,7 @@ foreach ($file in 'LICENSE','THIRD_PARTY_NOTICES.md','LICENSES/GPL-3.0.txt','LIC
 }
 if ($env:GITHUB_ACTIONS -cne 'true') { throw 'Release staging requires the native workflow.' }
 $metadata = [ordered]@{
-    revision=$env:TESTING_REVISION; toolchains=$env:CIRNET_TOOLCHAINS_BUILD_REVISION
+    revision=$env:DEVKIT_REVISION; toolchains=$env:CIRNET_TOOLCHAINS_BUILD_REVISION
     cli=$env:CLI_REVISION; target=$env:CI_TARGET; rustc=$hostInfo.rustc
     run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; protocol=1
     integration=$env:INTEGRATION_RESULT; consumer_sha256=$consumers; files=$files

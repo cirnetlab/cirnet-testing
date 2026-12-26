@@ -149,8 +149,8 @@ QString suggestRepository()
     for (const auto &start : {QCoreApplication::applicationDirPath(), QDir::currentPath()}) {
         auto parent = QDir(start);
         for (int level = 0; level < 8; ++level) {
-            for (const auto &candidate : {parent.absolutePath(), parent.filePath("cirnet-testing"),
-                                          parent.filePath("cirnet-rules")}) {
+            for (const auto &candidate : {parent.absolutePath(), parent.filePath("cirnet-devkit"),
+                                          parent.filePath("cirnet-testing"), parent.filePath("cirnet-rules")}) {
                 const auto root = canonicalDirectory(candidate);
                 if (!root.isEmpty() && worktreeRoot(root)
                     && QFileInfo(QDir(root).filePath("desktop/read-core.ps1")).isFile()

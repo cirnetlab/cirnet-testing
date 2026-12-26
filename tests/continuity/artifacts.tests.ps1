@@ -83,7 +83,7 @@ try {
     Assert (!(Test-Path -LiteralPath $planned.directory)) 'ResolveArtifacts allocated a directory.'
     $first = Invoke-Storage @('-Action','AllocateArtifacts')
     Assert ($first.directory -ceq $planned.directory -and $first.markerSha256 -cmatch '^[a-f0-9]{64}$') 'Allocation differs from the preview.'
-    Assert ((Split-Path -Parent $first.directory) -ceq (Join-Path $root '.cirnet-build-output/cirnet-testing').Replace('/', [IO.Path]::DirectorySeparatorChar)) 'Single-repository namespace differs.'
+    Assert ((Split-Path -Parent $first.directory) -ceq (Join-Path $root '.cirnet-build-output/cirnet-devkit').Replace('/', [IO.Path]::DirectorySeparatorChar)) 'Single-repository namespace differs.'
 
     $otherProfile = Join-Path $fixture 'other-profile'
     $null = [IO.Directory]::CreateDirectory($otherProfile)

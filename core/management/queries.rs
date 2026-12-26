@@ -1,4 +1,4 @@
-use crate::planning::{Catalog, Kind, Record, TaskView};
+use crate::management::planning::{Catalog, Kind, Record, TaskView};
 use std::{collections::BTreeMap, fmt::Write as _};
 
 pub enum Value {

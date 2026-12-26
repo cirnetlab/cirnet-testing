@@ -146,7 +146,7 @@ $suffixedRevision = $head.Substring(0, 12)
 if ($dirty) { $suffixedRevision += '-dirty' }
 $outputRoot = Resolve-CirnetRoot -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $manifestHash = $null
-$name = "cirnet-testing-$version-$suffixedRevision"
+$name = "cirnet-devkit-$version-$suffixedRevision"
 if ($Components) {
     $sourcePaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(Invoke-SourceGit @('ls-tree', '-r', '--name-only', $head)))
     $payload = Get-CirnetOperationalPayload -Root $root -Components $Components -ComponentsSha256 $ComponentsSha256 `

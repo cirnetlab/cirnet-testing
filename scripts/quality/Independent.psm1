@@ -13,8 +13,9 @@ Import-Module (Join-Path $PSScriptRoot 'Toolchains.psm1')
 
 $script:encoding = [Text.UTF8Encoding]::new($false, $true)
 $script:sourcePaths = @(
-    'hooks/architecture.rs', 'hooks/changelog.rs', 'hooks/check_docs.rs', 'hooks/context.rs',
-    'hooks/document_hygiene.rs', 'hooks/markdown.rs', 'hooks/sha256.rs', 'tests/check_docs.rs'
+    'core/knowledge/architecture.rs', 'core/knowledge/changelog.rs', 'core/knowledge/check_docs.rs',
+    'core/knowledge/checker.rs', 'core/knowledge/context.rs', 'core/knowledge/document_hygiene.rs',
+    'core/knowledge/markdown.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs'
 )
 $script:checks = [ordered]@{
     'rust-test' = @{ label = 'Rust documentation checker regression suite'; kind = 'test' }
@@ -220,7 +221,7 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
     if ($benchmark) { $testArguments += @('--exact', $script:workload) }
     $commands = @(
         [ordered]@{ id = 'compiler-version'; executable = $Compiler.path; arguments = @('--version', '--verbose'); repetitions = 1; timeoutSeconds = 10 }
-        [ordered]@{ id = 'build-checker'; executable = $Compiler.path; arguments = $compile + @('hooks/check_docs.rs', '-o', $checker); repetitions = 1; timeoutSeconds = 120 }
+        [ordered]@{ id = 'build-checker'; executable = $Compiler.path; arguments = $compile + @('core/knowledge/check_docs.rs', '-o', $checker); repetitions = 1; timeoutSeconds = 120 }
         [ordered]@{ id = 'build-tests'; executable = $Compiler.path; arguments = $compile + @('--test', 'tests/check_docs.rs', '-o', $tests); repetitions = 1; timeoutSeconds = 120 }
         [ordered]@{ id = 'run-tests'; executable = $program; arguments = $testArguments; repetitions = ($benchmark ? ($script:sampleCount + 1) : 1); timeoutSeconds = ($benchmark ? 30 : 120) }
     )
@@ -290,7 +291,7 @@ function Get-VerificationReadStores($Repository) {
     $id = Get-CirnetRepositoryId $Repository -Optional
     if ($config -and $id) {
         Get-CirnetArtifactVerificationStores $Repository $config
-        $legacyIds = if ($id -ceq 'cirnet-testing') { @('cirnet-testing','cirnet-rules') } else { @($id) }
+        $legacyIds = if ($id -ceq 'cirnet-devkit') { @('cirnet-devkit','cirnet-testing','cirnet-rules') } else { @($id) }
         $worktree = (Get-CirnetDashboardWorktreeKey $Repository).Substring(0, 16)
         foreach ($legacyId in $legacyIds) {
             $parent = Resolve-CirnetPath $config.root ".cirnet-build-output/$legacyId"

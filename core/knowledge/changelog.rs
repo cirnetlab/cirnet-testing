@@ -1,9 +1,9 @@
-use crate::{markdown, Checker};
+use crate::knowledge::checker::Checker;
+use crate::knowledge::markdown;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const INDEX: &str = "docs/changelogs/README.md";
 const ROOT: &str = "CHANGELOG.md";
 const CATEGORIES: [&str; 7] = [
     "Added",
@@ -115,16 +115,12 @@ pub(super) fn check(
 ) {
     let mut findings = Vec::new();
     let mut fail = |path: &Path, message: String| findings.push((path.to_path_buf(), message));
-    let index = Path::new(INDEX);
     let root = Path::new(ROOT);
     let linked_from = |target: &Path, source: &Path| {
         incoming
             .get(target)
             .is_some_and(|paths| paths.contains(source))
     };
-    if !linked_from(index, root) {
-        fail(root, format!("missing index link to {INDEX}"));
-    }
     for path in checker.documents.keys() {
         let name = path
             .file_name()
@@ -135,11 +131,11 @@ pub(super) fn check(
             && (name.eq_ignore_ascii_case("changelog.md")
                 || name.to_ascii_uppercase().starts_with("CHANGELOG_V"))
         {
-            fail(path, format!("use the shared English changelog in {INDEX}"));
+            fail(path, format!("use the shared English changelog in {ROOT}"));
         }
     }
     let mut major_files = BTreeMap::new();
-    for path in files.iter().filter(|path| path.as_path() != index) {
+    for path in files {
         let major = path
             .strip_prefix("docs/changelogs")
             .ok()
@@ -155,7 +151,7 @@ pub(super) fn check(
     }
     if major_files.is_empty() {
         fail(
-            index,
+            root,
             "expected at least one major-version changelog".into(),
         );
     }
@@ -171,23 +167,21 @@ pub(super) fn check(
             );
         }
     }
-    for path in [root, index] {
-        if checker
-            .documents
-            .get(path)
-            .is_some_and(|text| !markdown::level_headings(text, 2).is_empty())
-        {
-            fail(
-                path,
-                "keep changelog navigation here and put version entries in the major file".into(),
-            );
-        }
+    if checker
+        .documents
+        .get(root)
+        .is_some_and(|text| !markdown::level_headings(text, 2).is_empty())
+    {
+        fail(
+            root,
+            "keep changelog navigation here and put version entries in the major file".into(),
+        );
     }
     let newest = major_files.last_key_value().map(|(&major, _)| major);
     let mut newest_entry = None;
     for (&major, path) in &major_files {
-        if !linked_from(path, index) {
-            fail(path, format!("missing index link from {INDEX}"));
+        if !linked_from(path, root) {
+            fail(path, format!("missing index link from {ROOT}"));
         }
         let Some(text) = checker.documents.get(*path) else {
             continue;
@@ -262,8 +256,12 @@ pub(super) fn check(
     }
     if let Some(version) = toolkit_version {
         if newest_entry.as_deref() != Some(version) {
+            let target = newest
+                .and_then(|major| major_files.get(&major))
+                .map(|path| path.as_path())
+                .unwrap_or(root);
             fail(
-                index,
+                target,
                 format!("latest version entry must match VERSION ({version})"),
             );
         }

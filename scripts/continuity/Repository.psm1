@@ -133,7 +133,7 @@ function Get-CirnetRepositoryId($Repository, [switch]$Optional) {
     }
     $id = $Matches[1].ToLowerInvariant()
     if ($id -ceq 'cirnet-shared-repository' -or $id.Length -gt 100) { throw 'Reserved or unsupported CIRNET repository identity.' }
-    if ($id -ceq 'cirnet-rules') { return 'cirnet-testing' }
+    if ($id -ceq 'cirnet-rules' -or $id -ceq 'cirnet-testing') { return 'cirnet-devkit' }
     $id
 }
 
@@ -167,7 +167,7 @@ function Get-CirnetDashboardPaths($Repository, $Configuration) {
         $profileHome = Split-Path -Parent (Split-Path -Parent (Get-CirnetStorageConfigPath))
         Resolve-CirnetPath $profileHome 'CIRNET_STORAGE'
     }
-    $directory = Resolve-CirnetPath $root '.cirnet/storage-archives/cirnet-testing/dashboard'
+    $directory = Resolve-CirnetPath $root '.cirnet/storage-archives/cirnet-devkit/dashboard'
     Assert-CirnetStoragePath $Repository $directory
     @{
         root = $root
@@ -231,18 +231,14 @@ function Get-CirnetStorageNamespace($Repository, $Configuration,
     $id = Get-CirnetRepositoryId $Repository
     $parent = if ($Kind -eq 'artifacts') { '.cirnet-build-output' } else { '.cirnet/tasks' }
     if ($Kind -eq 'shared') { $id = 'cirnet-shared-repository' }
-    $destination = Resolve-CirnetPath $Configuration.root "$parent/$id"
-    if ($id -ceq 'cirnet-testing' -and $Kind -ceq 'checkpoints') {
-        $alias = Resolve-CirnetPath $Configuration.root "$parent/cirnet-rules"
-        $canonicalExists = $null -ne (Get-ContinuityAttributes $destination)
-        $aliasExists = $null -ne (Get-ContinuityAttributes $alias)
-        if ($canonicalExists -and $aliasExists) {
-            throw "Conflicting Testing and Rules namespaces under $parent."
-        }
-        if ($Configuration.source -ceq 'CIRNET_LOCAL_STORAGE_ROOT' -or (!$canonicalExists -and $aliasExists)) {
-            $destination = $alias
-        }
+    # Reuse an existing namespace from the historical Rules and Testing identities.
+    $candidates = if ($id -ceq 'cirnet-devkit') { @('cirnet-devkit', 'cirnet-testing', 'cirnet-rules') } else { @($id) }
+    $existing = @($candidates | ForEach-Object { Resolve-CirnetPath $Configuration.root "$parent/$_" } |
+        Where-Object { $null -ne (Get-ContinuityAttributes $_) })
+    if ($existing.Count -gt 1) {
+        throw "Conflicting CIRNET repository namespaces under $parent."
     }
+    $destination = if ($existing.Count -eq 1) { $existing[0] } else { Resolve-CirnetPath $Configuration.root "$parent/$id" }
     Assert-CirnetStoragePath $Repository $destination
     $destination
 }

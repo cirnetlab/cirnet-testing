@@ -387,7 +387,8 @@ $childCommand = '[IO.File]::WriteAllText(".local/handoff-started", [string]$PID)
         $afterEdit.Git.Recorded.untracked -ccontains 'step.txt') 'Controlled editing did not preserve both Git states.'
     [IO.File]::Delete((Join-Path $worktree 'step.txt'))
     $null = & $manager save @crashTask -ConfirmScope -AcceptGitDrift
-    $tool = if ($IsWindows) { (Get-Command cmd.exe -CommandType Application | Select-Object -First 1).Path } else { '/bin/true' }
+    $tool = if ($IsWindows) { (Get-Command cmd.exe -CommandType Application | Select-Object -First 1).Path }
+        else { (Get-Command true -CommandType Application | Select-Object -First 1).Path }
     $toolCopy = Join-Path $worktree ('.local/probe' + [IO.Path]::GetExtension($tool))
     Copy-Item -LiteralPath $tool -Destination $toolCopy
     $toolArgs = if ($IsWindows) { @('/d','/c','exit 0') } else { @('--version') }

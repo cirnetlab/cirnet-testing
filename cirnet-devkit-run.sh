@@ -17,7 +17,7 @@ if [[ ! -x "$release/cirnet-dashboard" || ! -x "$release/cirnet-task" ]]; then
     release="$runtime"
 fi
 if [[ ! -x "$release/cirnet-dashboard" || ! -x "$release/cirnet-task" ]]; then
-    printf 'No built Dashboard found. First run: bash "%s/cirnet-testing-build.sh"\n' "$repo" >&2
+    printf 'No built Dashboard found. First run: bash "%s/cirnet-devkit-build.sh"\n' "$repo" >&2
     exit 1
 fi
 revision=$(git -C "$repo" rev-parse --verify 'HEAD^{commit}')

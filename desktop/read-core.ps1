@@ -246,12 +246,14 @@ function Find-DashboardCheckpointRoot {
     }
     $origin = @(Get-ContinuityLocalOrigin $worktree)
     if ($origin.Count -eq 1 -and
-        $origin[0] -match '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-testing(?:\.git)?\z') {
+        $origin[0] -match '^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)cirnetlab/cirnet-(?:devkit|testing|rules)(?:\.git)?\z') {
         # Match the repository launcher convention. Discovery still verifies each checkpoint against this worktree.
         $parent = [IO.Path]::GetDirectoryName($worktree.root)
         if ($parent) {
-            $central = Get-ContinuityStorageRoot $worktree (Join-Path $parent 'Branch/.cirnet/tasks/cirnet-rules')
-            if ([IO.Directory]::Exists($central)) { return $central }
+            foreach ($name in @('cirnet-devkit', 'cirnet-testing', 'cirnet-rules')) {
+                $central = Get-ContinuityStorageRoot $worktree (Join-Path $parent "Branch/.cirnet/tasks/$name")
+                if ([IO.Directory]::Exists($central)) { return $central }
+            }
         }
     }
     $root

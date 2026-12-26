@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::markdown;
+use crate::knowledge::markdown;
 
 pub(super) struct Size {
     pub bytes: usize,

@@ -1,6 +1,6 @@
 //! Stable quality interfaces shared by the CLI and owner-side adapters.
 
-use crate::queries::Value;
+use crate::management::queries::Value;
 use std::collections::BTreeMap;
 
 struct Adapter {

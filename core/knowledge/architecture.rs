@@ -1,4 +1,6 @@
-use crate::{link_target, markdown, percent_decode, sha256, Checker};
+use crate::knowledge::checker::{link_target, percent_decode, Checker};
+use crate::knowledge::markdown;
+use crate::shared::sha256;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -51,7 +53,7 @@ pub(super) fn is_snapshot(path: &Path) -> bool {
 pub(super) fn check_link(path: &Path) -> Result<(), String> {
     let legacy_file = path
         .parent()
-        .is_some_and(|parent| super::path_text(parent).eq_ignore_ascii_case(LEGACY_DIRECTORY));
+        .is_some_and(|parent| crate::knowledge::checker::path_text(parent).eq_ignore_ascii_case(LEGACY_DIRECTORY));
     if let Some(source) = source_of_same_name(path).filter(|_| legacy_file) {
         return Err(format!("superseded architecture path; use {source}"));
     }
@@ -90,7 +92,7 @@ pub(super) fn check_github_link(destination: &str, prefer_local: bool) -> Result
         if !is_pinned(revision) && !file.contains('/') {
             if let Some(source) = source_of_same_name(Path::new(file)) {
                 return Err(format!(
-                    "removed Remote architecture path; use cirnet-testing/{source}"
+                    "removed Remote architecture path; use cirnet-devkit/{source}"
                 ));
             }
         }
@@ -101,12 +103,12 @@ pub(super) fn check_github_link(destination: &str, prefer_local: bool) -> Result
         if !is_pinned(revision) {
             if let Some(source) = source_of_same_name(Path::new(file)) {
                 return Err(format!(
-                    "archival architecture path; use cirnet-testing/{source}"
+                    "archival architecture path; use cirnet-devkit/{source}"
                 ));
             }
         }
     }
-    if let Some(source) = ["cirnet-testing", "cirnet-rules"]
+    if let Some(source) = ["cirnet-devkit", "cirnet-testing", "cirnet-rules"]
         .into_iter()
         .find_map(source_link)
     {
@@ -118,7 +120,7 @@ pub(super) fn check_github_link(destination: &str, prefer_local: bool) -> Result
         let revision = source.split('/').next().unwrap_or("");
         if prefer_local && !is_pinned(revision) {
             return Err(
-                "current cirnet-testing source link must use a relative source reference".into(),
+                "current cirnet-devkit source link must use a relative source reference".into(),
             );
         }
     }

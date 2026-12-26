@@ -21,7 +21,7 @@ fn successful(output: Output) -> String {
 }
 
 fn committed(args: &[&str]) -> String {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     successful(
         cli()
             .arg("--repo")
@@ -51,7 +51,7 @@ fn phase_two_import_has_stable_records_and_no_implicitly_approved_work() {
 
 #[test]
 fn committed_repository_binding_checks_local_origin_head_and_root() {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     let git = |args: &[&str]| {
         successful(
             Command::new("git")
@@ -65,7 +65,7 @@ fn committed_repository_binding_checks_local_origin_head_and_root() {
     };
     let revision = git(&["rev-parse", "HEAD"]);
     let origin = git(&["config", "--local", "--get", "remote.origin.url"]);
-    let verify = cirnet_task_engine::snapshot::verify_binding;
+    let verify = cirnet_devkit::management::snapshot::verify_binding;
     assert!(Path::new(&verify(&repo, &origin, &revision).unwrap()).is_absolute());
     assert!(verify(&repo, &origin, &"0".repeat(40)).is_err());
     assert!(verify(&repo, "https://example.invalid/unrelated", &revision).is_err());

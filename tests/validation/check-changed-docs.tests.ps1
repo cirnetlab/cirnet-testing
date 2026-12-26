@@ -168,8 +168,7 @@ try {
     Write-Document 'AGENTS.md' "# Fixture instructions`n"
     Write-Document 'CLAUDE.md' "@AGENTS.md`n"
     Write-Pair 'AGENTS.md' "# Fixture instructions`n" "# Chỉ dẫn thử nghiệm`n"
-    Write-Document 'CHANGELOG.md' "# Changes`n`n[Versions](docs/changelogs/README.md)`n"
-    Write-Document 'docs/changelogs/README.md' "# Versions`n`n[Version 1](CHANGELOG_V1.md)`n"
+    Write-Document 'CHANGELOG.md' "# Changes`n`n[Version 1](docs/changelogs/CHANGELOG_V1.md)`n"
     Write-Document 'docs/changelogs/CHANGELOG_V1.md' "# Version 1`n`n## Unreleased`n`n## v1.2.0 — Candidate`n"
     Write-Pair 'skills/test-skill/SKILL.md' "---`nname: test-skill`ndescription: Test skill.`n---`n`n# Skill`n" "# Kỹ năng thử nghiệm`n"
     Write-Document 'move-from.md' "# Rename example`n`nThis existing document will move with its contents unchanged.`n"
@@ -180,7 +179,7 @@ try {
 
     Invoke-FixtureGit @('mv', '--', 'move-from.md', 'move-to.md')
     Write-Document 'docs/changelogs/CHANGELOG_V0.md' "# Version 0`n`n## v0.5.0 — Historical baseline`n`n### Changed`n`n- Preserve older compatibility documentation.`n"
-    Write-Document 'docs/changelogs/README.md' "# Versions`n`n[Version 1](CHANGELOG_V1.md)`n[Version 0](CHANGELOG_V0.md)`n"
+    Write-Document 'CHANGELOG.md' "# Changes`n`n[Version 1](docs/changelogs/CHANGELOG_V1.md)`n[Version 0](docs/changelogs/CHANGELOG_V0.md)`n"
     Write-Document 'existing.md' "# Existing document`n`nThe current value is four bins.`n"
     $unicodeName = 'docs/Đường dẫn $tên ; & bản mới.md'
     Write-Pair $unicodeName "# Local printer`n`nSpecify the connection and paper trays.`n" "# Máy in cục bộ`n`nNêu kết nối và khay giấy.`n"

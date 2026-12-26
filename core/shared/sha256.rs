@@ -60,7 +60,7 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
 }
 
 /// SHA-256 in lowercase hex, matching the translation footer representation.
-pub(super) fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut state = INITIAL;
     let (blocks, remainder) = bytes.as_chunks::<64>();
     for block in blocks {

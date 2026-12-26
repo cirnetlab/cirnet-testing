@@ -1519,7 +1519,7 @@ void DashboardTest::nativeStorageWorkspace()
         QCOMPARE(QProcess::execute("git", {"-C", checkout, "init", "--quiet", "--template="}), 0);
         QCOMPARE(QProcess::execute("git", {"-C", checkout, "remote", "add", "origin", remote}), 0);
     }
-    const auto artifactRoot = rootPath + "/.cirnet-build-output/cirnet-testing";
+    const auto artifactRoot = rootPath + "/.cirnet-build-output/cirnet-devkit";
     const auto artifact = artifactRoot + "/sample-runtime";
     const auto stageId = QString(32, 'f');
     const auto staging = rootPath + "/.cirnet/storage-staging/" + stageId;
@@ -1607,7 +1607,7 @@ void DashboardTest::nativeStorageWorkspace()
             QTRY_COMPARE(table->rowCount(), 2);
             search->setText("no-such-fixture");
             QTRY_COMPARE(table->rowCount(), 0);
-            search->setText("cirnet-testing");
+            search->setText("cirnet-devkit");
             QTRY_COMPARE(table->rowCount(), 1);
             auto pathIndex = -1;
             for (int index = 0; index < pathType->count(); ++index)
@@ -1650,12 +1650,12 @@ void DashboardTest::nativeStorageWorkspace()
                 QVERIFY(put(payload, "edited after preview"));
                 confirm(apply, true);
                 QTRY_VERIFY_WITH_TIMEOUT(outcome->text().contains("preview changed"), 15000);
-                QVERIFY(!QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime"));
+                QVERIFY(!QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-devkit/sample-runtime"));
                 preview->click();
                 QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
                 confirm(apply, true);
                 QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 20000);
-                QVERIFY(QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime/receipt.txt"));
+                QVERIFY(QFileInfo::exists(targetRoot + "/.cirnet-build-output/cirnet-devkit/sample-runtime/receipt.txt"));
 
                 action->setCurrentIndex(action->findData("Archive"));
                 QVERIFY(!destination->isVisible());
@@ -1681,7 +1681,7 @@ void DashboardTest::nativeStorageWorkspace()
                 QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 15000);
                 confirm(apply, true);
                 QTRY_VERIFY_WITH_TIMEOUT(outcome->text() == "Operation completed." && action->isEnabled(), 15000);
-                QVERIFY(QFileInfo::exists(restoreRoot + "/.cirnet-build-output/cirnet-testing/sample-runtime/receipt.txt"));
+                QVERIFY(QFileInfo::exists(restoreRoot + "/.cirnet-build-output/cirnet-devkit/sample-runtime/receipt.txt"));
 
                 action->setCurrentIndex(action->findData("Cleanup"));
                 QVERIFY(!owner->isVisible() && !area->isVisible() && !destination->isVisible());
@@ -5730,7 +5730,7 @@ void DashboardTest::repositoryRegistry()
     const auto discovery = base.filePath("checkouts");
     const auto toolkit = base.filePath("toolkit");
     const auto storage = base.filePath("storage");
-    const auto storageSettings = base.filePath("storage/.cirnet/storage-archives/cirnet-testing/dashboard");
+    const auto storageSettings = base.filePath("storage/.cirnet/storage-archives/cirnet-devkit/dashboard");
     QVERIFY(QDir().mkpath(discovery) && QDir().mkpath(toolkit + "/desktop") && QDir().mkpath(toolkit + "/scripts")
         && QDir().mkpath(storageSettings));
     const auto save = [](const QString &path, const QByteArray &contents) {

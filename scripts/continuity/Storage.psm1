@@ -94,12 +94,17 @@ function Get-StorageRootInfo($Repository, $Config, [string]$DiscoveryRoot) {
                     $row.artifacts = Get-CirnetStorageNamespace $worktrees[0] $Config artifacts
                     $row.verification = Resolve-CirnetPath $row.artifacts 'verification/v1'
                     $locations = @($row.checkpoints, $row.artifacts)
-                    if ($id -ceq 'cirnet-testing') {
-                        $legacy = Resolve-CirnetPath $Config.root '.cirnet-build-output/cirnet-rules'
-                        if ($legacy -cne $row.artifacts -and [IO.Directory]::Exists($legacy)) {
-                            $row.legacyArtifacts = $legacy
-                            $locations += $legacy
+                    if ($id -ceq 'cirnet-devkit') {
+                        $legacyPaths = @()
+                        foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
+                            $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/$legacyId"
+                            if ($legacy -cne $row.artifacts -and [IO.Directory]::Exists($legacy)) {
+                                $legacyPaths += $legacy
+                                $locations += $legacy
+                            }
                         }
+                        if ($legacyPaths.Count -eq 1) { $row.legacyArtifacts = $legacyPaths[0] }
+                        elseif ($legacyPaths.Count -gt 1) { $row.legacyArtifacts = $legacyPaths }
                     }
                     $row.bytes = [long]0
                     $row.health = 'PASS'
@@ -175,8 +180,10 @@ function ConvertFrom-DashboardStorageDocument([byte[]]$Bytes) {
 function Get-DashboardStorageDocument($Paths) {
     $file = Get-StorageFile $Paths.storage 16384
     if ($file) { return ConvertFrom-DashboardStorageDocument $file.bytes }
-    $previous = Get-StorageFile (Resolve-CirnetPath $Paths.root 'cirnet-testing-storage/dashboard/storage.json') 16384
-    if ($previous) { return ConvertFrom-DashboardStorageDocument $previous.bytes }
+    foreach ($legacyFile in @('.cirnet/storage-archives/cirnet-testing/dashboard/storage.json', 'cirnet-testing-storage/dashboard/storage.json')) {
+        $previous = Get-StorageFile (Resolve-CirnetPath $Paths.root $legacyFile) 16384
+        if ($previous) { return ConvertFrom-DashboardStorageDocument $previous.bytes }
+    }
     $legacy = Get-StorageFile (Get-CirnetStorageDiscoveryPath $Paths.root) 16384
     if ($legacy) { return ConvertFrom-DashboardStorageDocument $legacy.bytes }
     @{ schemaVersion = 1 }
@@ -190,7 +197,7 @@ function Get-DashboardLaunchPaths($Repository, $Paths, [string]$LegacySettings) 
         if ($LegacySettings) { $LegacySettings }
         Join-Path $Paths.root 'cirnet-testing-storage/dashboard/dashboard.ini'
         foreach ($base in @($Paths.root, $parent, (Join-Path $parent 'Branch')) | Select-Object -Unique) {
-            foreach ($name in @('cirnet-testing','cirnet-rules')) {
+            foreach ($name in @('cirnet-devkit','cirnet-testing','cirnet-rules')) {
                 Join-Path $base ".cirnet-build-output/$name/dashboard/$buildKey/dashboard.ini"
             }
         }
@@ -348,18 +355,27 @@ function Get-StorageTransfer($Repository, $Config, [string]$Action, [string]$Are
     if ($Action -ceq 'Archive' -and $TargetRoot) { throw 'Archive uses the selected storage root.' }
     $source = $live
     $destination = $archive
-    if (![IO.Directory]::Exists($source) -and $Area -ceq 'artifacts' -and $owner -ceq 'cirnet-testing') {
-        $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/cirnet-rules/$Item"
-        if ([IO.Directory]::Exists($legacy)) { $source = $legacy }
+    if (![IO.Directory]::Exists($source) -and $Area -ceq 'artifacts' -and $owner -ceq 'cirnet-devkit') {
+        foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
+            $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/$legacyId/$Item"
+            if ([IO.Directory]::Exists($legacy)) { $source = $legacy; break }
+        }
+    }
+    if ($Action -ceq 'Restore' -and ![IO.Directory]::Exists($archive) -and $owner -ceq 'cirnet-devkit') {
+        foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
+            $legacy = Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$legacyId/$Area/$Item"
+            if ([IO.Directory]::Exists($legacy)) { $archive = $legacy; break }
+        }
     }
     if ($Action -cne 'Archive') {
         if ($Action -ceq 'Restore') { $source = Resolve-CirnetPath $archive 'payload' }
         $targetConfig = @{ root = $target; source = $Config.source }
         $namespace = Get-CirnetStorageNamespace $Repository $targetConfig $Area
-        if ($Action -ceq 'Migrate' -and (Split-Path (Split-Path $source -Parent) -Leaf) -ceq 'cirnet-rules' -and
-            (Split-Path $namespace -Leaf) -ceq 'cirnet-testing') {
-            if ([IO.Directory]::Exists($namespace)) { throw 'The destination already uses the canonical Testing namespace.' }
-            $namespace = Resolve-CirnetPath (Split-Path $namespace -Parent) 'cirnet-rules'
+        $sourceOwner = Split-Path (Split-Path $source -Parent) -Leaf
+        if ($Action -ceq 'Migrate' -and $sourceOwner -cin @('cirnet-testing', 'cirnet-rules') -and
+            (Split-Path $namespace -Leaf) -ceq 'cirnet-devkit') {
+            if ([IO.Directory]::Exists($namespace)) { throw 'The destination already uses the canonical DevKit namespace.' }
+            $namespace = Resolve-CirnetPath (Split-Path $namespace -Parent) $sourceOwner
         }
         $destination = Resolve-CirnetPath $namespace $Item
     }
@@ -425,7 +441,8 @@ function Get-StorageStage([string]$Root, [string]$Item) {
 function Get-StorageArchive([string]$Archive, [string]$Owner, [string]$Area, [string]$Item) {
     $receipt = Resolve-CirnetPath $Archive 'archive.json'
     $record = ConvertFrom-ContinuityJson (Read-ContinuityBytes $receipt 16384) -UniqueProperties
-    if ($record.schemaVersion -ne 1 -or $record.repository -cne $Owner -or
+    $owners = if ($Owner -ceq 'cirnet-devkit') { @('cirnet-devkit', 'cirnet-testing', 'cirnet-rules') } else { @($Owner) }
+    if ($record.schemaVersion -ne 1 -or $record.repository -cnotin $owners -or
         $record.area -cne $Area -or $record.item -cne $Item -or $record.sha256 -cnotmatch '^[a-f0-9]{64}$') {
         throw 'Archive integrity or identity validation failed.'
     }
@@ -437,13 +454,23 @@ function Get-StorageItems($Repository, $Config, [string]$Operation, [string]$Are
     $owner = Get-CirnetRepositoryId $Repository
     $roots = @(switch ($Operation) {
         'Cleanup' { Resolve-CirnetPath $Config.root '.cirnet/storage-staging' }
-        'Restore' { Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$owner/$Area" }
+        'Restore' {
+            Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$owner/$Area"
+            if ($owner -ceq 'cirnet-devkit') {
+                foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
+                    $legacy = Resolve-CirnetPath $Config.root ".cirnet/storage-archives/$legacyId/$Area"
+                    if ([IO.Directory]::Exists($legacy)) { $legacy }
+                }
+            }
+        }
         default {
             $primary = Get-CirnetStorageNamespace $Repository $Config $Area
             $primary
-            if ($Area -ceq 'artifacts' -and $owner -ceq 'cirnet-testing') {
-                $legacy = Resolve-CirnetPath $Config.root '.cirnet-build-output/cirnet-rules'
-                if ($legacy -cne $primary) { $legacy }
+            if ($Area -ceq 'artifacts' -and $owner -ceq 'cirnet-devkit') {
+                foreach ($legacyId in @('cirnet-testing', 'cirnet-rules')) {
+                    $legacy = Resolve-CirnetPath $Config.root ".cirnet-build-output/$legacyId"
+                    if ($legacy -cne $primary -and [IO.Directory]::Exists($legacy)) { $legacy }
+                }
             }
         }
     })
