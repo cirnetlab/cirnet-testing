@@ -779,10 +779,13 @@ impl Checker {
             self.entrypoints();
             let cargo_manifest = self.version_file(Path::new("Cargo.toml"));
             let version = self.versions(cargo_manifest.as_deref());
-            let is_toolkit = cargo_manifest
-                .as_deref()
-                .and_then(|text| cargo_package_field(text, "name"))
-                == Some("cirnet-rules");
+            // Keep architecture checks mandatory for checkouts from before the rename.
+            let is_toolkit = matches!(
+                cargo_manifest
+                    .as_deref()
+                    .and_then(|text| cargo_package_field(text, "name")),
+                Some("cirnet-testing" | "cirnet-rules")
+            );
             let skills = self.skills(&english);
             self.context_checks(&root_files, &skills);
             (is_toolkit, skills, version)

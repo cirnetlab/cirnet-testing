@@ -226,19 +226,32 @@ function Get-EvidenceRows($Plan, $Claim, $ClaimCheckpoint) {
     ,$rows
 }
 
+function Read-QualityCatalog([object[]]$Expected) {
+    $native = Read-QualityNative @('quality','tools')
+    $mismatch = 'The native quality catalog does not match this checkout. Rebuild or update cirnet-task.'
+    if ($native['authority'] -cne 'quality-read-model' -or $native.result -isnot [array] -or
+        $native.result.Count -ne $Expected.Count) {
+        throw $mismatch
+    }
+
+    $remaining = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($tool in $Expected) { $remaining.Add($tool.id, $tool.format) }
+    foreach ($descriptor in $native.result) {
+        if ($descriptor -isnot [Collections.IDictionary] -or $descriptor['id'] -isnot [string] -or
+            $descriptor['format'] -isnot [string] -or !$remaining.ContainsKey($descriptor['id']) -or
+            $remaining[$descriptor['id']] -cne $descriptor['format']) {
+            throw $mismatch
+        }
+        [void]$remaining.Remove($descriptor['id'])
+    }
+    $native.result
+}
+
 function Invoke-QualityAction {
     switch -CaseSensitive ($Action) {
         'Tools' {
-            # Older installed engines may still advertise the retired catalog entries.
-            $known = @((Read-QualityNative @('quality','tools')).result |
-                Where-Object { $_.id -cnotin @('graphify','solidcraft') })
+            $known = @(Read-QualityCatalog @(Get-CirnetQualityTools -Repository $workspace -CatalogOnly))
             $available = @(Get-CirnetQualityTools -Repository $workspace)
-            foreach ($descriptor in $known) {
-                $matches = @($available | Where-Object id -CEQ $descriptor.id)
-                if ($matches.Count -ne 1 -or $matches[0].format -cne $descriptor.format) {
-                    throw 'The runtime adapter identity or artifact format disagrees with the native catalog.'
-                }
-            }
             return [ordered]@{catalog=$known;tools=$available}
         }
         'Normalize' { return Get-NormalizedArtifact }
@@ -252,8 +265,8 @@ function Invoke-QualityAction {
     }
     $plan = Get-QualityPlan
     if ($Action -ceq 'Plan') { return $plan }
+    $null = Read-QualityCatalog @(Get-CirnetQualityTools -Repository $workspace -CatalogOnly)
     if ($Action -cin @('Prepare','Execute')) {
-        $null = Read-QualityNative @('quality','tools')
         return Get-FixtureOperation $plan
     }
     $claim = Read-QualityClaim

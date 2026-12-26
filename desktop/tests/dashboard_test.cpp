@@ -4096,8 +4096,11 @@ void DashboardTest::testingListAndDetail()
     QVERIFY(explorer->visualItemRect(explorer->item(0)).width() > 80);
     auto *integration = testing->findChild<QComboBox *>("testingIntegrationFilter");
     QVERIFY(integration);
-    for (const auto &[key, count] : QList<QPair<QString, int>>{{"native", 2}, {"fixture-only", 1}, {"reference-only", 1}}) {
-        integration->setCurrentIndex(integration->findData(key));
+    QCOMPARE(integration->count(), 4);
+    for (const auto &[key, count] : QList<QPair<QString, int>>{{"native", 2}, {"fixture-only", 1}, {"separate", 1}}) {
+        const auto index = integration->findData(key);
+        QVERIFY(index > 0);
+        integration->setCurrentIndex(index);
         QCOMPARE(explorer->count(), count);
         QVERIFY(explorer->currentItem()->toolTip().contains(integration->currentText()));
     }

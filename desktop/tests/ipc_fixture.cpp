@@ -126,8 +126,8 @@ int main(int argc, char **argv)
                             {"availability", "AVAILABLE"}, {"integration", "native"}, {"prerequisites", QJsonArray{"Reviewed tool"}}},
                         QJsonObject{{"id", "clippy"}, {"label", "Clippy"}, {"kind", "analysis"},
                             {"availability", "NOT_RUN"}, {"integration", "fixture-only"}},
-                        QJsonObject{{"id", "reference-check"}, {"label", "Reference check"}, {"kind", "test"},
-                            {"availability", "NOT_RUN"}, {"integration", "reference-only"}},
+                        QJsonObject{{"id", "separate-check"}, {"label", "Separate check"}, {"kind", "test"},
+                            {"availability", "NOT_RUN"}, {"integration", "separate"}},
                         QJsonObject{{"id", "benchmark"}, {"kind", "software-benchmark"}, {"availability", "AVAILABLE"}}}}};
                 }
             } else if (action == "Preview") {

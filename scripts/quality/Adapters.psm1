@@ -691,25 +691,6 @@ function Read-ClangTidyResult($Report, $Result) {
     $Result.technicalVerdict = if ($counts['errors']) { 'FAIL' } else { 'PASS' }
 }
 
-function Read-GraphifyResult($Report, $Result) {
-    $graph = Read-QualityMap $Report 'Graphify report'
-    $nodes = Read-QualityArray $graph['nodes'] 'Graphify nodes'
-    $edges = Read-QualityArray $graph['links'] 'Graphify links'
-    $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($node in $nodes) {
-        $id = Read-QualityText (Read-QualityMap $node 'Graphify node')['id'] 'Graphify node ID'
-        if (-not $ids.Add($id)) { throw 'Duplicate Graphify node ID.' }
-    }
-    foreach ($edge in $edges) {
-        $edge = Read-QualityMap $edge 'Graphify edge'
-        if (-not ($ids.Contains($edge['source']) -and $ids.Contains($edge['target']))) {
-            throw 'Graphify edge references an unknown node.'
-        }
-    }
-    $Result.counts = [ordered]@{ nodes = $nodes.Length; edges = $edges.Length }
-    $Result.details = [ordered]@{ supplementaryOnly = $true; builtAtCommit = $graph['built_at_commit'] }
-}
-
 function ConvertFrom-CirnetQualityResult {
     <#
     .SYNOPSIS
@@ -725,8 +706,7 @@ function ConvertFrom-CirnetQualityResult {
     )
 
     $definition = if ($Tool -ceq 'interface-owner-test') { $script:toolDefinitions['node-test'] } else { $script:toolDefinitions[$Tool] }
-    # Existing graphs remain readable as supplementary artifacts.
-    $format = if ($Tool -ceq 'graphify') { 'graphify-node-link-json' } elseif ($definition) { $definition['format'] }
+    $format = if ($definition) { $definition['format'] }
     if (!$format) {
         throw "Tool '$Tool' has no supported result format."
     }
@@ -756,7 +736,6 @@ function ConvertFrom-CirnetQualityResult {
         'playwright' { Read-PlaywrightResult (ConvertFrom-QualityJson $text) $result }
         'eslint' { Read-EslintResult (ConvertFrom-QualityJson $text) $result }
         'clang-tidy' { Read-ClangTidyResult (ConvertFrom-QualityJson $text) $result }
-        'graphify' { Read-GraphifyResult (ConvertFrom-QualityJson $text) $result }
     }
     return $result
 }

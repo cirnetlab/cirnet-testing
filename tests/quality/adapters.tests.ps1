@@ -127,10 +127,11 @@ Assert-Result ($sarif.counts.warnings -eq 1 -and $sarif.diagnostics[0].ruleId -c
     $sarif.diagnostics[0].line -eq 3) 'Clang-tidy SARIF rule location changed.'
 Assert-Malformed 'clang-tidy' '{"version":"2.1.0","runs":[]}'
 
-$graph = Read-Result 'graphify' '{"directed":true,"multigraph":false,"graph":{},"nodes":[{"id":"a"},{"id":"b"}],"links":[{"source":"a","target":"b","confidence":"EXTRACTED"}]}'
-Assert-Result ($graph.counts.nodes -eq 2 -and $graph.counts.edges -eq 1 -and
-    $graph.technicalVerdict -ceq 'NOT_RUN') 'Graphify result implied verification authority.'
-Assert-Malformed 'graphify' '{"nodes":[{"id":"a"}],"links":[{"source":"a","target":"absent"}]}'
+$graph = '{"directed":true,"multigraph":false,"graph":{},"nodes":[{"id":"a"},{"id":"b"}],"links":[{"source":"a","target":"b","confidence":"EXTRACTED"}]}'
+$graphRejection = $null
+try { $null = Read-Result 'graphify' $graph }
+catch { $graphRejection = $_.Exception.Message }
+Assert-Result ($graphRejection -ceq "Tool 'graphify' has no supported result format.") 'Retired Graphify result must be rejected as unsupported.'
 Assert-Malformed 'solidcraft' '{}'
 Assert-Malformed 'unknown' '{}'
 Assert-Malformed 'vitest' '{"success":false,"success":true}'
@@ -138,7 +139,7 @@ Assert-Malformed 'eslint' '[{"filePath":"fixture.js","errorCount":0,"warningCoun
 
 $catalog = @(Get-CirnetQualityTools -Repository $repo)
 Assert-Result ($catalog.Count -eq 10 -and @($catalog.id | Sort-Object -Unique).Count -eq 10) 'Quality tool IDs are incomplete or collide.'
-Assert-Result (-not ($catalog | Where-Object { $_.id -cin @('graphify','solidcraft') })) 'Reference-only entries leaked into tool discovery.'
+Assert-Result (-not ($catalog | Where-Object { $_.id -cin @('graphify','solidcraft') })) 'Retired tools leaked into tool discovery.'
 Assert-Result (($catalog | Where-Object id -CEQ 'rustsec').preview.arguments -ccontains '--no-fetch') 'RustSec preview may fetch the advisory database.'
 Assert-Result ((@($catalog | Where-Object { $_.prerequisites.Count -eq 0 })).Count -eq 0) 'A tool has no prerequisite contract.'
 

@@ -297,9 +297,9 @@ Trong **Kiểm thử**, xem kho mã, commit chính xác và hồ sơ sản phẩ
 thông tin. Mở **Cấu hình** để sửa các đầu vào đó hoặc chọn trình biên dịch đã
 đối chiếu. Chọn **Tìm phép kiểm** trong **Danh sách phép kiểm**, sau đó tìm kiếm
 hoặc lọc theo loại, khả năng thực thi hoặc kiểu tích hợp. **Thực thi cục bộ**,
-**Chỉ dùng cho fixture** và **Chỉ để tham khảo** mô tả kiểu tích hợp của adapter.
-Danh sách và khung chi tiết hiển thị
-riêng khả năng thực thi và kết quả trong phiên hiện tại. **Tổng quan** hiển thị
+**Chỉ dùng cho fixture** và **Luồng riêng** mô tả kiểu tích hợp của adapter.
+Danh sách và khung chi tiết hiển thị riêng khả năng thực thi và kết quả trong
+phiên hiện tại. **Tổng quan** hiển thị
 các điều kiện, lý do bị chặn và hướng xử lý. Kiểm tra bản xem trước thành công
 trong **Chẩn đoán**, rồi cấp quyền qua **Chạy lệnh đã duyệt**. Nút **Hủy lượt
 chạy** khả dụng khi engine ghi nhận lượt đang chạy. Phép kiểm đang xem trước
@@ -560,6 +560,12 @@ và đợt thử nghiệm Phase 2–7 được giữ trong [hướng dẫn trư�
 
 [CLI chất lượng](../../scripts/task-quality.ps1) xuất JSON schema phiên bản 1. Lệnh đọc danh mục adapter native và dùng lại lớp kiểm tra Git, Task Continuity, provider và benchmark hiện có. Thêm `-Human` để xem tóm tắt. ID kiểm tra, ID tiêu chí và đường dẫn Git phân biệt hoa thường. Các kiểm tra sắp theo ID, còn từng mục thay đổi Git giữ lớp nguồn và hai đầu đường dẫn khi đổi tên. Bằng chứng, số đo hoặc phạm vi tùy chọn dùng `null` khi thiếu. Yêu cầu bị từ chối trả mã `2` và chẩn đoán `BLOCKED`. Một lần đọc thành công vẫn có thể chứa kết quả `FAIL`, `NOT_RUN` hoặc `BLOCKED`.
 
+`Tools`, `Prepare`, `Execute` và `Report` yêu cầu danh mục của native engine
+khớp với ID adapter và định dạng kết quả được hỗ trợ trong checkout này.
+Nếu danh mục khác nhau, hãy build lại hoặc cập nhật `cirnet-task`. `Normalize`
+và `Report` nhận artifact từ các adapter được hỗ trợ. Báo cáo đã lưu của công
+cụ đã ngừng hỗ trợ vẫn là hồ sơ lịch sử.
+
 | Thao tác | Kết quả |
 | --- | --- |
 | `Tools` | Danh mục native, phiên bản phát hiện được, điều kiện và lệnh xem trước. |
@@ -716,4 +722,4 @@ chọn hiển thị và tham số kết nối cục bộ.
 Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: e53972fc88d736e894e614c4e0f02b74abcac1a867ca3282158ec01093406192 -->
+<!-- source-sha256: d718922b9482574044282c45b1cc873a350df8009747030c704556a1b34ab85a -->

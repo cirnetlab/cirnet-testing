@@ -4093,7 +4093,6 @@ private:
     {
         if (value == "native") return copy_("Local execution", "Thực thi cục bộ");
         if (value == "fixture" || value == "fixture-only") return copy_("Fixture only", "Chỉ dùng cho fixture");
-        if (value == "reference-only") return copy_("Reference only", "Chỉ để tham khảo");
         if (value == "separate") return copy_("Separate workflow", "Luồng riêng");
         return value;
     }
@@ -4275,7 +4274,7 @@ private:
                                  {"NOT_RUN", availabilityLabel("NOT_RUN")}});
         fill(testIntegration_, {{"", copy_("All integrations", "Mọi kiểu tích hợp")},
                                {"native", integrationLabel("native")}, {"fixture-only", integrationLabel("fixture-only")},
-                               {"reference-only", integrationLabel("reference-only")}, {"separate", integrationLabel("separate")}});
+                               {"separate", integrationLabel("separate")}});
         if (reportStatusFilter_) {
             fill(reportStatusFilter_, {{"", copy_("All results", "Mọi kết quả")}, {"PASS", "PASS"}, {"FAIL", "FAIL"},
                                        {"BLOCKED", testStatus("BLOCKED")}, {"NOT_RUN", testStatus("NOT_RUN")},
@@ -4332,8 +4331,7 @@ private:
             const auto description = details.join("  ·  ");
             auto *item = new QListWidgetItem(title, explorer_);
             item->setData(Qt::UserRole, id);
-            const QString marker = integration == "native" ? "● " : integration == "fixture-only" ? "◆ "
-                : integration == "reference-only" ? "◇ " : QString{};
+            const QString marker = integration == "native" ? "● " : integration == "fixture-only" ? "◆ " : QString{};
             item->setData(TestingCheckRow::Description, marker + description);
             item->setData(TestingCheckRow::Availability, state == "NOT_RUN" && !mode.isEmpty() && integration != "native"
                 ? QString{} : availabilityLabel(state));

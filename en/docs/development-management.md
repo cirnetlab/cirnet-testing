@@ -300,9 +300,9 @@ In **Testing**, check the repository, exact commit and Product profile in the
 context panel. Open **Configuration** to edit those inputs or choose a reviewed
 compiler. Use **Find checks** in **Test Explorer**, then search or filter by
 category, execution availability or integration type. **Local execution**,
-**Fixture only** and **Reference only** describe the adapter's integration.
-Explorer and Details show availability
-and the current session's result separately. Overview shows the adapter
+**Fixture only** and **Separate workflow** describe the adapter's integration.
+Explorer and Details show availability and the current session's result
+separately. Overview shows the adapter
 requirements, any reported blocker, and how to proceed. Review successful
 command previews in Diagnostics, then authorize **Run approved command**.
 **Cancel run** becomes available when the engine observes an active run.
@@ -564,6 +564,12 @@ prototype and pilot details are retained in the [previous guide](https://github.
 ## Unified quality management
 
 [Quality CLI](../../scripts/task-quality.ps1) produces schema version 1 JSON. It reads the native adapter catalog and uses the existing Git inspection, Task Continuity, provider and benchmark boundaries. Add `-Human` for an interactive summary. Output record IDs, criterion IDs and Git paths remain case sensitive. Checks are ordered by ID, and Git change rows retain their source layer and rename endpoints. Optional evidence, measurements or scopes use `null` when unavailable. A rejected request exits with code `2` and a `BLOCKED` diagnostic. A successful read can contain individual `FAIL`, `NOT_RUN` or `BLOCKED` observations.
+
+`Tools`, `Prepare`, `Execute` and `Report` require the native engine catalog to
+match this checkout's supported adapter IDs and result formats. If the catalog
+differs, rebuild or update `cirnet-task`. `Normalize` and `Report` accept
+artifacts from supported adapters. Retained reports for retired tools remain
+historical records.
 
 | Action | Result |
 | --- | --- |

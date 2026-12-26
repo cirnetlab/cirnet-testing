@@ -71,10 +71,11 @@ khi tác vụ vượt một trong các ranh giới đó. Mũi tên chỉ chiều
 | `cirnet-silicon` | `ecosystem` | Luồng ASIC giáo dục | RTL sang ASIC, luồng tổng hợp/STA/EDA/PDK và artifact thiết kế đã xác minh | Project và Toolchains đã ghim → Silicon → tham chiếu của Analyze hoặc LMS | Bảo vệ giấy phép PDK và bằng chứng sign-off. FPGA sở hữu RTL điều khiển Lab. |
 | `cirnet-ai` | `ecosystem` | AI Agent runtime và MCP dùng chung | Model adapter, MCP Host/Clients, tool discovery, audit | MCP tool adapter của chủ miền ↔ AI qua API được cấp quyền | Không tự cấp quyền điểm, flash, power, route hoặc an toàn. |
 
-Ecosystem §3 còn giao nhiệm vụ tổ chức cho `cirnet-rules` về chỉ dẫn và phân
-phối agent và kiến trúc chuẩn, `about-cirnetlab` về lưu trữ độc lập, và
-`.github` về cấu hình tổ chức GitHub và metadata tự động hóa. Chủ sở
-hữu sản phẩm giữ API sản phẩm và quyền phê duyệt thao tác vật lý.
+`cirnet-testing` sở hữu chỉ dẫn agent dùng chung, phân phối và kiến trúc chuẩn.
+Bản Ecosystem §3 đã ghim ghi các trách nhiệm này dưới tên cũ của repository,
+`cirnet-rules`. Tài liệu đó cũng giao lưu trữ độc lập cho `about-cirnetlab`,
+cấu hình tổ chức GitHub và metadata tự động hóa cho `.github`. Chủ sở hữu
+sản phẩm giữ API sản phẩm và quyền phê duyệt thao tác vật lý.
 
 ### Ranh giới triển khai và chuyển tiếp
 
@@ -91,4 +92,4 @@ hợp đồng tài sản Three.js và quyết định nghiệm thu sản phẩm.
 cho việc chọn đối tượng, chỉnh sửa và lưu trạng thái trong workbench tương tác.
 
 <!-- source: en/references/architecture-routing.md -->
-<!-- source-sha256: 6b827885a343d4a9a7a20c3643e5a8f03b1248da37cfa368254f13c23e88a0ea -->
+<!-- source-sha256: 3cfc9888c5384834531b4dc18d076215995b72f544f8c603ec13cd5c76f90db3 -->

@@ -216,12 +216,17 @@ const ROUTE_WEB: &str =
 const ROUTE_FPGA: &str =
     "| `cirnet-embedded-hardware` | `ecosystem`, `lab-first`, `fpga` | RTL | Bitstream | Hardware | No IAM |\n";
 
-fn architecture_fixture() -> Fixture {
+fn toolkit_fixture(package: &str) -> Fixture {
     let fixture = Fixture::new();
     fixture.write(
         "Cargo.toml",
-        "[package]\nname = \"cirnet-rules\"\nversion = \"2.4.0\"\n",
+        format!("[package]\nname = \"{package}\"\nversion = \"2.4.0\"\n"),
     );
+    fixture
+}
+
+fn architecture_fixture() -> Fixture {
+    let fixture = toolkit_fixture("cirnet-testing");
     let mut manifest = format!("{ARCHITECTURE_REVISION}\n# source\tlanguage\tpath\tsha256\n");
     for (id, stem, english) in [
         (
@@ -255,6 +260,22 @@ fn write_architecture_routing(fixture: &Fixture, english_web: &str, vietnamese_f
     let vi = format!("# Định tuyến\n\n| Kho | Kiến trúc | Phạm vi | Sở hữu | Liên kết | Ranh giới |\n|---|---|---|---|---|---|\n{ROUTE_WEB}{vietnamese_fpga}\n<!-- source: en/{ROUTING} -->\n<!-- source-sha256: {} -->\n", sha256::hex(en.as_bytes()));
     fixture.write(&format!("en/{ROUTING}"), en);
     fixture.write(&format!("vi/{ROUTING}"), vi);
+}
+
+#[test]
+fn architecture_toolkit_cannot_omit_all_required_sources() {
+    for package in ["cirnet-testing", "cirnet-rules"] {
+        let fixture = toolkit_fixture(package);
+        let report = fixture.check(1);
+        for path in [
+            ARCHITECTURE_MANIFEST,
+            ECOSYSTEM_EN,
+            "en/references/architecture-routing.md",
+            "vi/references/architecture-routing.md",
+        ] {
+            assert!(report.contains(&format!("ERROR: {path}:")), "{report}");
+        }
+    }
 }
 
 #[test]

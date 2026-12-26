@@ -120,6 +120,15 @@ try {
     $null = Quality Normalize @('-Tool','eslint','-ArtifactPath',$artifact,'-ArtifactSha256',
         (Get-FileHash -LiteralPath $artifact).Hash.ToLowerInvariant()) -Blocked
     Write-Output 'PASS required a pinned owner check and rejected wrong or malformed tool artifacts'
+
+    [IO.File]::WriteAllText($artifact,'{"directed":true,"multigraph":false,"graph":{},"nodes":[{"id":"a"},{"id":"b"}],"links":[{"source":"a","target":"b"}]}')
+    $graphHash = (Get-FileHash -LiteralPath $artifact).Hash.ToLowerInvariant()
+    foreach ($action in 'Normalize','Report') {
+        $rejected = Quality $action @('-Tool','graphify','-ArtifactPath',$artifact,'-ArtifactSha256',$graphHash) -Blocked
+        Assert-Test ($rejected.reason -ceq "Tool 'graphify' has no supported result format.") "$action did not reject the retired Graphify format."
+    }
+    Assert-Test ((Get-FileHash -LiteralPath $artifact).Hash.ToLowerInvariant() -ceq $graphHash) 'Rejecting Graphify altered the original artifact.'
+    Write-Output 'PASS Normalize and Report reject the retired Graphify format and preserve original bytes'
     if ($SoftwareReportPath -or $AgentSessionPath) {
         Assert-Test ($SoftwareReportPath -and $AgentSessionPath) 'Supply both existing benchmark domains for the extended workflow.'
         $merged = Quality Report @(
