@@ -97,7 +97,6 @@ private:
     QLineEdit *engine_ = nullptr;
     QLineEdit *shell_ = nullptr;
     QLineEdit *profile_ = nullptr;
-    QCheckBox *fixture_ = nullptr;
     QCheckBox *autoRefresh_ = nullptr;
     QComboBox *language_ = nullptr;
     QComboBox *textSize_ = nullptr;

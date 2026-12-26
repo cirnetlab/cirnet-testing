@@ -131,7 +131,6 @@ pub struct TaskView {
 
 pub struct Catalog<'a> {
     pub revision: &'a str,
-    pub fixture: bool,
     pub records: BTreeMap<String, Record<'a>>,
     pub tasks: BTreeMap<String, TaskView>,
     pub milestone_tasks: BTreeMap<String, Vec<String>>,
@@ -142,15 +141,9 @@ fn legacy_id(prefix: &str, name: &str) -> bool {
         .is_some_and(|number| number.len() == 3 && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn fixture_id(value: &str) -> bool {
-    value.strip_prefix("FIX-").is_some_and(|name| {
-        name.len() <= 48 && is_name(name) && name.bytes().all(|b| !b.is_ascii_lowercase())
-    })
-}
-
-fn discover(path: &str, fixture: bool) -> Result<Option<(Kind, String)>, String> {
+fn discover(path: &str) -> Result<Option<(Kind, String)>, String> {
     let relative = path.strip_prefix("archive/").unwrap_or(path);
-    if !fixture && matches!(relative, "project-state.md" | "roadmap.md") {
+    if matches!(relative, "project-state.md" | "roadmap.md") {
         return Ok(Some((Kind::Reference, relative.to_owned())));
     }
     let (directory, name) = relative.rsplit_once('/').unwrap_or(("", relative));
@@ -169,19 +162,15 @@ fn discover(path: &str, fixture: bool) -> Result<Option<(Kind, String)>, String>
         }
         _ => return Ok(None),
     };
-    if !fixture && kind == Kind::Task && matches!(name, "README.md" | "template.md") {
+    if kind == Kind::Task && matches!(name, "README.md" | "template.md") {
         return Ok(None);
     }
     let id = name.strip_suffix(".md").unwrap_or("").to_ascii_uppercase();
-    let valid = if fixture {
-        fixture_id(&id)
-    } else {
-        match kind {
-            Kind::Task => is_task_id(&id),
-            Kind::Decision => legacy_id("DEC-", &id),
-            Kind::Issue => legacy_id("ISSUE-", &id),
-            _ => id.len() <= 64 && is_name(&id),
-        }
+    let valid = match kind {
+        Kind::Task => is_task_id(&id),
+        Kind::Decision => legacy_id("DEC-", &id),
+        Kind::Issue => legacy_id("ISSUE-", &id),
+        _ => id.len() <= 64 && is_name(&id),
     };
     if !valid {
         return Err(format!("invalid record identity at {path}"));
@@ -610,85 +599,11 @@ fn graph_node<'a>(
     }
 }
 
-pub fn content_sha256(bytes: &[u8]) -> String {
-    hex(bytes)
-}
-
-pub fn fixture_approval(id: &str, record_digest: &str, scope_digest: &str) -> String {
-    format!(
-        "cirnet-fixture-scope-v1\nid={id}\nsha256={record_digest}\nscope-sha256={scope_digest}\n"
-    )
-}
-
-fn expected_acceptance(record: &Record<'_>, evidence: &[u8]) -> String {
-    format!(
-        "cirnet-fixture-acceptance-v1\nid={}\nsha256={}\nscope-sha256={}\nevidence-sha256={}\n",
-        record.id,
-        record.digest,
-        record.scope_digest,
-        hex(evidence)
-    )
-}
-
-fn validate_receipts(
-    records: &mut BTreeMap<String, Record<'_>>,
-    files: &BTreeMap<String, Vec<u8>>,
-    fixture: bool,
-) -> Result<(), String> {
-    for (path, bytes) in files {
-        let Some(name) = path.strip_prefix("receipts/") else {
-            continue;
-        };
-        let (id, kind) = name
-            .split_once('.')
-            .ok_or_else(|| format!("invalid receipt {path}"))?;
-        if !fixture {
-            return Err(format!(
-                "staged snapshot contains an unrecognized authority receipt {path}"
-            ));
-        }
-        let record = records
-            .get_mut(id)
-            .ok_or_else(|| format!("receipt has no record {path}"))?;
-        let expected = match kind {
-            "approval" if matches!(record.kind, Kind::Task | Kind::Specification | Kind::Plan) => {
-                fixture_approval(id, &record.digest, &record.scope_digest)
-            }
-            "acceptance" if record.kind == Kind::Task && record.status == "COMPLETED" => {
-                let evidence_path = format!("evidence/{id}.txt");
-                let evidence = files
-                    .get(&evidence_path)
-                    .filter(|bytes| !bytes.is_empty())
-                    .ok_or_else(|| {
-                        format!("missing fixture acceptance evidence {evidence_path}")
-                    })?;
-                expected_acceptance(record, evidence)
-            }
-            _ => return Err(format!("invalid receipt purpose or lifecycle {path}")),
-        };
-        if bytes != expected.as_bytes() {
-            return Err(format!(
-                "receipt does not match record and evidence bytes {path}"
-            ));
-        }
-        if kind == "approval" {
-            record.approval = Some(path.clone());
-        } else {
-            record.acceptance = Some(path.clone());
-        }
-    }
-    Ok(())
-}
-
 impl<'a> Catalog<'a> {
-    pub fn load(
-        revision: &'a str,
-        files: &'a BTreeMap<String, Vec<u8>>,
-        fixture: bool,
-    ) -> Result<Self, String> {
+    pub fn load(revision: &'a str, files: &'a BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         let mut records = BTreeMap::new();
         for (path, bytes) in files {
-            let Some((kind, id)) = discover(path, fixture)? else {
+            let Some((kind, id)) = discover(path)? else {
                 continue;
             };
             let markdown =
@@ -708,11 +623,14 @@ impl<'a> Catalog<'a> {
         for (id, digest) in scopes {
             records.get_mut(&id).expect("indexed record").scope_digest = digest;
         }
-        validate_receipts(&mut records, files, fixture)?;
+        if let Some(path) = files.keys().find(|path| path.starts_with("receipts/")) {
+            return Err(format!(
+                "staged snapshot contains an unrecognized authority receipt {path}"
+            ));
+        }
         let (tasks, milestone_tasks) = task_views(&records)?;
         Ok(Self {
             revision,
-            fixture,
             records,
             tasks,
             milestone_tasks,

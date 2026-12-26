@@ -53,11 +53,10 @@ int main(int argc, char **argv)
     const QCommandLineOption profile("profile", "Local read-only evidence and binding profile", "path");
     const QCommandLineOption settings("settings", "Use an isolated INI instead of shared Dashboard preferences", "path");
     const QCommandLineOption legacySettings("legacy-settings", "Look for preferences in a previous Dashboard INI", "path");
-    const QCommandLineOption fixture("fixture", "Use the explicitly selected isolated fixture");
     const QCommandLineOption installed("installed", "Use the managed application bridge");
     const QCommandLineOption isolatedAuthoring("isolated-authoring", "Allow staged authoring in an explicitly selected originless Git workspace");
     const QCommandLineOption verificationStorage("verification-storage", "Local independent verification evidence directory", "path");
-    parser.addOptions({repository, revision, engine, shell, profile, settings, legacySettings, fixture, installed, isolatedAuthoring,
+    parser.addOptions({repository, revision, engine, shell, profile, settings, legacySettings, installed, isolatedAuthoring,
                        verificationStorage});
     parser.process(app);
 
@@ -67,7 +66,7 @@ int main(int argc, char **argv)
     const auto script = QDir(managed ? installedRoot : sourceRoot).filePath("scripts/continuity/storage.ps1");
     const auto scope = parser.isSet(repository) ? parser.value(repository) : sourceRoot;
     const auto pwsh = parser.isSet(shell) ? parser.value(shell) : QStandardPaths::findExecutable("pwsh");
-    const bool isolated = parser.isSet(settings) || parser.isSet(fixture);
+    const bool isolated = parser.isSet(settings);
     auto legacy = parser.value(legacySettings);
     if (legacy.isEmpty() && managed)
         legacy = QDir::cleanPath(installedRoot + "/../data/dashboard.ini");
@@ -109,7 +108,7 @@ int main(int argc, char **argv)
                 return parser.isSet(option) ? parser.value(option) : preferences.workspace().value(option.names().first()).toString();
             };
             DashboardConnection configuration{value(repository), value(revision), value(engine), value(shell),
-                                               value(profile), parser.isSet(fixture), managed, parser.isSet(isolatedAuthoring),
+                                               value(profile), false, managed, parser.isSet(isolatedAuthoring),
                                                parser.isSet(verificationStorage) ? parser.value(verificationStorage)
                                                                                 : preferences.verificationStorage(), preferences.storageRoot()};
             Dashboard window(configuration, preferences.global(), nullptr, &preferences.workspace());

@@ -689,12 +689,6 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     pickFile(browseShell, shell_, "Select PowerShell", "Chọn PowerShell", false);
     pickFile(browseProfile, profile_, "Select the evidence profile", "Chọn hồ sơ bằng chứng", true);
 
-    fixture_ = new QCheckBox;
-    fixture_->setObjectName("workspaceFixture");
-    fixture_->setChecked(connection.fixture);
-    caption(fixture_, "Isolated fixtures (this session)",
-            "Dữ liệu thử nghiệm cô lập (phiên này)");
-    workspace->addWidget(fixture_);
     status_ = label("workspaceStatus");
     status_->setWordWrap(true);
     status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -759,10 +753,6 @@ DashboardSettings::DashboardSettings(const DashboardConnection &connection, bool
     });
     for (auto *entry : {engine_, shell_, profile_})
         connect(entry, &QLineEdit::textChanged, this, &DashboardSettings::connectionEdited);
-    connect(fixture_, &QCheckBox::toggled, this, [this] {
-        connectionEdited();
-        connectionSaveTimer_.start();
-    });
     DashboardAppearance initial;
     initial.mode = light ? Mode::Light : Mode::Dark;
     initial.interfaceSize = qBound(9, fontSize, 16);
@@ -827,8 +817,8 @@ void DashboardSettings::showMessage(Message message)
                            "Chọn tệp thực thi PowerShell 7.2 trở lên trên máy này.");
         break;
     case Message::InvalidProfile:
-        description = text("Choose an existing local evidence profile. Developer fixtures require a profile.",
-                           "Chọn hồ sơ bằng chứng cục bộ hiện có. Chế độ thử nghiệm yêu cầu hồ sơ.");
+        description = text("Choose an existing local evidence profile.",
+                           "Chọn hồ sơ bằng chứng cục bộ hiện có.");
         break;
     case Message::GitMissing:
         description = text("Local Git was unavailable. Enter the exact commit SHA.",
@@ -2038,7 +2028,7 @@ DashboardConnection DashboardSettings::connectionDraft() const
 {
     return {repository_->text().trimmed(), revision_->text().trimmed(),
             engine_->text().trimmed(), shell_->text().trimmed(),
-            profile_->text().trimmed(), fixture_->isChecked(), appliedConnection_.installed,
+            profile_->text().trimmed(), appliedConnection_.fixture, appliedConnection_.installed,
             appliedConnection_.isolatedAuthoring, appliedConnection_.verificationStorage};
 }
 

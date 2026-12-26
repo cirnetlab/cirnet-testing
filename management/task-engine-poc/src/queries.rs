@@ -110,22 +110,12 @@ fn json_string(value: &str, output: &mut String) {
     output.push('"');
 }
 
-pub fn envelope(revision: &str, fixture: bool, result: Value) -> Value {
+pub fn envelope(revision: &str, result: Value) -> Value {
     Value::object([
         ("schemaVersion", Value::Count(1)),
         ("revision", Value::text(revision)),
-        (
-            "sourceRoot",
-            Value::optional((!fixture).then_some("management/context")),
-        ),
-        (
-            "authority",
-            Value::text(if fixture {
-                "synthetic-fixture-only"
-            } else {
-                "staged-read-only"
-            }),
-        ),
+        ("sourceRoot", Value::text("management/context")),
+        ("authority", Value::text("staged-read-only")),
         ("result", result),
     ])
 }
@@ -163,7 +153,7 @@ fn related(catalog: &Catalog<'_>, key: &str, id: &str, kind: Kind) -> Value {
     )
 }
 
-fn binding(record: &Record<'_>, verified: Option<&String>, fixture: bool) -> Value {
+fn binding(record: &Record<'_>, verified: Option<&String>) -> Value {
     Value::object([
         ("id", Value::text(&record.id)),
         ("origin", Value::optional(record.field("origin"))),
@@ -172,9 +162,7 @@ fn binding(record: &Record<'_>, verified: Option<&String>, fixture: bool) -> Val
         ("localPath", Value::optional(verified.map(String::as_str))),
         (
             "verification",
-            Value::text(if fixture {
-                "synthetic-fixture"
-            } else if verified.is_some() {
+            Value::text(if verified.is_some() {
                 "verified-local-origin-and-head"
             } else {
                 "unresolved"
@@ -241,14 +229,10 @@ fn execution_context(
         "Results & evidence",
         "Stop conditions",
     ];
-    let approved = view.state == "ready";
     Value::object([
         ("task", task(record, view)),
         ("scopeSha256", Value::text(&record.scope_digest)),
-        (
-            "canBeginFixtureWork",
-            Value::Bool(approved && catalog.fixture),
-        ),
+        ("canBeginFixtureWork", Value::Bool(false)),
         (
             "objective",
             Value::optional(record.sections.get("Objective").copied()),
@@ -258,7 +242,7 @@ fn execution_context(
             Value::list(
                 record
                     .list("repositories")
-                    .map(|id| binding(&catalog.records[id], bindings.get(id), catalog.fixture)),
+                    .map(|id| binding(&catalog.records[id], bindings.get(id))),
             ),
         ),
         (
@@ -310,11 +294,9 @@ fn execution_context(
         ),
         (
             "stopCondition",
-            Value::text(if catalog.fixture {
-                "Stop on a missing binding, authorization, dependency, or unexpected source revision. Fixture scope is synthetic."
-            } else {
-                "This historical snapshot carries no implementation or publication authority."
-            }),
+            Value::text(
+                "This historical snapshot carries no implementation or publication authority.",
+            ),
         ),
     ])
 }
@@ -339,26 +321,6 @@ pub fn query(
     bindings: &BTreeMap<&str, String>,
     args: &[&str],
 ) -> Result<Value, String> {
-    // Each Dashboard section is evaluated against the same validated catalog.
-    let section = |name: &'static str| query(catalog, bindings, &[name]).map(|value| (name, value));
-    match args {
-        ["dashboard-overview"] => {
-            return Ok(Value::object([
-                section("validate")?,
-                section("project")?,
-                section("execution")?,
-            ]));
-        }
-        ["dashboard-roadmap"] => {
-            return Ok(Value::object([
-                section("roadmap")?,
-                section("milestones")?,
-                section("specs")?,
-                section("plans")?,
-            ]));
-        }
-        _ => {}
-    }
     let record = |id: &str| {
         catalog
             .records
@@ -412,18 +374,10 @@ pub fn query(
             (
                 "repositories",
                 Value::list(
-                    typed(Kind::Repository)
-                        .map(|r| binding(r, bindings.get(r.id.as_str()), catalog.fixture)),
+                    typed(Kind::Repository).map(|r| binding(r, bindings.get(r.id.as_str()))),
                 ),
             ),
-            (
-                "status",
-                Value::text(if catalog.fixture {
-                    "synthetic"
-                } else {
-                    "staged"
-                }),
-            ),
+            ("status", Value::text("staged")),
         ]),
         ["roadmap"] => Value::object([
             (

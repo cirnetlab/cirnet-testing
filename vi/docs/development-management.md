@@ -525,102 +525,36 @@ trình duyệt cục bộ đã review qua browserRoot cho Playwright. Bước d�
 điều kiện còn thiếu. CMake/CTest và RTL dùng engine kiểm chứng hiện có của
 chủ quản.
 
-## Context lịch sử và các giao diện kỹ thuật được duy trì
+## Thẩm quyền Development Management
 
-Sổ `management/development-plans.json` của Testing quản lý kế hoạch và tiến độ hiện hành. Dùng `scripts/development-plan.ps1 -Action Context` cho kế hoạch đã được chủ dự án phê duyệt.
+Dùng sổ làm việc để lập kế hoạch cục bộ và đúng revision đã phát hành để
+đọc hồ sơ dùng chung. Phê duyệt của chủ dự án, kiểm chứng kỹ thuật và nghiệm
+thu được ghi riêng.
 
-[Bản nhập Context](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) và [manifest chuyển đổi](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) là hồ sơ lịch sử. Manifest ghim commit nguồn `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, cây Git và gói phục hồi. Tra ID nhiệm vụ, quyết định, vấn đề và mục lưu trữ tại commit lưu trữ để giữ trạng thái, quyền phê duyệt và nguồn gốc bằng chứng đã ghi.
+## Context lịch sử và trình đọc native
 
-Trình đọc lịch sử cần bản nhập đã niêm phong trong kho đối tượng Git cục bộ. Nhiệm vụ lưu trữ chỉ đọc trên master hiện hành. Dùng Tính liên tục công việc cho công việc hiện tại.
+Development Management quản lý kế hoạch và tiến độ hiện hành. Task Engine
+đọc bản nhập Context đã niêm phong từ đối tượng Git cục bộ, cung cấp danh mục
+và tổng hợp kết quả kiểm chứng độc lập. Hồ sơ lịch sử lưu nguồn gốc.
+Tính liên tục công việc quản lý checkpoint và bàn giao cùng loại Agent.
 
-## Ranh giới Task Engine
+[Manifest chuyển đổi](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) ghim revision nguồn và
+cây Git gốc. Đặc tả đã nhập có tại [NV-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-003.md),
+[NV-004](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-004.md) và [NV-005](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-005.md).
+Xem [ISSUE-005](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/known-issues/issue-005.md) cho vấn đề có liên quan.
+[Sổ chuyển giao](https://github.com/cirnetlab/cirnet-testing/blob/7dd97179d07910b6370ccb73891ae41c70fdf796/management/development-plans.json)
+giữ quyết định và kết quả kiểm chứng đã ghi.
 
-[Task Engine native](../../management/task-engine-poc/Cargo.toml) mở rộng crate Giai đoạn 2 tại đường dẫn hiện có. Engine đọc các đối tượng Git gốc của `management/context/` từ mã commit chính xác gồm 40 ký tự hệ thập lục phân có sẵn cục bộ trong worktree CIRNET Testing được chọn. Engine kiểm tra manifest nhập liệu, giấy phép Context, danh sách tệp và nội dung kho lịch sử đã niêm phong trước khi xác thực hồ sơ và trả kết quả. Trình đọc dùng Git object cục bộ và vô hiệu hóa kết nối tới remote. [Nguồn upstream và thông báo giấy phép](../../management/task-engine-poc/PROVENANCE.md)
-
-| Ranh giới | Hợp đồng |
-| --- | --- |
-| Lập kế hoạch và tương thích | Lõi mô hình hóa Dự án → Lộ trình → Milestone → Đặc tả → Kế hoạch → Nhiệm vụ, với tham chiếu repository và phụ thuộc tường minh. Mỗi ID CIRNET ổn định có đúng một hồ sơ Markdown. Nhiệm vụ, quyết định và vấn đề đã nhập giữ nguyên vòng đời và nguồn gốc ghi nhận. Các liên kết kế hoạch, repository, phạm vi được phép ghi và phụ thuộc còn thiếu được báo là chưa xác định. |
-| Thực thi và nghiệm thu | Task Continuity quản lý tiến độ thực thi. Phê duyệt phạm vi, nộp bằng chứng và nghiệm thu của chủ dự án là các sự kiện riêng. Hồ sơ hoàn thành đã nhập mà thiếu bằng chứng nghiệm thu đã xác minh mang trạng thái `completion-unverified` và không đáp ứng điều kiện phụ thuộc. Công việc tiên quyết bị hủy cần có nhiệm vụ thay thế được phê duyệt tường minh và đã xác minh nghiệm thu. |
-| Trạng thái sẵn sàng | Lõi xác thực toàn bộ tập hồ sơ trước khi lọc. Metadata sai, ID trùng, tham chiếu không hợp lệ, tự phụ thuộc và chu trình đều gây lỗi. Nhiệm vụ đủ điều kiện khi đã xác minh phê duyệt phạm vi và thỏa điều kiện nghiệm thu của các công việc tiên quyết, kể cả ở cấp milestone. `next` chọn số thứ tự milestone nhỏ nhất, sau đó chọn mức ưu tiên số nhỏ nhất, rồi chọn ID nhiệm vụ đầu tiên theo thứ tự từ điển. |
-| Milestone và công việc đang thực hiện | Tóm tắt milestone thống kê số nhiệm vụ đã nghiệm thu và đang review. Hồ sơ đang thực hiện hiện trạng thái `continuity` và hướng Agent đến checkpoint hiện có. Hồ sơ đang review nằm ngoài lựa chọn công việc mới. |
-
-### CLI native
-
-Chạy từ checkout CIRNET Testing với toolchain Rust được hỗ trợ và
-[môi trường artifact đã cấp](distribution.md#dùng-lại-phiên-artifact-của-task).
-Các lệnh sau dùng commit mốc Giai đoạn 2 để xem dữ liệu đã nhập trong kho chuẩn bị.
+Dùng tệp cirnet-task cục bộ để tra cứu chỉ đọc:
 
 ```powershell
-$engine = 'management/task-engine-poc/Cargo.toml'
-$source = @('--json', '--repo', (Get-Location).Path, '--rev', 'a0ba3a4d7ad0f8928ce0f7d34953fad27f1c1f98')
-cargo run --offline --locked --manifest-path $engine -- @source validate
-cargo run --offline --locked --manifest-path $engine -- @source explain NV-005
-cargo run --offline --locked --manifest-path $engine -- @source context NV-005
-cargo run --offline --locked --manifest-path $engine -- @source next
+$archive = '69c60bd5a80a26fbce793f57924dac48ee642396'
+& $binary --json --repo $repo --rev $archive tasks
+& $binary --json --repo $repo --rev $archive context NV-005
 ```
 
-Đặt `--json` đầu tiên để nhận kết quả JSON có tính xác định theo `schemaVersion: 1` với `revision`, `authority` và `result`. Bỏ tùy chọn này để nhận định dạng dễ đọc. Mã thoát `0` báo thành công, kể cả khi `next` trả về `null` vì không có nhiệm vụ đủ điều kiện. Mã thoát `2` báo lỗi qua stderr.
-
-Với hồ sơ repository có cấu trúc, đặt `--bind ID PATH` sau `--rev FULL_COMMIT` và trước lệnh truy vấn để kiểm tra liên kết cục bộ. Đường dẫn phải là gốc worktree Git có origin HTTPS và revision HEAD chính xác như trong hồ sơ. Phép kiểm dùng metadata Git cục bộ. Liên kết lịch sử chỉ ghi nguồn gốc và không cấp quyền làm việc hiện tại.
-
-| Lệnh | Kết quả |
-| --- | --- |
-| `project`, `bindings`, `roadmap`, `milestones`, `specs`, `plans`, `plan ID` | Xem hồ sơ lập kế hoạch, tham chiếu nguồn và liên kết repository. |
-| `tasks [--state STATE]`, `task ID`, `record ID`, `ready`, `blocked`, `in-review` | Liệt kê hoặc xem công việc hiện tại và lịch sử. Bộ lọc trạng thái cũng nhận `continuity`, `accepted`, `cancelled` và `completion-unverified`. |
-| `explain ID`, `next`, `context ID`, `validate` | Xem phụ thuộc và lý do bị chặn, chọn công việc, lấy tham chiếu thực thi hoặc xác thực kho hồ sơ. |
-
-Xem `plan ID`, chọn bằng `next` rồi lấy `context ID`. Mỗi tham chiếu cung cấp revision, đường dẫn tương đối trong kho, SHA-256 và tên các mục có liên quan nếu có. Dùng `git show "<revision>:management/context/<source.path>"` cho hồ sơ đã commit hoặc mở `generations/<revision>/files/<source.path>` trong fixture. Xác minh mã băm hồ sơ và đọc các mục được nêu để có đầy đủ yêu cầu, ràng buộc, phần loại trừ, tham chiếu kỹ thuật, tiêu chí nghiệm thu và Rules, Skills áp dụng. Kiểm tra liên kết repository, phạm vi được phép ghi, phê duyệt, bằng chứng, điều kiện dừng và checkpoint Task Continuity nếu có trước khi bắt đầu công việc đã được cấp quyền. Bản nhập liệu đã commit còn các liên kết chưa xác định và báo không có nhiệm vụ đủ điều kiện. Trạng thái `staged-read-only` xác định định dạng kết quả lịch sử. Dùng `scripts/development-plan.ps1 -Action Context` với đúng kế hoạch được chủ dự án duyệt để lấy ngữ cảnh hiện hành.
-
-### Giao dịch trên fixture giả lập
-
-Tạo fixture tại đường dẫn mới dạng `fixture-<lowercase-name>` bên dưới thư mục tạm của hệ điều hành, bên ngoài các checkout Git. Kế hoạch kèm theo có hai liên kết repository giả lập. `FIX-DEPENDENT` đủ điều kiện sau khi kết quả hoàn thành của `FIX-PREREQUISITE` được nghiệm thu.
-
-```powershell
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('fixture-' + [guid]::NewGuid().ToString('N'))
-cargo run --offline --locked --manifest-path $engine -- --json fixture-init $fixture
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture plan FIX-PLAN
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture next
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture context FIX-PREREQUISITE
-```
-
-| Cú pháp sau `--fixture PATH` | Kết quả |
-| --- | --- |
-| `preview REV (OP PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+` | Xác thực và hiển thị chính xác thay đổi hồ sơ, mã băm cũ, mã băm mới, tham chiếu hồ sơ bị ảnh hưởng và nội dung biên nhận bắt buộc. |
-| `apply REV APPROVAL_ID (OP PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+` | Xác thực lại cùng yêu cầu và công bố thay đổi bằng biên nhận khớp của chủ fixture. |
-| `recover` | Xử lý lần công bố đang chờ hoặc báo xung đột. |
-
-Dùng `create`, `edit` hoặc `transition` cho `OP`. Dùng revision hiện tại của fixture, đường dẫn tương đối trong kho, mã băm hồ sơ dự kiến chính xác (`none` khi tạo mới) và tệp đầu vào UTF-8. Sau khi duyệt đúng bản xem trước, chủ fixture đặt nội dung `requiredOwnerReceiptBytes` qua kênh ngoài CLI tại `owner-approvals/<approval-id>.txt` và giữ nguyên byte LF. Biên nhận ràng buộc định danh fixture và mã băm bản xem trước. ID phê duyệt chỉ dùng để tìm biên nhận đó.
-
-Phê duyệt phạm vi và nghiệm thu fixture dùng hồ sơ riêng trong `receipts/`. Phê duyệt phạm vi ràng buộc chính xác các byte của hồ sơ và mã băm tổng hợp từ các hồ sơ kế hoạch, đặc tả, milestone, lộ trình, dự án và repository áp dụng. Biên nhận nghiệm thu ràng buộc các byte của nhiệm vụ, phạm vi đã duyệt và bằng chứng đã nộp trước đó. Phạm vi đã nghiệm thu là bất biến. Các biện pháp này dựa vào chủ fixture cục bộ đáng tin cậy và các tiến trình phối hợp. Chúng không cung cấp xác thực độc lập người duyệt hay bảo vệ trước chương trình độc hại dùng chung tài khoản hệ điều hành.
-
-Giao dịch dùng khóa hệ điều hành với thời gian chờ hữu hạn, xác thực lại yêu cầu khi đang giữ khóa và ghi lại thao tác, đường dẫn bị ảnh hưởng, mã băm trước và sau cùng tham chiếu phê duyệt. Engine công bố một thế hệ dữ liệu đã niêm phong bằng cách chuyển `CURRENT` nguyên tử trên hệ thống tệp cục bộ của fixture. `recover` kiểm tra `PENDING`, hoàn tất lần công bố hợp lệ đã được cấp quyền hoặc bỏ ý định đang chờ nếu biên nhận bị gỡ trước khi công bố. Trạng thái xung đột hoặc hư hỏng cần được rà soát. Các bảo đảm này áp dụng cho tiến trình đọc, ghi có phối hợp và các thao tác hệ thống tệp cục bộ được hỗ trợ. Khả năng duy trì dữ liệu khi mất điện và công bố vào Context lưu trong Git nằm ngoài phạm vi fixture.
-
-## Thực thi Agent có kiểm soát
-
-Giao diện được duy trì cho fixture cô lập và đánh giá Agent được cấp quyền riêng.
-
-[Bộ điều phối thực thi](../../scripts/task-execution.ps1) dùng kết quả chọn nhiệm vụ và ngữ cảnh thực thi của engine native. `Providers` chỉ dò danh tính và khả năng CLI thật. `Handoff` trả ngữ cảnh chỉ đọc tại commit chính xác. Codex và Claude Code dùng bàn giao Task Continuity cùng loại Agent khi chưa xác minh được giới hạn quyền của provider. Bộ điều phối dựa vào tệp thực thi cục bộ đáng tin cậy. Cờ CLI hoặc mã thoát không xác lập quyền thực thi.
-
-| Thao tác | Kết quả |
-| --- | --- |
-| `Providers` | Báo độ sẵn có, phiên bản và các cờ CLI đã quan sát. |
-| `Handoff` | Đọc ngữ cảnh đã ghim để bàn giao có thẩm quyền trong cùng loại Agent. Dùng `-Repository`, `-Revision` và `-TaskId` nếu cần. |
-| `Prepare` cho fixture | Chọn việc đủ điều kiện hoặc checkpoint đang dang dở và mô tả chính xác biên nhận thực thi. |
-| `Step` cho fixture | Chạy một bước triển khai hoặc kiểm chứng giả lập có giới hạn. Dùng lại cùng nhiệm vụ Task Continuity khi tiếp tục. |
-| `Reconcile -ConfirmStopped` cho fixture | Đối chiếu cùng checkpoint khi chủ fixture xác nhận bước sửa đã dừng và kết quả đúng phạm vi đã có sẵn. |
-| `Progress` cho fixture | Khôi phục trạng thái nhiệm vụ, kế hoạch và milestone từ quan sát máy, checkpoint và hồ sơ nghiệm thu riêng. |
-
-Thao tác fixture nhận tệp thực thi `-Engine` đáng tin cậy, thư mục `-Fixture` cách ly, `-BindingsFile` và `-AgentFamily`. Tạo fixture bằng `fixture-init PATH --execution-bases RULES_COMMIT CONSUMER_COMMIT`, với HEAD chính xác của hai repository dùng một lần đặt cạnh fixture dưới thư mục tạm hệ điều hành. JSON liên kết v1 có `schemaVersion: 1` và trường `worktrees` ánh xạ `FIX-RULES` và `FIX-CONSUMER` sang đường dẫn tuyệt đối. Hai origin cục bộ là `https://fixture.invalid/rules` và `https://fixture.invalid/consumer`. Kịch bản kiểm thử có thể chạy lại cung cấp fixture và minh họa biên nhận, phục hồi.
-
-```powershell
-./scripts/task-execution.ps1 -Action Providers -AgentFamily codex
-./scripts/task-execution.ps1 -Action Progress -Engine $binary -Fixture $fixture -BindingsFile $bindings
-./tests/execution/workflow.tests.ps1 -Engine $binary
-```
-
-JSON dùng schema phiên bản 1. Thêm `-Human` để xem dạng dễ đọc. Chủ fixture đặt biên nhận chính xác từ `Prepare` bằng thao tác riêng. `Step` đối chiếu biên nhận, mã băm ngữ cảnh, worktree hiện tại và checkpoint trước khi chạy. Bước triển khai và kiểm chứng có một lần chạy mỗi bước. Khi không có kết quả hoặc bị gián đoạn, cần đối chiếu lại. `-Cancel` dừng trước khi khởi chạy. Nếu ngắt đang chạy, cơ chế dọn tiến trình hiện có xử lý việc kết thúc. Fixture và hai worktree dùng khóa cục bộ có thời gian chờ hữu hạn.
-
-Sau triển khai đã quan sát, trạng thái là `verification-pending`. Lệnh `Step` tiếp theo kiểm chứng mà không lặp sửa đổi, rồi dừng ở `awaiting-review`. Chủ fixture dùng giao dịch riêng của Phase 3 để nộp bằng chứng và nghiệm thu điều kiện tiên quyết. Lần gọi tiếp theo mới có thể chọn nhiệm vụ phụ thuộc. Số nhiệm vụ đã kiểm chứng kỹ thuật và đã nghiệm thu được báo riêng. Tự động hóa chỉ ghi các tệp đã chỉ định trong fixture dùng một lần. [Task Continuity và bàn giao](distribution.md#task-continuity) · [Kịch bản fixture](../../tests/execution/workflow.tests.ps1)
+Trình đọc kiểm tra seal của bản nhập và dùng đúng commit. Chi tiết prototype
+và đợt thử nghiệm Phase 2–7 được giữ trong [hướng dẫn trước đây](https://github.com/cirnetlab/cirnet-testing/blob/03bf36c499c55c85ea666bf96870a24f0d698616/vi/docs/development-management.md).
 
 ## Quản lý chất lượng hợp nhất
 
@@ -644,7 +578,7 @@ Sau triển khai đã quan sát, trạng thái là `verification-pending`. Lện
 
 Tùy chọn `-RequirementsPath` và `-RequirementsSha256` ghim đối tượng v1 có mảng `requiredChecks`. Mỗi mục có `id` và `criterionIds`. Nghĩa vụ bắt buộc chưa có ánh xạ vẫn hiển thị là còn thiếu. Bản xem trước lệnh của chủ repository không cấp quyền chạy hay loại bỏ phần phạm vi chưa rõ.
 
-`Report` nhận `-TaskId` và `-ManagementRevision` để truy chiếu nhiệm vụ, kế hoạch và milestone đã ghim, và `-ProgressFixture` cùng `-ProgressBindingsFile` để lấy tiến độ Phase 4 hiện có. Có thể đọc claim nghiêm ngặt qua kết quả `report-claim` và checkpoint đã ghim. Dùng `-ClaimCheckId` để liên kết với nghĩa vụ đã biết khi candidate và ánh xạ tiêu chí đã niêm phong cùng khớp. `-SoftwareReportPath` cùng `-SoftwareReportSha256` đọc số đo workload của chủ repository. `-AgentSessionPath` cùng `-AgentManifestSha256` đọc preview hoặc phiên đã ghim. Phiên hoàn tất còn cần `-AgentSummarySha256`, phiên có review độc lập cung cấp `-AgentEvidenceIndexSha256` và `-AgentQualityReportSha256`.
+`Report` nhận `-TaskId` và `-ManagementRevision` để truy chiếu nhiệm vụ, kế hoạch và milestone đã ghim. Có thể đọc claim nghiêm ngặt qua kết quả `report-claim` và checkpoint đã ghim. Dùng `-ClaimCheckId` để liên kết với nghĩa vụ đã biết khi candidate và ánh xạ tiêu chí đã niêm phong cùng khớp. `-SoftwareReportPath` cùng `-SoftwareReportSha256` đọc số đo workload của chủ repository. `-AgentSessionPath` cùng `-AgentManifestSha256` đọc preview hoặc phiên đã ghim. Phiên hoàn tất còn cần `-AgentSummarySha256`, phiên có review độc lập cung cấp `-AgentEvidenceIndexSha256` và `-AgentQualityReportSha256`.
 
 Các giá trị `applicable`, `stale`, `incompatible`, `incomplete` và `unavailable` tách khỏi kết quả kỹ thuật gốc. Muốn dùng lại bằng chứng, phải xác minh đúng phép kiểm, các tiêu chí được bao phủ, đầu vào, công cụ và môi trường. Khi revision nguồn đổi, đầu vào liên quan vẫn có thể tương đương. Nghiệm thu nằm ở hồ sơ quản lý riêng. Báo cáo giữ bằng chứng ở vị trí do chủ sở hữu quản lý và tham chiếu bằng mã băm hoặc danh tính Task Continuity hiện hành.
 
@@ -766,12 +700,10 @@ Hồ sơ JSON cục bộ phiên bản 1 có thể được chọn qua --profile 
   AgentEvidenceIndexSha256 và AgentQualityReportSha256. Chọn bằng chứng hiện có
   và SHA-256 chính xác. Có thể chọn artifact adapter đã chuẩn hóa qua Tool,
   ArtifactPath và ArtifactSha256 theo hợp đồng chất lượng hiện hành.
-- fixture và fixtureBindings dành cho fixture cô lập của engine và các liên kết
-  thực thi hiện có. Chọn rõ --fixture cho từng phiên chạy ứng dụng.
 
 Lưu hồ sơ trong vùng lưu trữ cục bộ đã được duyệt. Cầu nối chỉ đọc chấp nhận
 danh sách truy vấn cố định và trả JSON có phiên bản, kho mã, revision, chế độ,
-hồ sơ và thời điểm quan sát. Task Engine đọc lịch sử và đánh giá điều kiện bắt đầu trong fixture tổng hợp.
+hồ sơ và thời điểm quan sát. Task Engine đọc hồ sơ lịch sử.
 Development Management quản lý sổ kế hoạch làm việc. Task Continuity quản lý
 trạng thái checkpoint.
 Các lệnh thực thi và chất lượng chịu trách nhiệm thăm dò Agent và diễn giải
@@ -779,67 +711,9 @@ bằng chứng. Phát hành, nghiệm thu của chủ dự án, tính áp dụng
 kiểm chứng và tiến độ là các trường nguồn riêng. Bảng điều khiển chỉ lưu tùy
 chọn hiển thị và tham số kết nối cục bộ.
 
-Giao diện Qt lịch sử tại commit 52c163e638578bc8f8afe03b3d7bf7e2c0d21b8c là
-tham chiếu cho thanh bên, vùng nội dung và thiết lập giao diện. Mã và tài nguyên
-trong desktop được viết độc lập cho checkout này.
-
 ### Phục hồi tham chiếu checkpoint đã ghim
 
 Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
-## Pilot Phase 7 và các cổng quản trị
-
-Giai đoạn 7 đánh giá cài đặt và phục hồi Windows có giám sát từ gói vận
-hành đã review. Fixture và Task Engine hiện có giữ bằng chứng và mô hình
-cấp quyền tương ứng. Task Continuity giữ định danh nhiệm vụ và niêm phong
-gốc. Kết quả kỹ thuật và nghiệm thu là hai hồ sơ riêng.
-
-Kho GitHub hiện tại là [CIRNET Testing](https://github.com/cirnetlab/cirnet-testing)
-(ID `1449897513`). URL cũ chỉ cùng kho mã. Dùng tên và đường dẫn checkout
-cục bộ đã xác minh. Việc tìm checkpoint và artifact chấp nhận cả hai origin
-và dùng namespace gốc. Hồ sơ lịch sử giữ ID kho và tham chiếu đã ghi.
-
-### Thẩm quyền Development Management
-
-Chủ dự án CIRNETLAB đã cho phép chuyển quyền và phát hành ngày 2026-12-13.
-Chuyển giao có hiệu lực từ commit đầu tiên trên master đã phát hành chứa kế hoạch
-`development-management-cutover` và quyết định này. Baseline nguồn trước
-đợt chuyển giao là 2006baa3957b400553af09c083ebae7a9d0c1f54. Bản nhập Context
-đã chốt tại bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf. Manifest nhập liệu ghim
-cây Git gốc và gói sao lưu.
-
-Testing là nguồn có thẩm quyền duy nhất cho các sự kiện quản lý phát triển mới.
-Quyết định này thay thế luồng ghi vào Context gốc đối với các sự kiện đó và giữ
-yêu cầu chủ dự án cho phép từng thao tác ghi, phạm vi được duyệt, bằng chứng và
-nghiệm thu độc lập. CLI chỉ cho ghi thông thường từ worktree master chính thức
-của Testing khi sổ kế hoạch đã được commit. Công việc cục bộ dùng sổ kế hoạch
-trong worktree. Agent dùng chung đọc đúng revision master đã phát hành.
-Tra ID nhiệm vụ, quyết định và mục lưu trữ cũ từ revision lưu bản nhập hoặc
-kho mã gốc.
-
-Khi chuyển giao, sổ kế hoạch ánh xạ NV-003 và NV-004 vào bản nháp chỉ để
-rà soát và giữ phạm vi ưu tiên đo kiểm đã duyệt của NV-005. Hồ sơ cũ giữ
-nguyên trạng thái, nghiệm thu và bằng chứng gốc. Đọc [chỉ dẫn kho mã Testing](../AGENTS.md)
-khi hướng dẫn Agent đã được cấp quyền làm việc với Testing. Phiên mới cần xác
-định đúng revision đã phát hành, đọc lộ trình, kế hoạch và tiến độ. Dùng
-revision lịch sử đã giữ lại nếu tác vụ cần hồ sơ đã nhập.
-
-Khi cần hoàn nguyên, tạm dừng ghi kế hoạch thông thường và giữ tất cả revision
-Testing cùng các sự kiện đã được cho phép. Đối chiếu mọi thay đổi sau chuyển
-giao với chủ dự án trước khi mở lại nguồn quản lý. Kiểm tra lại việc đọc đúng
-revision, phục hồi checkpoint và gói Git, cùng cấu hình Agent.
-
-## Lộ trình
-
-Các giai đoạn triển khai toolkit trước đây
-
-1. Nền tảng sạch và lưu trữ Context.
-2. Lập kế hoạch và quản lý nhiệm vụ.
-3. Thực thi và theo dõi tiến độ Agent.
-4. Kiểm thử, benchmark và bằng chứng.
-5. Qt Dashboard.
-6. Thí điểm và chuyển đổi cuối.
-
-
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: 703d38a6bebc8a034a3c21ce800921e309bc783f250a943fe9cfdab045d7fcfb -->
+<!-- source-sha256: e53972fc88d736e894e614c4e0f02b74abcac1a867ca3282158ec01093406192 -->

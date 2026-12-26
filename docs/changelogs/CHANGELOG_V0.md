@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- Retire the synthetic Context management and execution runtime. Current planning reads the Development Management ledger; native historical reads and independent quality checks remain available.
+
 - Read historical Dashboard records and checkpoint references from the sealed Context commit after removal of the working-tree copies.
 - Reuse complete Rules search results without a second catalog request. Remove the unused Python Context reader and its tests.
 

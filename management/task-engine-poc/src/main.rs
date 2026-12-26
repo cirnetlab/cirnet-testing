@@ -1,16 +1,8 @@
-use cirnet_task_engine_poc::fixture;
 use cirnet_task_engine_poc::planning::Catalog;
 use cirnet_task_engine_poc::quality;
 use cirnet_task_engine_poc::queries::{envelope, query, Value};
 use cirnet_task_engine_poc::snapshot;
-use cirnet_task_engine_poc::transaction::{Change, FixtureStore, Operation, Request};
-use std::{
-    collections::BTreeMap,
-    env, fs,
-    path::{Path, PathBuf},
-    process::ExitCode,
-    sync::atomic::AtomicBool,
-};
+use std::{collections::BTreeMap, env, path::Path, process::ExitCode, sync::atomic::AtomicBool};
 
 static SNAPSHOT_CANCELLED: AtomicBool = AtomicBool::new(false);
 
@@ -42,20 +34,13 @@ fn install_snapshot_cancellation() -> Result<(), String> {
 
 const USAGE: &str = "\
 cirnet-task [--json] --repo PATH --rev FULL_COMMIT [--bind ID PATH]... COMMAND
-cirnet-task [--json] --fixture PATH COMMAND
-cirnet-task [--json] fixture-init PATH [--execution-bases RULES_COMMIT CONSUMER_COMMIT]
 
 cirnet-task [--json] quality tools | quality aggregate CHECK_RESULT...
 
 Queries:
   project | bindings | roadmap | milestones | specs | plans | plan ID
   tasks [--state STATE] | task ID | record ID | ready | blocked | in-review
-  explain ID | next | context ID | execution | validate
-
-Synthetic fixture operations (under the OS temporary directory):
-  preview REV (create|edit|transition PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+
-  apply REV APPROVAL_ID (create|edit|transition PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+
-  recover";
+  explain ID | next | context ID | execution | validate";
 
 fn main() -> ExitCode {
     let mut input: Vec<String> = env::args().skip(1).collect();
@@ -102,7 +87,7 @@ fn run(args: &[&str]) -> Result<Value, String> {
         ["--repo", root, "--rev", revision, command @ ..] => {
             install_snapshot_cancellation()?;
             let store = snapshot::load_with_cancel(Path::new(root), revision, &SNAPSHOT_CANCELLED)?;
-            let catalog = Catalog::load(&store.revision, &store.files, false)?;
+            let catalog = Catalog::load(&store.revision, &store.files)?;
             let mut command = command;
             let mut bindings = BTreeMap::new();
             while let ["--bind", id, root, rest @ ..] = command {
@@ -124,145 +109,9 @@ fn run(args: &[&str]) -> Result<Value, String> {
             }
             Ok(envelope(
                 &store.revision,
-                false,
                 query(&catalog, &bindings, command)?,
             ))
         }
-        ["fixture-init", root, tail @ ..] => {
-            let bases = match tail {
-                [] => None,
-                ["--execution-bases", rules, consumer] => Some([*rules, *consumer]),
-                _ => return Err("fixture-init expects zero or two execution revisions".to_owned()),
-            };
-            let path = fixture_path(root)?;
-            let records = fixture::execution_records(bases)?;
-            Catalog::load("initial", &fixture::bytes(&records), true)?;
-            let store = FixtureStore::init(&path, records)?;
-            let snapshot = store.snapshot()?;
-            Ok(envelope(
-                &snapshot.revision,
-                true,
-                Value::object([
-                    ("root", Value::text(path.to_string_lossy())),
-                    ("status", Value::text("initialized")),
-                ]),
-            ))
-        }
-        ["--fixture", root, command @ ..] => {
-            let path = fixture_path(root)?;
-            fixture_command(&FixtureStore::open(&path)?, command)
-        }
-        _ => Err(
-            "specify an exact committed snapshot or a synthetic fixture (see --help)".to_owned(),
-        ),
+        _ => Err("specify an exact committed snapshot (see --help)".to_owned()),
     }
-}
-
-fn fixture_path(input: &str) -> Result<PathBuf, String> {
-    let path = Path::new(input);
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or("fixture path must be below the OS temporary directory")?;
-    let temp =
-        fs::canonicalize(env::temp_dir()).map_err(|e| format!("OS temporary directory: {e}"))?;
-    // Use the canonical parent for policy, and pass the original for the store's
-    // reparse/symlink and path-component protections.
-    let canonical = fs::canonicalize(parent).map_err(|e| format!("fixture parent: {e}"))?;
-    if !canonical.starts_with(&temp) || canonical.ancestors().any(|path| path.join(".git").exists())
-    {
-        return Err(
-            "synthetic fixture must be below the OS temporary directory outside Git checkouts"
-                .to_owned(),
-        );
-    }
-    Ok(path.to_path_buf())
-}
-
-fn fixture_command(store: &FixtureStore, command: &[&str]) -> Result<Value, String> {
-    match command {
-        ["preview", revision, changes @ ..] => {
-            let request = request(revision, changes)?;
-            let affected = std::cell::RefCell::new(Vec::new());
-            let preview = store.preview(&request, |prior, candidate, request| {
-                *affected.borrow_mut() = fixture::validate_with_impact(prior, candidate, request)?;
-                Ok(())
-            })?;
-            Ok(envelope(
-                revision,
-                true,
-                Value::object([
-                    (
-                        "affectedRecords",
-                        Value::list(affected.into_inner().into_iter().map(Value::text)),
-                    ),
-                    ("previewSha256", Value::text(preview.digest)),
-                    ("changes", Value::text(preview.text)),
-                    (
-                        "requiredOwnerReceiptBytes",
-                        Value::text(preview.authorization_text),
-                    ),
-                ]),
-            ))
-        }
-        ["apply", revision, approval, changes @ ..] => {
-            let request = request(revision, changes)?;
-            let result = store.apply(&request, approval, fixture::validate)?;
-            Ok(envelope(
-                &result.revision,
-                true,
-                Value::object([("alreadyApplied", Value::Bool(result.already_applied))]),
-            ))
-        }
-        ["recover"] => {
-            let result = store.recover()?;
-            let snapshot = store.snapshot()?;
-            Ok(envelope(
-                &snapshot.revision,
-                true,
-                Value::text(format!("{result:?}")),
-            ))
-        }
-        _ => {
-            let snapshot = store.snapshot()?;
-            let files = fixture::bytes(&snapshot.records);
-            let catalog = Catalog::load(&snapshot.revision, &files, true)?;
-            Ok(envelope(
-                &snapshot.revision,
-                true,
-                query(&catalog, &BTreeMap::new(), command)?,
-            ))
-        }
-    }
-}
-
-fn request(revision: &str, changes: &[&str]) -> Result<Request, String> {
-    let (changes, incomplete) = changes.as_chunks::<4>();
-    if changes.is_empty() || !incomplete.is_empty() {
-        return Err(
-            "each change requires operation, store path, expected digest or none, and input file"
-                .to_owned(),
-        );
-    }
-    let mut parsed = Vec::new();
-    for [operation, path, digest, input] in changes {
-        let operation = match *operation {
-            "create" => Operation::Create,
-            "edit" => Operation::Edit,
-            "transition" => Operation::Transition,
-            _ => return Err("operation must be create, edit, or transition".to_owned()),
-        };
-        let markdown =
-            fs::read_to_string(input).map_err(|error| format!("input {input}: {error}"))?;
-        parsed.push(Change {
-            path: (*path).to_owned(),
-            operation,
-            expected_digest: (*digest != "none").then(|| (*digest).to_owned()),
-            markdown,
-        });
-    }
-    Ok(Request {
-        expected_revision: revision.to_owned(),
-        changes: parsed,
-    })
 }

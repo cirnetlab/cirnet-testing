@@ -530,102 +530,36 @@ the selected check needs one. For Playwright select the reviewed local browser
 cache with browserRoot. Discovery may report missing prerequisites. Keep the
 CMake/CTest and RTL paths with the existing owner verification engines.
 
-## Historical Context and retained engineering interfaces
+## Development Management authority
 
-Testing's `management/development-plans.json` owns current plans and progress. Use `scripts/development-plan.ps1 -Action Context` for the owner-approved plan.
+Use the working ledger for local planning and the exact published revision
+for shared records. Owner approval, technical verification, and acceptance
+are recorded independently.
 
-The [Context import](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/project-state.md) and [migration manifest](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) are historical records. The manifest pins the source commit `bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf`, Git tree and recovery bundle. Read task IDs, decisions, issues and archive entries at the retained revision to preserve their recorded status, approvals and evidence provenance.
+## Historical Context and native reads
 
-Historical reads require the sealed import in the local Git object store. Archived tasks remain read-only on current master. Use Task Continuity for current work.
+Development Management owns current plans and progress. The Task Engine
+reads the sealed Context import from local Git objects and provides the
+independent quality catalog and verdict aggregation. Historical records
+carry provenance only. Task Continuity owns checkpoints and same-family handoff.
 
-## Task Engine boundary
+The archived [migration manifest](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json) pins the
+original source revision and Git tree. Imported specifications are available
+for [NV-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-003.md), [NV-004](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-004.md) and
+[NV-005](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-005.md). See [ISSUE-005](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/known-issues/issue-005.md)
+for the related historical issue. The [cutover ledger](https://github.com/cirnetlab/cirnet-testing/blob/7dd97179d07910b6370ccb73891ae41c70fdf796/management/development-plans.json)
+retains the transfer and its verified observations.
 
-The [native Task Engine](../../management/task-engine-poc/Cargo.toml) extends the Phase 2 crate at its existing path. It reads raw Git objects for `management/context/` from an exact, locally available 40-character hexadecimal commit ID in the selected CIRNET Testing worktree. It checks the migration manifest, Context license and sealed archive inventory and content before validating records and returning results. The reader uses local Git objects and disables remote transports. [Upstream provenance and notices](../../management/task-engine-poc/PROVENANCE.md)
-
-| Boundary | Contract |
-| --- | --- |
-| Planning and compatibility | The core models Project → Roadmap → Milestone → Specification → Plan → Task, with explicit repository and dependency references. Each stable CIRNET ID has one Markdown record. Imported tasks, decisions and issues retain their recorded lifecycle and provenance. Missing planning, repository, writable scope and dependency mappings are reported as unresolved. |
-| Execution and acceptance | Task Continuity owns execution progress. Scope approval, evidence submission and owner acceptance are distinct. Imported completion without verified acceptance evidence remains `completion-unverified` and cannot satisfy a dependency. A cancelled prerequisite requires an explicit approved replacement that has verified acceptance. |
-| Readiness | The core validates the whole corpus before filtering. Invalid metadata, duplicate IDs, invalid references, self-dependencies and cycles are errors. Eligibility requires verified scope approvals and accepted prerequisites, including milestone gates. `next` chooses the lowest milestone order, then the lowest numeric priority, then the lexicographically first task ID. |
-| Milestones and ongoing work | Milestone summaries report accepted and in-review task counts. In-progress records surface as `continuity` and direct agents to the existing checkpoint. In-review records stay outside new work selection. |
-
-### Native CLI
-
-Run from the CIRNET Testing checkout with a supported Rust toolchain and
-the [allocated artifact environment](distribution.md#reuse-a-tasks-artifact-session).
-These commands use the Phase 2 baseline commit to inspect the staged import.
+Use the local cirnet-task binary for a read-only inspection:
 
 ```powershell
-$engine = 'management/task-engine-poc/Cargo.toml'
-$source = @('--json', '--repo', (Get-Location).Path, '--rev', 'a0ba3a4d7ad0f8928ce0f7d34953fad27f1c1f98')
-cargo run --offline --locked --manifest-path $engine -- @source validate
-cargo run --offline --locked --manifest-path $engine -- @source explain NV-005
-cargo run --offline --locked --manifest-path $engine -- @source context NV-005
-cargo run --offline --locked --manifest-path $engine -- @source next
+$archive = '69c60bd5a80a26fbce793f57924dac48ee642396'
+& $binary --json --repo $repo --rev $archive tasks
+& $binary --json --repo $repo --rev $archive context NV-005
 ```
 
-Place `--json` first for deterministic `schemaVersion: 1` output with `revision`, `authority` and `result`. Omit it for human-readable output. Exit code `0` indicates success, including a `null` result from `next` when no task is eligible. Exit code `2` reports an error on stderr.
-
-For a structured repository record, put `--bind ID PATH` after `--rev FULL_COMMIT` and before the query to check a local binding. The path must be a Git worktree root with the recorded HTTPS origin and exact HEAD revision. The check uses local Git metadata. A historical binding is provenance and cannot authorize current work.
-
-| Command | Result |
-| --- | --- |
-| `project`, `bindings`, `roadmap`, `milestones`, `specs`, `plans`, `plan ID` | Inspect planning records, source references and repository bindings. |
-| `tasks [--state STATE]`, `task ID`, `record ID`, `ready`, `blocked`, `in-review` | List or inspect current and historical work. The state filter also accepts `continuity`, `accepted`, `cancelled` and `completion-unverified`. |
-| `explain ID`, `next`, `context ID`, `validate` | See dependencies and blockers, select work, retrieve execution references or validate the store. |
-
-Inspect `plan ID`, select with `next`, and retrieve `context ID`. Each reference gives a revision, a store-relative path, a SHA-256 and any relevant section names. Use `git show "<revision>:management/context/<source.path>"` for a committed record or open `generations/<revision>/files/<source.path>` within the fixture. Verify the record digest and read the named sections for full requirements, constraints, exclusions, technical references, acceptance criteria and applicable Rules and Skills. Check the repository bindings, writable scope, approvals, evidence, stop conditions and any Task Continuity checkpoint before starting authorized work. The committed import has unresolved mappings and reports no eligible task. The `staged-read-only` status identifies the historical wire format. Obtain live planning context with `scripts/development-plan.ps1 -Action Context` for the exact owner-approved plan.
-
-### Synthetic fixture transactions
-
-Create a fixture at a new `fixture-<lowercase-name>` path below the OS temporary directory, outside Git checkouts. Its bundled plan has two synthetic repository bindings. `FIX-DEPENDENT` becomes eligible after the accepted completion of `FIX-PREREQUISITE`.
-
-```powershell
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('fixture-' + [guid]::NewGuid().ToString('N'))
-cargo run --offline --locked --manifest-path $engine -- --json fixture-init $fixture
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture plan FIX-PLAN
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture next
-cargo run --offline --locked --manifest-path $engine -- --json --fixture $fixture context FIX-PREREQUISITE
-```
-
-| Syntax after `--fixture PATH` | Result |
-| --- | --- |
-| `preview REV (OP PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+` | Validate and show the exact record changes, old and new digests, affected record references and required receipt bytes. |
-| `apply REV APPROVAL_ID (OP PATH EXPECTED_SHA256_OR_NONE INPUT_FILE)+` | Revalidate the same request and publish it using the matching owner receipt. |
-| `recover` | Resolve a pending publication or report a conflict. |
-
-Use `create`, `edit` or `transition` for `OP`. Use the current fixture revision, relative store paths, exact expected record digests (`none` for creation) and UTF-8 input files. After approving the exact preview, the fixture owner installs `requiredOwnerReceiptBytes` out of band at `owner-approvals/<approval-id>.txt`, preserving its LF bytes. The receipt binds the fixture identity and preview digest. The approval ID only locates that receipt.
-
-Fixture scope approval and acceptance use separate records under `receipts/`. Scope approval binds exact record bytes and the fingerprint of the applicable plan, specification, milestone, roadmap, project and repository records. Acceptance binds task bytes, the approved scope and previously submitted evidence. The accepted scope is immutable. These controls rely on a trusted local fixture owner and cooperating processes. They provide no independent reviewer authentication or protection against malicious programs using the same OS account.
-
-Transactions use a bounded OS lock, revalidate requests under the lock and record the operation, affected paths, prior and new digests, and approval reference. The engine publishes a sealed generation by atomically switching `CURRENT` on the local fixture filesystem. `recover` checks `PENDING`, finishes a valid authorized publication, or discards the pending intent if its receipt was removed before publication. Conflicting or corrupt state requires review. These guarantees cover cooperating readers and writers and supported local filesystem operations. Power-loss durability and publication into Git-backed Context are outside this fixture boundary.
-
-## Controlled Agent execution
-
-This retained interface supports isolated fixtures and separately authorized Agent evaluation.
-
-The [execution coordinator](../../scripts/task-execution.ps1) consumes the existing native selection and execution context. `Providers` probes native CLI identity and capabilities only. `Handoff` returns read-only context at an exact committed revision. Codex and Claude Code use same-family Task Continuity handoff when exact provider containment is unavailable. The coordinator assumes trusted local binaries and never establishes approval by observing a CLI flag or a process exit.
-
-| Action | Result |
-| --- | --- |
-| `Providers` | Report native availability, version and observed flags. |
-| `Handoff` | Retrieve pinned context for an authorized same-family handoff. Use `-Repository` and `-Revision`, with optional `-TaskId`. |
-| Fixture `Prepare` | Select eligible work or the existing unfinished checkpoint and describe the exact execution receipt. |
-| Fixture `Step` | Execute one bounded synthetic implementation or verification step. The same Task Continuity task is reused after a pause. |
-| Fixture `Reconcile -ConfirmStopped` | Reconcile the same checkpoint after an interrupted edit when the owner confirms it stopped and the exact scoped result is already present. |
-| Fixture `Progress` | Reconstruct task, plan and milestone projections from current machine observations, checkpoint state and separate acceptance records. |
-
-Fixture actions take a trusted `-Engine` executable, the isolated `-Fixture`, a `-BindingsFile`, and the `-AgentFamily`. Create the fixture with `fixture-init PATH --execution-bases RULES_COMMIT CONSUMER_COMMIT` and use the exact HEADs of two disposable repositories beside it in the OS temporary directory. The v1 bindings JSON contains `schemaVersion: 1` and a `worktrees` object mapping `FIX-RULES` and `FIX-CONSUMER` to absolute paths. Local origins are `https://fixture.invalid/rules` and `https://fixture.invalid/consumer`. The runnable workflow test supplies the fixture and illustrates the receipt and recovery contracts.
-
-```powershell
-./scripts/task-execution.ps1 -Action Providers -AgentFamily codex
-./scripts/task-execution.ps1 -Action Progress -Engine $binary -Fixture $fixture -BindingsFile $bindings
-./tests/execution/workflow.tests.ps1 -Engine $binary
-```
-
-JSON uses schema version 1. Add `-Human` for a readable view. The owner installs the exact receipt returned by `Prepare` out of band. `Step` checks the receipt, digest-bound context, clean or reconciled worktree and checkpoint before dispatch. Implementation and verification each have one attempt. A lost or interrupted observation requires reconciliation. `-Cancel` stops before dispatch, and interrupting a controlled process uses the existing process cleanup. Both worktrees and the fixture are coordinated with bounded local locks.
-
-Observed implementation leads to `verification-pending`. A later `Step` verifies without repeating the edit and then stops at `awaiting-review`. Separate Phase 3 owner transactions submit evidence and accept the prerequisite. The next invocation can then select its dependent. Technical verification and accepted task counts stay distinct. This automation writes only the designated files in the disposable fixture. [Task Continuity and handoff](distribution.md#task-continuity) · [Fixture trace](../../tests/execution/workflow.tests.ps1)
+The reader checks the import seal and uses the exact commit. Phase 2–7
+prototype and pilot details are retained in the [previous guide](https://github.com/cirnetlab/cirnet-testing/blob/03bf36c499c55c85ea666bf96870a24f0d698616/en/docs/development-management.md).
 
 ## Unified quality management
 
@@ -649,7 +583,7 @@ Observed implementation leads to `verification-pending`. A later `Step` verifies
 
 An optional `-RequirementsPath` and `-RequirementsSha256` pins a v1 object with a `requiredChecks` array. Each entry has `id` and `criterionIds`. An unmapped mandatory obligation remains outstanding. The owner-discovery preview cannot grant execution or erase unresolved coverage.
 
-`Report` accepts optional `-TaskId` and `-ManagementRevision` for exact staged task, plan and milestone references, and `-ProgressFixture` with `-ProgressBindingsFile` for the existing Phase 4 progress projection. An existing strict claim can be read using the current `report-claim` result and checkpoint pins. Use `-ClaimCheckId` to link it to a known obligation only when the candidate and sealed criterion mapping agree. `-SoftwareReportPath` with `-SoftwareReportSha256` reads owner workload metrics. `-AgentSessionPath` with `-AgentManifestSha256` reads a preview or a pinned completed session. Completed sessions also require `-AgentSummarySha256`, and independently reviewed sessions provide `-AgentEvidenceIndexSha256` and `-AgentQualityReportSha256`.
+`Report` accepts optional `-TaskId` and `-ManagementRevision` for exact staged task, plan and milestone references. An existing strict claim can be read using the current `report-claim` result and checkpoint pins. Use `-ClaimCheckId` to link it to a known obligation only when the candidate and sealed criterion mapping agree. `-SoftwareReportPath` with `-SoftwareReportSha256` reads owner workload metrics. `-AgentSessionPath` with `-AgentManifestSha256` reads a preview or a pinned completed session. Completed sessions also require `-AgentSummarySha256`, and independently reviewed sessions provide `-AgentEvidenceIndexSha256` and `-AgentQualityReportSha256`.
 
 Use `applicable`, `stale`, `incompatible`, `incomplete` and `unavailable` separately from the original technical verdict. Confirmed selective reuse requires the measured check, criterion coverage, relevant inputs, tool and environment. A changed source revision can keep relevant inputs equivalent. Acceptance is a separate management record. Reports preserve the original owner evidence in place and refer to it by digest or current Task Continuity identity.
 
@@ -770,81 +704,16 @@ An optional version 1 local JSON profile selected with --profile supplies:
   and AgentQualityReportSha256. Select existing evidence with its exact hashes.
   Tool, ArtifactPath and ArtifactSha256 optionally select a normalized adapter
   artifact under the current quality contract.
-- fixture and fixtureBindings for the engine's isolated fixture and existing
-  execution bindings. Select --fixture explicitly for each application session.
 
 Keep profile files in approved local storage. The read-only bridge accepts a
 fixed query list and returns versioned JSON with repository, revision, mode,
-record and observation time. The Task Engine reads historical records and evaluates
-synthetic fixture eligibility. Development Management owns the working ledger.
+record and observation time. The Task Engine reads historical records. Development Management owns the working ledger.
 Task Continuity owns checkpoint status.
 The execution and quality entrypoints own provider probes and evidence
 interpretation. Publication, owner acceptance, applicability, verification and
 execution progress remain separate source fields. The dashboard stores only
 local UI preferences and connection settings.
 
-The historical Qt shell at commit 52c163e638578bc8f8afe03b3d7bf7e2c0d21b8c
-informed the sidebar, content pane and appearance controls. The implementation
-and assets in desktop were independently authored for this checkout.
-
 ### Recover pinned checkpoint references
 
 The originals for [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) and [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) are available at the historical revision. Task Continuity verifies these three read-only checkpoint references directly from sealed local Git objects, including the recorded Windows line-ending digests. If those objects are unavailable, supply the authorized source checkout at the exact recorded revision.
-
-## Phase 7 pilot and governance gates
-
-Phase 7 evaluated supervised Windows installation and recovery from a
-reviewed operational package. The existing fixture and Task Engine preserve
-that evidence and its authorization model. Task Continuity retains the
-original task identities and seals. Technical results and owner acceptance
-are distinct records.
-
-The current GitHub repository is [CIRNET Testing](https://github.com/cirnetlab/cirnet-testing)
-(ID `1449897513`). Its former repository URL identifies the same repository.
-Use the name and path of the verified local checkout. Checkpoint and artifact
-discovery accepts either origin and uses the original namespace. Historical
-records keep their original repository IDs and references.
-
-### Development Management authority
-
-The CIRNETLAB owner authorized the transfer and publication on 2026-12-13.
-The cutover takes effect at the first published master commit containing the
-ledger plan `development-management-cutover` and this decision. Its parent
-source baseline is 2006baa3957b400553af09c083ebae7a9d0c1f54. The frozen
-Context import remains pinned at bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf.
-Its migration manifest pins the original Git tree and backup bundle.
-
-Testing is the sole authority for new development-management events. This
-decision supersedes the original Context write routing for those events and
-preserves explicit owner authorization for each write, approved scope,
-evidence, and independent acceptance. The CLI accepts normal writes only
-in the canonical Testing master worktree with a committed ledger. Local
-work uses the working ledger. Shared consumers read the exact published
-master revision. Read historical task IDs, decisions and archive entries from
-the retained import revision or the original repository.
-
-At cutover, the ledger mapped NV-003 and NV-004 to review-only drafts and
-preserved the approved measure-first scope of NV-005. The legacy
-specifications retain their original lifecycle, acceptance and evidence.
-Review [Testing's repository instructions](../AGENTS.md) when directing
-an authorized Agent to Testing. A fresh session should resolve the exact
-published revision and read the roadmap, plan and progress. Use the retained
-historical revision if the task needs an imported record.
-
-For rollback, pause routine planning writes and preserve all Testing
-revisions and authorized events. Reconcile any post-cutover changes with
-the owner before reopening an authority. Revalidate pinned reads,
-checkpoint and bundle recovery, and consumer configuration.
-
-## Roadmap
-
-Historical toolkit implementation phases
-
-1. Clean Foundation & Context Archive.
-2. Planning & Task Management.
-3. Agent Execution & Progress Tracking.
-4. Testing, Benchmark & Evidence.
-5. Qt Dashboard.
-6. Pilot & Final Migration.
-
-6. Pilot & Final Migration.

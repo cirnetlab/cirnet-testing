@@ -194,19 +194,9 @@ jobs:
           cargo test --offline --locked --manifest-path management/task-engine-poc/Cargo.toml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo clippy --offline --locked --manifest-path management/task-engine-poc/Cargo.toml --all-targets -- -D warnings
-      - name: Test controlled Agent execution and continuity
+      - name: Test Agent capability discovery
         shell: pwsh
-        run: |
-          ./tests/execution/providers.tests.ps1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --offline --locked --manifest-path management/task-engine-poc/Cargo.toml
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $binary = if ($IsWindows) { 'cirnet-task.exe' } else { 'cirnet-task' }
-          $engine = Join-Path $env:CARGO_TARGET_DIR "debug/$binary"
-          ./tests/execution/projection.tests.ps1 -Engine $engine
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tests/execution/workflow.tests.ps1 -Engine $engine
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        run: ./tests/execution/providers.tests.ps1
       - name: Test unified quality management
         shell: pwsh
         run: |

@@ -121,6 +121,65 @@
             ],
             "checkpointKey": ""
           }
+        },
+        {
+          "revisionNumber": 2,
+          "savedAt": "2026-12-25T20:07:32.8974158Z",
+          "record": {
+            "id": "nv-003",
+            "kind": "plan",
+            "title": "NV-003 — Lab-centered architecture synchronization",
+            "parentId": "open-context-records",
+            "scope": "organization",
+            "repository": "",
+            "revision": "",
+            "paths": [],
+            "status": "draft",
+            "priority": "",
+            "order": 3,
+            "description": "Imported lifecycle: IN_REVIEW. Review the outstanding documentation verification in the sealed specification. The multi-repository approval and evidence remain at Context bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf. Any further implementation requires separate review of current scope. Historical references at the sealed Context revision: [migration-manifest.json](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json).",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "original-scope",
+                "text": "Retain the exact approved scope, constraints and approval boundary in the pinned task specification."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-01",
+                "text": "Approved target. All four canonical docs reflect scope; no Studio in target; NHSPICE transition explicit; safety and VD gates preserved",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-02",
+                "text": "Synchronization. Four identical documents across both repositories; Rules source digests and routing consistent",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-03",
+                "text": "Preservation. Existing historical variants and unrelated files unchanged; no product edits",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-04",
+                "text": "Verification. Applicable Context and Rules checks at actual committed revisions, or explicit blockers",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              }
+            ],
+            "specification": "Historical specification at the sealed Context revision: [nv-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-003.md).",
+            "specificationPath": "",
+            "references": [],
+            "checkpointKey": ""
+          }
         }
       ]
     },
@@ -198,6 +257,77 @@
               "management/context/tasks/nv-004.md",
               "management/context/known-issues/issue-005.md"
             ],
+            "checkpointKey": ""
+          }
+        },
+        {
+          "revisionNumber": 2,
+          "savedAt": "2026-12-25T20:07:51.5999772Z",
+          "record": {
+            "id": "nv-005",
+            "kind": "plan",
+            "title": "NV-005 — CIRNET Rules — Controlled Git performance verification and conditional optimization",
+            "parentId": "open-context-records",
+            "scope": "repository",
+            "repository": "cirnetlab/cirnet-testing",
+            "revision": "29c78e3640a929d28cbde53ade7284da19ef941b",
+            "paths": [
+              "scripts/continuity",
+              "scripts/shared/ControlledProcess.psm1",
+              "scripts/shared/ControlledProcess.cs",
+              "scripts/shared/controlled-process-linux.ps1"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 5,
+            "description": "Imported lifecycle: APPROVED. Carry forward the focused measure-first scope from Context bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf. Git comparison uses 29c78e3640a929d28cbde53ade7284da19ef941b and 56ce08402aaa3519655c70e1df133a157b309740 as pinned in the original approval. The historical cirnet-rules checkout is the same repository identity as cirnet-testing. No benchmark, new implementation permission or acceptance is recorded by this migration. Historical references at the sealed Context revision: [migration-manifest.json](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json), [nv-004.md](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-004.md), [issue-005.md](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/known-issues/issue-005.md).",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "original-scope",
+                "text": "Retain the exact approved scope, constraints and approval boundary in the pinned task specification."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-01",
+                "text": "AC-01 — Reproducible comparison. Exact baseline/candidate commit and tree identities verified locally; comparable native filesystem, toolchain, input fixtures, warm/cold conditions, no concurrent suites, small and large worktrees, documented commands and repeated raw samples. Ubuntu comparison required for the reported Linux regression; Windows control or explicit prerequisite blocker. Report absolute/relative deltas and variation.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-02",
+                "text": "AC-02 — Attribution and integrity. Measure Git time, worker startup/assembly/IPC cost and full snapshot/Task Continuity latency separately; actual worker and Git invocation counts per representative cycle; relevant scan/hash counts; equivalent snapshot fingerprints and integrity behavior for matching inputs, with measurement overhead identified.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-03",
+                "text": "AC-03 — Evidence-led disposition. Reproducible results distinguish material regression, no material regression or inconclusive evidence. No production changes if no material regression; if material, smallest justified optimization only, then comparable before/after and baseline measurements showing material improvement without unacceptable trade-offs. If unresolved, retain safety and obtain owner disposition; no unsupported PASS, fixed arbitrary threshold or silent waiver.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-04",
+                "text": "AC-04 — Preservation and affected regression verification. Exact final diff/caller/dependency impact; if changed, affected Windows/Ubuntu safety, Git lifecycle/stdin/EOF, snapshot drift/race/integrity, task retry/checkpoint/claim and consumer tests pass, with no weakened guard or assertion. Reuse only evidence proven unaffected and explain skipped or unavailable checks. For diagnostic-only outcome, show production source unchanged and justify evidence reuse; do not require redundant full suite runs.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-05",
+                "text": "AC-05 — Independent handoff and acceptance. Provide exact source revisions/diff, reproducible raw data and artifact hashes where applicable, commands/environments, measurements, test discovery/results/skips, residual limitations, recommendation on NV-004 AC-04/08 and any trade-offs requiring approval. Separate local and hosted CI evidence. Independent Chat A review and explicit owner acceptance/persistence before task completion; neither NV-004 nor ISSUE-005 closes automatically.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              }
+            ],
+            "specification": "Historical specification at the sealed Context revision: [nv-005](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-005.md).",
+            "specificationPath": "",
+            "references": [],
             "checkpointKey": ""
           }
         }
@@ -296,6 +426,95 @@
             ],
             "checkpointKey": ""
           }
+        },
+        {
+          "revisionNumber": 2,
+          "savedAt": "2026-12-25T20:07:40.4902369Z",
+          "record": {
+            "id": "nv-004",
+            "kind": "plan",
+            "title": "NV-004 — CIRNET Rules reliability, recovery and efficiency hardening",
+            "parentId": "open-context-records",
+            "scope": "repository",
+            "repository": "cirnetlab/cirnet-testing",
+            "revision": "29c78e3640a929d28cbde53ade7284da19ef941b",
+            "paths": [],
+            "status": "draft",
+            "priority": "",
+            "order": 4,
+            "description": "Imported lifecycle: IN_REVIEW. Preserve the original approval, the corrective scope and prior evidence in Context bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf. NV-005 informs the outstanding AC-04 and AC-08 disposition. No corrective execution or issue closure is recorded by this migration. Historical references at the sealed Context revision: [migration-manifest.json](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json), [issue-005.md](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/known-issues/issue-005.md).",
+            "dependencies": [
+              "nv-005"
+            ],
+            "requirements": [
+              {
+                "id": "original-scope",
+                "text": "Retain the exact approved scope, constraints and approval boundary in the pinned task specification."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "ac-01",
+                "text": "AC-01 — Interrupted recovery. Fault-injected abrupt exit at relevant multi-file transaction boundaries in isolated homes; validated receipts/backups; deterministic mixed-state recovery and repeat-safe behavior; corrupt/foreign/conflicting inputs rejected without touching unrelated bytes; ordinary Install/Restore and rollback still pass.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-02",
+                "text": "AC-02 — Concurrency. Competing Install/Install and Install/Restore (including different home roots sharing a destination) cannot interleave conflicting writes or corrupt ownership/receipts; bounded contention, safe release/recovery on interruption, external edit rejection and no deadlock demonstrated.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-03",
+                "text": "AC-03 — Owned processes. Parent-exits-first, child/grandchild, inherited-stream, timeout, normal success, failure and applicable cancellation cases on supported Windows/Ubuntu; owned descendants stopped or explicit non-PASS blocker with bounded return; unrelated processes untouched; checkpoint/claim/evidence transitions retained.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-04",
+                "text": "AC-04 — Snapshot efficiency. Reproducible before/after measurements on representative small and larger worktrees, same inputs/environment and identified revision; report wall time and relevant scan/hash counts; demonstrate reduced measured overhead where safe and equivalent detection of tracked/untracked/index/HEAD and applicable metadata/content drift, including same-size/timestamp-preserved edits and races. If optimization is unsafe or not justified, report measured evidence and request owner disposition rather than weakening checks or claiming improvement.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-05",
+                "text": "AC-05 — Checkpoint storage. Repeated-save storage and snapshot-count measurements; safe inventory/retention or archive proposal/implementation within non-destructive authority; current/previous and evidence-linked snapshots readable and hash-valid, resume/restore and no-change saves unaffected; no unauthorized deletion; residual storage trade-off documented for review.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-06",
+                "text": "AC-06 — Distribution coverage. Actual applicable package/install/restore/recovery/concurrency suite discovery and results on Windows and Ubuntu, with platform-specific cases and skips justified; bundle manifest/hash and destination layout verified. Actual client loading separately evidenced if authorized/available, otherwise explicitly NOT_RUN or BLOCKED; no claim beyond tested support.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-07",
+                "text": "AC-07 — Git boundedness. Controlled slow/hung Git and inherited-stream cases terminate within documented finite bounds or explicit blocker; nonzero failure/timeout never PASS; normal read-only Git, revision selection and document checks preserved.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              },
+              {
+                "id": "ac-08",
+                "text": "AC-08 — Preservation and review. Exact baseline/candidate diff and retained capability inventory; relevant Rust/toolkit, continuity, distribution, benchmark, documentation and verification regression checks at candidate revision; inspect test discovery, skipped cases, changed assertions and CI; all applicable checks PASS or explicit unresolved blocker; no unauthorized edits or weakened guards. Independent Chat A acceptance after evidence review.",
+                "requirementIds": [
+                  "original-scope"
+                ]
+              }
+            ],
+            "specification": "Historical specification at the sealed Context revision: [nv-004](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/tasks/nv-004.md).",
+            "specificationPath": "",
+            "references": [],
+            "checkpointKey": ""
+          }
         }
       ]
     },
@@ -374,6 +593,80 @@
             "references": [
               "management/context/migration-manifest.json"
             ],
+            "checkpointKey": "independent-operation"
+          }
+        },
+        {
+          "revisionNumber": 2,
+          "savedAt": "2026-12-25T20:08:02.0114871Z",
+          "record": {
+            "id": "development-management-cutover",
+            "kind": "plan",
+            "title": "Activate CIRNET Development Management",
+            "parentId": "open-context-records",
+            "scope": "repository",
+            "repository": "cirnetlab/cirnet-testing",
+            "revision": "2006baa3957b400553af09c083ebae7a9d0c1f54",
+            "paths": [
+              "management/development-plans.json",
+              "scripts/management",
+              "desktop",
+              "agent-chat.md",
+              "en/docs/development-management.md",
+              "vi/docs/development-management.md"
+            ],
+            "status": "approved",
+            "priority": "",
+            "order": 6,
+            "description": "Owner authorized the authority transition and scoped Git publication on 2026-12-13. The sealed Context freeze is bbe97ecb7cd8ffd0bc24dd3128b3b34bebb862bf. Keep historical approvals and the authorization gates for new work. Historical references at the sealed Context revision: [migration-manifest.json](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/context/migration-manifest.json).",
+            "dependencies": [],
+            "requirements": [
+              {
+                "id": "preserve",
+                "text": "Map the three open task IDs and retain the archive, approvals and prior ledger history."
+              },
+              {
+                "id": "authority",
+                "text": "Use the Development Management ledger on master as the sole current development management source."
+              },
+              {
+                "id": "verify",
+                "text": "Verify affected Windows, CLI, release-independent recovery and the exact published records."
+              }
+            ],
+            "acceptanceCriteria": [
+              {
+                "id": "mapping",
+                "text": "Resolve NV-003, NV-004 and NV-005 through Development Management and verify retained evidence and ledger history.",
+                "requirementIds": [
+                  "preserve"
+                ]
+              },
+              {
+                "id": "routing",
+                "text": "Use the local ledger and exact published master with the existing owner and Git safeguards.",
+                "requirementIds": [
+                  "authority"
+                ]
+              },
+              {
+                "id": "windows",
+                "text": "Verify the packaged Dashboard install, launch and rollback in an independent Windows location.",
+                "requirementIds": [
+                  "verify"
+                ]
+              },
+              {
+                "id": "published",
+                "text": "Retrieve the exact published ledger, dated history and legacy ID in a fresh authorized client.",
+                "requirementIds": [
+                  "verify"
+                ]
+              }
+            ],
+            "specification": "",
+            "specificationPath": "en/docs/development-management.md",
+            "references": [],
             "checkpointKey": "independent-operation"
           }
         }

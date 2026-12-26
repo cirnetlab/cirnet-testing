@@ -8,7 +8,6 @@ param(
     [Parameter(Mandatory)][string]$Engine,
     [string]$Profile,
     [string]$Record = '',
-    [switch]$FixtureMode,
     [switch]$SkipWorkingPlans
 )
 
@@ -23,7 +22,6 @@ Import-Module (Join-Path $scripts 'continuity/Checkpoint.psm1')
 Import-Module (Join-Path $scripts 'shared/ControlledProcess.psm1')
 $encoding = [Text.UTF8Encoding]::new($false, $true)
 $options = @{}
-$mode = if ($FixtureMode) { 'fixture' } else { 'actual' }
 $engineRevision = $Revision
 $contextRevision = ''
 
@@ -34,7 +32,7 @@ function Read-LocalPath([string]$Path) {
     [IO.Path]::GetFullPath($Path)
 }
 
-function Read-Engine([string[]]$Arguments, [switch]$AllowUnsupported) {
+function Read-Engine([string[]]$Arguments) {
     $executable = Read-LocalPath $Engine
     if ([IO.Path]::GetFileName($executable) -cnotin @('cirnet-task','cirnet-task.exe') -or
         ![IO.File]::Exists($executable)) { throw 'Trusted cirnet-task executable unavailable.' }
@@ -43,25 +41,19 @@ function Read-Engine([string[]]$Arguments, [switch]$AllowUnsupported) {
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.UseShellExecute = $false
-    $source = if ($FixtureMode) { @('--fixture',(Read-LocalPath $options['fixture'])) }
-              else { @('--repo',$Repository,'--rev',$engineRevision) }
+    $source = @('--repo',$Repository,'--rev',$engineRevision)
     foreach ($arg in (@('--json') + $source + $Arguments)) { $start.ArgumentList.Add($arg) }
     $process = Invoke-CirnetControlledProcess -Info $start -TimeoutSeconds 12 -StdoutLimit 1MB -StderrLimit 8192
     if ($process.State -cne 'Finished' -or $process.StdoutOverflow -or $process.StderrOverflow) {
         throw "Task Engine capture unavailable ($($process.State))."
     }
     if ($process.ExitCode -ne 0) {
-        if ($AllowUnsupported -and $process.ExitCode -eq 2) {
-            $failure = try { ConvertFrom-ContinuityJson $process.Stderr -UniqueProperties } catch { $null }
-            if ($failure -and $failure['schemaVersion'] -eq 1 -and
-                $failure['error'] -ceq 'unknown command or arguments (see --help)') { return }
-        }
         throw "Task Engine rejected the selected query (exit $($process.ExitCode))."
     }
     $value = ConvertFrom-ContinuityJson $process.Stdout -UniqueProperties
-    $authority = if ($FixtureMode) { 'synthetic-fixture-only' } else { 'staged-read-only' }
+    $authority = 'staged-read-only'
     if ($value.schemaVersion -ne 1 -or $value.authority -cne $authority -or
-        $value.revision -cnotmatch '^[a-f0-9]{40,64}\z' -or (!$FixtureMode -and $value.revision -cne $engineRevision)) {
+        $value.revision -cnotmatch '^[a-f0-9]{40,64}\z' -or $value.revision -cne $engineRevision) {
         throw 'Unsupported Task Engine schema, authority or revision.'
     }
     $value
@@ -90,29 +82,6 @@ function Get-EngineSection([string]$Id,[string[]]$Arguments) {
     Get-Section $Id { Read-Engine $Arguments }
 }
 
-function Get-EngineSections([string]$Batch, [Collections.IDictionary]$Sections) {
-    try {
-        $response = Read-Engine @($Batch) -AllowUnsupported
-        if ($response -and ($response.result -isnot [Collections.IDictionary] -or
-            @($Sections.Values | Where-Object { !$response.result.Contains($_) }).Count)) {
-            throw 'Task Engine omitted a Dashboard query result.'
-        }
-    } catch {
-        foreach ($name in $Sections.Keys) { @{ id=$name; status='BLOCKED'; reason=$_.Exception.Message } }
-        return
-    }
-    foreach ($name in $Sections.Keys) {
-        $queryName = $Sections[$name]
-        if ($response) {
-            $section = @{} + $response
-            $section.result = $response.result[$queryName]
-            @{ id=$name; status='PASS'; data=$section }
-        } else {
-            Get-EngineSection $name @($queryName)
-        }
-    }
-}
-
 function Get-RecordSource([string]$Identifier) {
     if ($Identifier -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z') { throw 'Invalid managed record identity.' }
     $response = Read-Engine @('record',$Identifier)
@@ -120,7 +89,6 @@ function Get-RecordSource([string]$Identifier) {
     if ($item.id -cne $Identifier -or $item.source.sha256 -cnotmatch '^[a-f0-9]{64}\z' -or
         $item.source.path -cnotmatch '^[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*\z' -or
         $item.source.path -match '(?:^|/)\.\.?(?:/|$)') { throw 'Invalid source identity.' }
-    if ($FixtureMode) { return $response }
     Read-Blob "management/context/$($item.source.path)" $item.source.sha256 $engineRevision
 }
 
@@ -188,11 +156,6 @@ function Read-Execution([string]$Action,[string]$Family,$Task = $null) {
             $arguments.TaskId = $Task.id
             $arguments.ExpectedExecutionSha256 = $Task.executionSha256
         }
-    }
-    if ($Action -eq 'Progress') {
-        $arguments.Engine = $Engine
-        $arguments.Fixture = Read-LocalPath $options['fixture']
-        $arguments.BindingsFile = Read-LocalPath $options['fixtureBindings']
     }
     $response = & (Join-Path $scripts 'task-execution.ps1') @arguments | ConvertFrom-Json -AsHashtable -Depth 42
     if ($response.schemaVersion -ne 1 -or $response.agentFamily -cne $Family -or
@@ -566,22 +529,17 @@ function Read-Document {
 }
 
 try {
-    if ($SkipWorkingPlans -and ($FixtureMode -or $Query -cnotin @('Overview','Evidence'))) {
+    if ($SkipWorkingPlans -and ($Query -cnotin @('Overview','Evidence'))) {
         throw 'Only actual Overview or Evidence queries can reuse a working plan observation.'
     }
     $worktree = Get-ContinuityRepository (Read-LocalPath $Repository)
     $commit = (Invoke-ContinuityGit -Root $Repository -GitArgs @('rev-parse','--verify',"$Revision^{commit}")).Text.Trim()
     if ($commit -cne $Revision) { throw 'Select the exact commit object for the Rules snapshot.' }
-    $expectedGeneration = ''
     if ($Profile) {
         $options = ConvertFrom-ContinuityJson (Read-ContinuityBytes (Read-LocalPath $Profile) 32KB) -UniqueProperties
         if ($options['schemaVersion'] -ne 1) { throw 'Unsupported Dashboard profile schema.' }
     }
-    if ($FixtureMode -and (!$options['fixture'] -or
-        $Query -cnotin @('Overview','Repositories','Roadmap','Tasks','Task','Continuity'))) {
-        throw 'This operation is unavailable in the explicitly selected isolated fixture.'
-    }
-    if (!$FixtureMode -and $Query -cin @('Overview','Tasks','Task','Roadmap')) {
+    if ($Query -cin @('Tasks','Task')) {
         $engineRevision = Resolve-ContextRevision
     }
     $sections = @(switch ($Query) {
@@ -589,42 +547,23 @@ try {
             Get-Section 'Working plans' { Read-WorkingPlans $worktree }
         }
         'Overview' {
-            $overview = @(Get-EngineSections 'dashboard-overview' ([ordered]@{
-                Validation='validate'; Project='project'; Execution='execution'
-            }))
-            $overview[0..1]
-            if (!$FixtureMode) { Get-Section 'Quality verdict' { (Read-Quality Report).result | Select-Object -Property technical,acceptance,candidate } }
-            $overview[2]
-            if (!$FixtureMode -and !$SkipWorkingPlans) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
+            Get-Section 'Quality verdict' { (Read-Quality Report).result | Select-Object -Property technical,acceptance,candidate }
+            if (!$SkipWorkingPlans) { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
         }
         'Repositories' {
-            if ($FixtureMode) { Get-EngineSection 'Bindings' @('bindings') }
-            else {
-                Get-Section 'Selected Rules worktree' {
-                    $local = Read-Repository $Repository
-                    $local.requestedRevision = $Revision
-                    $local.pinnedAtHead = $local.head -ceq $Revision
-                    $local
-                }
+            Get-Section 'Selected Rules worktree' {
+                $local = Read-Repository $Repository
+                $local.requestedRevision = $Revision
+                $local.pinnedAtHead = $local.head -ceq $Revision
+                $local
             }
         }
-        'Roadmap' {
-            Get-EngineSections 'dashboard-roadmap' ([ordered]@{
-                Roadmap='roadmap'; Milestones='milestones'; Specifications='specs'; Plans='plans'
-            })
-        }
+        'Roadmap' { Get-Section 'Working plans' { Read-WorkingPlans $worktree } }
         'Tasks' { Get-EngineSection 'Tasks' @('tasks') }
         'Task' {
             $taskId = $Record
-            if ($FixtureMode) {
-                if ($Record -cnotmatch '^(FIX-[A-Z0-9-]+)@([a-f0-9]{64})\z') {
-                    throw 'Select the task from an exact fixture observation.'
-                }
-                $taskId = $Matches[1]
-                $expectedGeneration = $Matches[2]
-            }
             Get-Section 'Task context' {
-                if ($taskId -cnotmatch '^(NV-[0-9]{3}|FIX-[A-Z0-9-]+)\z') { throw 'Invalid task identity.' }
+                if ($taskId -cnotmatch '^NV-[0-9]{3}\z') { throw 'Invalid task identity.' }
                 $response = Read-Engine @('context',$taskId)
                 if ($response.result.task.id -cne $taskId) { throw 'Task response disagrees with selection.' }
                 $response
@@ -644,14 +583,8 @@ try {
         'Agents' {
             Get-Section 'Codex' { Read-Execution Providers 'codex' }
             Get-Section 'Claude Code' { Read-Execution Providers 'claude-code' }
-            Get-Section 'Handoff' {
-                if ((Resolve-ContextRevision) -ceq $Revision) { Read-Execution Handoff 'codex' }
-            }
         }
-        'Continuity' {
-            if ($FixtureMode) { Get-Section 'Fixture progress' { Read-Execution Progress 'codex' } }
-            else { Get-Section 'Task Continuity' { Read-Continuity } }
-        }
+        'Continuity' { Get-Section 'Task Continuity' { Read-Continuity } }
         'Quality' {
             Get-Section 'Tools' { Read-Quality Tools }
             Get-Section 'Impact plan' { Read-Quality Plan }
@@ -692,20 +625,10 @@ try {
         'Document' { Get-Section 'Committed document' { Read-Document } }
         'SearchDocuments' { Get-Section 'Searchable documents' { Read-SearchDocuments } }
     })
-    if ($FixtureMode) {
-        $generations = @($sections | Where-Object status -CEQ 'PASS' | ForEach-Object {
-            $data = $_.data
-            if ($data['revision']) { $data['revision'] }
-            elseif ($data['managementRevision']) { $data['managementRevision'] }
-        } | Sort-Object -Unique)
-        if ($generations.Count -gt 1 -or ($expectedGeneration -and $generations.Count -and $generations[0] -cne $expectedGeneration)) {
-            throw 'The fixture generation changed. Refresh the selected view.'
-        }
-    }
 } catch {
     $sections = @(@{id=$Query;status='BLOCKED';reason=$_.Exception.Message})
 }
-$result = @{ schemaVersion=1; repository=$Repository; revision=$Revision; mode=$mode; query=$Query;
+$result = @{ schemaVersion=1; repository=$Repository; revision=$Revision; mode='actual'; query=$Query;
     record=$Record; observedUtc=[DateTime]::UtcNow.ToString('o'); sections=$sections }
 [Console]::OutputEncoding = $encoding
 $json = ConvertTo-Json -InputObject $result -Depth 48 -Compress

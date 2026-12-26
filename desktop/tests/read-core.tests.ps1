@@ -25,8 +25,16 @@ function Read-Dashboard([string]$Query, [string]$Record = '', [string]$SourceRev
 }
 
 $overview = Read-Dashboard Overview
-$validation = $overview | Where-Object id -CEQ 'Validation'
-if ($validation.status -cne 'PASS' -or $validation.data.result.taskCount -lt 1) { throw 'Actual task summary missing.' }
+if (($overview | Where-Object id -CEQ 'Working plans').status -cne 'PASS' -or
+    ($overview | Where-Object { $_.id -cin @('Validation','Project','Execution') })) {
+    throw 'Current overview must use the working ledger without historical task execution.'
+}
+$roadmap = Read-Dashboard Roadmap
+if ($roadmap.id -cne 'Working plans' -or $roadmap.status -cne 'PASS') { throw 'Current roadmap did not use the ledger.' }
+if (!(Read-Dashboard Quality | Where-Object id -CEQ 'Tools') -or
+    !(Read-Dashboard Benchmark | Where-Object id -CEQ 'Benchmark evidence')) {
+    throw 'The independent quality and benchmark routes were lost.'
+}
 $task = Read-Dashboard Task NV-010
 if ($task[0].data.result.task.id -cne 'NV-010' -or $task[1].data.text -notmatch 'Acceptance criteria') {
     throw 'Pinned task detail or verified source content missing.'

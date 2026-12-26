@@ -20,8 +20,6 @@ param(
     [string]$AgentSummarySha256,
     [string]$AgentEvidenceIndexSha256,
     [string]$AgentQualityReportSha256,
-    [string]$ProgressFixture,
-    [string]$ProgressBindingsFile,
     [ValidateSet('codex','claude-code')][string]$AgentFamily='codex',
     [string]$ManagementRevision,
     [string]$ManagementRepository,
@@ -120,13 +118,6 @@ function Read-QualityDomains {
 }
 
 function Read-QualityContexts {
-    $progress = if ($ProgressFixture -or $ProgressBindingsFile) {
-        if (!$ProgressFixture -or !$ProgressBindingsFile) { throw 'Supply the Phase 4 fixture and its binding manifest together.' }
-        $view = Get-CirnetQualityJson $shell $rules @('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'task-execution.ps1'),
-            '-Action','Progress','-Engine',$enginePath,'-Fixture',$ProgressFixture,'-BindingsFile',$ProgressBindingsFile,'-AgentFamily',$AgentFamily)
-        if ($view.schemaVersion -ne 1 -or !$view.result.Contains('tasks')) { throw 'Invalid existing execution progress model.' }
-        $view
-    }
     $task = if ($ManagementRevision -or ($TaskId -and !$ClaimResultPath)) {
         if (!$TaskId -or $ManagementRevision -cnotmatch '^[a-f0-9]{40}$') { throw 'Supply an exact staged management revision and Task ID.' }
         $management = if ($ManagementRepository) { Resolve-CirnetRoot -Path $ManagementRepository } else { $rules }
@@ -138,7 +129,7 @@ function Read-QualityContexts {
         }
         $context
     }
-    @{progress=$progress;task=$task}
+    @{task=$task}
 }
 
 function Read-QualityClaim {
@@ -284,7 +275,7 @@ function Invoke-QualityAction {
             readyForOwnerAcceptance=$false
             ownerAccepted=$false
         }
-        executionProgress=$contexts.progress
+        executionProgress=$null
         domains=@{
             testingAndCodeQuality=@{checks=$rows;normalized=if ($Tool -or $ArtifactPath) { Get-NormalizedArtifact };verifiedClaim=$claim}
             softwarePerformance=$domains.software
