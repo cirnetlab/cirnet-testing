@@ -5,9 +5,11 @@
 Use the [repository routing table](../references/architecture-routing.md) to find
 the owner and relevant architecture. Read the English sections that govern the
 change and the owner's current instructions, contracts, artifacts and tests.
-Use an approved checkout or a pinned artifact with verifiable provenance. An
-installed agent bundle supplies navigation. Read architecture from that checkout
-or artifact as needed.
+Use an approved checkout or a pinned artifact with verifiable provenance.
+Resolve owner checkouts and exact historical objects through
+[local reference resolution](../docs/development-management.md#resolve-local-references).
+An installed agent bundle supplies navigation. Read architecture from the
+selected checkout or artifact as needed.
 
 | Scope | Authority |
 | --- | --- |

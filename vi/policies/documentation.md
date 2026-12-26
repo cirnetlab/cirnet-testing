@@ -88,11 +88,24 @@ và tiếp tục phần độc lập được phép. Build pass không thay th�
 
 ## Liên kết và changelog
 
-Dùng đường dẫn Markdown tương đối cho tài liệu hiện hành trong cùng repo.
-Dùng liên kết GitHub HTTPS chính thức cho hướng dẫn giữa các repo và permalink
-ghim commit cho bằng chứng lịch sử hoặc bản chụp cần đúng revision. Xác minh
-đường dẫn, chữ hoa thường, revision và fragment. Đọc ngữ cảnh bắt buộc khi
-ngoại tuyến từ checkout đã duyệt hoặc artifact đã kiểm chứng.
+- **Ưu tiên cục bộ.** Đọc mã nguồn và hướng dẫn từ checkout cục bộ đã duyệt.
+  Báo rõ khi thiếu checkout, tệp, đối tượng Git hoặc khi revision không tương thích.
+- **Ưu tiên đường dẫn tương đối.** Dùng liên kết Markdown tương đối trong cùng
+  kho. Với bộ chọn nguồn và hướng dẫn nằm ngoài gói Skill, dùng đường dẫn
+  tương đối từ gốc kho. Kiểm tra tên, chữ hoa thường và fragment của tiêu đề.
+- **Phân giải qua danh mục kho mã.** Xác định kho khác bằng danh tính chuẩn và
+  đường dẫn tương đối từ gốc kho đó. Chọn và xác minh checkout trong
+  [Danh mục kho mã](../docs/development-management.md#phân-giải-tham-chiếu-cục-bộ).
+  Dùng [CIRNET Storage](../docs/distribution.md#dùng-lại-phiên-artifact-của-task)
+  để phân giải checkpoint, nhật ký, báo cáo, bằng chứng và đầu ra build.
+- **Ghim revision của bằng chứng.** Giữ nguyên SHA commit đầy đủ, đường dẫn gốc,
+  nguồn gốc và mã băm đã ghi. Đọc đối tượng cục bộ với Git transport bị tắt.
+  Pin bị thiếu vẫn không khả dụng cho đến khi checkout đã được cấp quyền hoặc
+  artifact đã kiểm chứng cung cấp được đối tượng.
+- **Giảm phụ thuộc GitHub.** Giữ liên kết tài liệu công khai, bản phát hành,
+  danh tính upstream, trích dẫn giấy phép, pin phụ thuộc, tham chiếu CI/CD
+  và permalink lịch sử khi cần. Trong quá trình phát triển, phân giải permalink
+  lịch sử theo chủ sở hữu, commit và đường dẫn đã ghi.
 
 Duy trì mỗi changelog tiếng Anh theo một phiên bản chính trong `docs/changelogs/`.
 Dùng `CHANGELOG.md` ở thư mục gốc và chỉ mục của thư mục changelog để điều hướng.
@@ -140,4 +153,4 @@ metadata của nó.
   tạo cây song ngữ hoặc sửa repository khác.
 
 <!-- source: en/policies/documentation.md -->
-<!-- source-sha256: fbb14efd2556af62eb39c3626bdcb1fad081966762297c2e635777b2a4a41126 -->
+<!-- source-sha256: 9a1c2a28a48cb5ea804cbd92fe794f01e72d586c24ffcb689f42902b19167bc8 -->

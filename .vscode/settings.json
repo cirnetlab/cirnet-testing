@@ -1,3 +1,3 @@
 {
-    "cmake.sourceDirectory": "E:/ALL_PROJECTS/LUAN_VAN_TOT_NGHIEP/REPO/cirnet-testing/desktop"
+    "cmake.sourceDirectory": "${workspaceFolder}/desktop"
 }

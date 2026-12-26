@@ -58,7 +58,7 @@ pub(super) fn check_link(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn check_github_link(destination: &str) -> Result<(), String> {
+pub(super) fn check_github_link(destination: &str, prefer_local: bool) -> Result<(), String> {
     let url = destination.split(['?', '#']).next().unwrap_or("");
     let url = percent_decode(url);
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -71,9 +71,9 @@ pub(super) fn check_github_link(destination: &str) -> Result<(), String> {
         return Ok(());
     };
     let normalized_path = path.to_ascii_lowercase();
-    let known_architecture_link = |repo: &str| {
+    let source_link = |repo: &str| {
         if host.eq_ignore_ascii_case("github.com") {
-            ["blob", "tree"]
+            ["blob", "tree", "raw", "blame"]
                 .into_iter()
                 .find_map(|kind| normalized_path.strip_prefix(&format!("cirnetlab/{repo}/{kind}/")))
         } else if host.eq_ignore_ascii_case("raw.githubusercontent.com") {
@@ -85,7 +85,7 @@ pub(super) fn check_github_link(destination: &str) -> Result<(), String> {
     let is_pinned =
         |revision: &str| revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit());
     if let Some((revision, file)) =
-        known_architecture_link("cirnet-remote").and_then(|rest| rest.split_once("/docs/"))
+        source_link("cirnet-remote").and_then(|rest| rest.split_once("/docs/"))
     {
         if !is_pinned(revision) && !file.contains('/') {
             if let Some(source) = source_of_same_name(Path::new(file)) {
@@ -95,8 +95,8 @@ pub(super) fn check_github_link(destination: &str) -> Result<(), String> {
             }
         }
     }
-    if let Some((revision, file)) = known_architecture_link("about-cirnetlab")
-        .and_then(|rest| rest.split_once("/architecture cirnetlab/"))
+    if let Some((revision, file)) =
+        source_link("about-cirnetlab").and_then(|rest| rest.split_once("/architecture cirnetlab/"))
     {
         if !is_pinned(revision) {
             if let Some(source) = source_of_same_name(Path::new(file)) {
@@ -106,13 +106,20 @@ pub(super) fn check_github_link(destination: &str) -> Result<(), String> {
             }
         }
     }
-    if let Some((_, suffix)) = ["cirnet-testing", "cirnet-rules"]
+    if let Some(source) = ["cirnet-testing", "cirnet-rules"]
         .into_iter()
-        .find_map(known_architecture_link)
-        .and_then(|rest| rest.split_once("/docs/"))
+        .find_map(source_link)
     {
-        if let Ok(target) = link_target(Path::new(""), &format!("docs/{suffix}")) {
-            check_link(&target)?;
+        if let Some((_, suffix)) = source.split_once("/docs/") {
+            if let Ok(target) = link_target(Path::new(""), &format!("docs/{suffix}")) {
+                check_link(&target)?;
+            }
+        }
+        let revision = source.split('/').next().unwrap_or("");
+        if prefer_local && !is_pinned(revision) {
+            return Err(
+                "current cirnet-testing source link must use a relative source reference".into(),
+            );
         }
     }
     Ok(())

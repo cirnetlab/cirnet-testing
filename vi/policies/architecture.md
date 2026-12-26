@@ -5,8 +5,10 @@
 Dùng [bảng định tuyến repository](../references/architecture-routing.md) để tìm
 repo sở hữu và kiến trúc liên quan. Đọc các mục tiếng Anh chi phối thay đổi cùng
 chỉ dẫn, hợp đồng, artifact và kiểm thử hiện hành của repo sở hữu. Dùng checkout
-được phép hoặc artifact đã ghim và có thể xác minh nguồn gốc. Bộ cài agent cung
-cấp chỉ dẫn tra cứu. Đọc kiến trúc từ checkout hoặc artifact đó khi cần.
+được phép hoặc artifact đã ghim và có thể xác minh nguồn gốc. Dùng
+[phân giải tham chiếu cục bộ](../docs/development-management.md#phân-giải-tham-chiếu-cục-bộ)
+để tìm checkout của chủ sở hữu và đúng đối tượng lịch sử. Bộ cài agent cung
+cấp chỉ dẫn tra cứu. Đọc kiến trúc từ checkout hoặc artifact đã chọn khi cần.
 
 | Phạm vi | Nguồn có thẩm quyền |
 | --- | --- |
@@ -90,4 +92,4 @@ Phân biệt các quyết định trên với trạng thái triển khai đã qu
 cứu ban đầu và xác minh trạng thái hiện tại từ checkout repo sở hữu và bộ đã chọn.
 
 <!-- source: en/policies/architecture.md -->
-<!-- source-sha256: 5a8224ff1044d9b0bd89bd9a7e9d625f3117bbfff0a1c83edb7ac03c9e1b12e6 -->
+<!-- source-sha256: ec4426b0e5d328be2c1f780e1efc4947d2410e914e412f860a52484aa81b8755 -->

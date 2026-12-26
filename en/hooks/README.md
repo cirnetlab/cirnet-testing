@@ -34,7 +34,8 @@ build output in ignored `target/` by default. Tests write fixtures only under
 this repo's ignored `.superpowers/bilingual-tests/`.
 
 The check covers paired paths, translation source/hash freshness, UTF-8/LF,
-whitespace, local Markdown links/fragments, the root baseline mirror, Claude
+whitespace, portable Markdown paths and exact local targets and fragments, the
+root baseline mirror, Claude
 adapter, toolkit version agreement and discovered English skill definitions.
 It also validates the six architecture snapshots against
 [the source manifest](../../docs/architecture-sources.tsv) and checks EN/VI
@@ -69,10 +70,12 @@ its full Rules, Skills, version and architecture checks.
 
 The toolkit and product modes validate the shared English changelog index and
 major files when present. The toolkit also matches its latest entry to
-`VERSION`. The offline checker detects retired Remote architecture branch
-links and permits full-commit historical references. Verify the existence of
-GitHub paths and revisions separately. Review changelog prose and translation
-equivalence during review.
+`VERSION`. The offline checker detects retired Remote architecture branch links and
+rejects mutable GitHub source links to the toolkit from its active docs.
+Public GitHub endpoints and full-commit historical links are allowed.
+Verify historical objects, fragments and cross-repository paths from their
+[local sources](../docs/development-management.md#resolve-local-references).
+Review changelog prose and translation equivalence during review.
 
 ## Review new Markdown
 

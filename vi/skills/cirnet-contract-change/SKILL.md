@@ -7,7 +7,7 @@ description: Dùng khi đổi schema chuẩn, serialization, protocol hoặc ABI
 
 Dùng cho thay đổi dữ liệu hoặc wire của producer. Dùng API compatibility cho semantics operation HTTP.
 
-Áp dụng [chính sách ngừng hỗ trợ nội bộ trước phát hành](https://github.com/cirnetlab/cirnet-testing/blob/master/vi/docs/compatibility.md) khi chủ sở hữu chọn một phiên bản thay thế. Giữ cấu trúc chuẩn và các khả năng cần thiết. Kiểm thử việc từ chối qua reader và bộ chọn đã ngừng hỗ trợ.
+Áp dụng chính sách ngừng hỗ trợ nội bộ trước phát hành tại `vi/docs/compatibility.md` trong checkout `cirnet-testing` đã duyệt khi chủ sở hữu chọn một phiên bản thay thế. Giữ cấu trúc chuẩn và các khả năng cần thiết. Kiểm thử việc từ chối qua reader và bộ chọn đã ngừng hỗ trợ.
 
 Tối thiểu cần: Nguồn chuẩn và owner, định dạng hiện tại và đề xuất, reader/writer được chọn và lệnh codegen.
 
@@ -23,4 +23,4 @@ Báo revision contract, output sinh tự động, các chiều đã so, kết qu
 Ví dụ: Giá trị enum mới tới reader cũ nghiêm ngặt. Kiểm tra luồng fallback/từ chối thật trước khi đổi phiên bản producer.
 
 <!-- source: en/skills/cirnet-contract-change/SKILL.md -->
-<!-- source-sha256: 263a27d4202c2019f5afca7b5b2a1e775cee61c2096ba1052a8f25186866cbe2 -->
+<!-- source-sha256: 43b6746b5cdec6a18f58dfa887f95dc979b0bf2501c707058079b64299bbd9b5 -->

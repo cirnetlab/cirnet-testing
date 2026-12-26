@@ -58,8 +58,10 @@ Chỉ tạo nhóm khi công việc cần đến. Dùng tên mô tả hành vi ho
 và theo quy ước ngôn ngữ, framework tại repo. Giữ một tài liệu chuẩn cho
 mỗi mục đích. Dùng Task Continuity cho hồ sơ tác vụ tạm thời và giữ kế hoạch,
 đặc tả có giá trị lâu dài trong repo sở hữu. Theo
-[vòng đời tài liệu](../policies/documentation.md) và dùng bên sinh có
-thẩm quyền để tạo lại đầu ra dẫn xuất.
+[vòng đời tài liệu](../policies/documentation.md#vòng-đời-tài-liệu).
+Dùng [tham chiếu nguồn linh hoạt](../policies/documentation.md#liên-kết-và-changelog)
+trong tài liệu, script và cấu hình dùng chung. Phân giải đầu ra runtime qua
+cơ chế lưu trữ của bên sở hữu. Tạo lại đầu ra dẫn xuất qua bên sinh có thẩm quyền.
 
 ## Tìm trước khi tạo
 
@@ -151,4 +153,4 @@ Dùng [Skill cấu trúc repository](../skills/cirnet-repository-structure/SKILL
 cho quy trình rà soát và kiểm chứng.
 
 <!-- source: en/rules/repository-organization.md -->
-<!-- source-sha256: d6ce915d027f1426017d0f30c90e520addbfe8160ba785696d7e4be4b770f877 -->
+<!-- source-sha256: 1431bcce31f193a67cde0365cf70bb146ae666c8a2a1553d0c698e22cf7a0502 -->

@@ -1446,6 +1446,78 @@ fn code_and_external_links_are_ignored() {
 }
 
 #[test]
+fn current_toolkit_source_links_must_be_relative() {
+    let fixture = architecture_fixture();
+    for target in [
+        "https://github.com/cirnetlab/cirnet-testing/blob/master/en/guide.md",
+        "https://github.com/CIRNETLAB/cirnet-rules/tree/main/en",
+        "https://raw.githubusercontent.com/cirnetlab/cirnet-testing/refs/heads/main/en/guide.md",
+    ] {
+        fixture.write("README.md", format!("[Current source]({target})\n"));
+        let report = fixture.check(1);
+        assert!(
+            report.contains("use a relative source reference"),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn public_upstream_and_pinned_historical_github_links_remain_valid() {
+    let fixture = architecture_fixture();
+    let revision = "ca839dd895c4bb4e7c19d8577424cab45b54c2b9";
+    fixture.write(
+        "README.md",
+        format!(
+            "[Source](en/guide.md#first-heading)\n\
+             [Retired report](https://github.com/cirnetlab/cirnet-testing/blob/{revision}/reports/old.md#evidence)\n\
+             [Archived source](https://raw.githubusercontent.com/cirnetlab/cirnet-rules/{revision}/reports/old.md)\n\
+             [Upstream](https://github.com/cirnetlab/cirnet-testing)\n\
+             [Releases](https://github.com/cirnetlab/cirnet-testing/releases)\n\
+             [Issue](https://github.com/cirnetlab/cirnet-testing/issues/1)\n\
+             [CI](https://github.com/cirnetlab/cirnet-testing/actions/workflows/check.yml)\n\
+             [External project](https://github.com/example/project/blob/main/LICENSE)\n"
+        ),
+    );
+    fixture.check(0);
+}
+
+#[test]
+fn machine_specific_and_nonportable_document_links_are_rejected() {
+    let fixture = Fixture::new();
+    for target in [
+        "C:/checkout/en/guide.md",
+        "C:guide.md",
+        "%43%3A/checkout/guide.md",
+        "file:///checkout/guide.md",
+        "//server/share/guide.md",
+        "/en/guide.md",
+        "en%5cguide.md",
+        "en/CON.md",
+    ] {
+        fixture.write("README.md", format!("[Source]({target})\n"));
+        let report = fixture.check(1);
+        assert!(
+            report.contains("relative") || report.contains("reserved"),
+            "{target}: {report}"
+        );
+    }
+}
+
+#[test]
+fn local_document_targets_require_exact_case_and_heading() {
+    let fixture = Fixture::new();
+    for (target, reason) in [
+        ("en/Guide.md", "specified spelling and case"),
+        ("en/missing.md", "target does not exist"),
+        ("en/guide.md#missing", "heading fragment does not exist"),
+    ] {
+        fixture.write("README.md", format!("[Source]({target})\n"));
+        assert!(fixture.check(1).contains(reason), "{target}");
+    }
+}
+
+#[test]
 fn directory_and_non_markdown_targets_exist() {
     let fixture = Fixture::new();
     fixture.write("asset.txt", "Asset\n");

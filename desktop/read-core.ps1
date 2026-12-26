@@ -406,7 +406,7 @@ function Resolve-ReferenceDocument([string]$Id) {
     }
     if (!(Test-ReferencePath $path)) { throw 'Reference is outside the approved documentation scope.' }
     $row = Read-TechnicalReferences @($path) | Where-Object { $_.path -ceq $path -and $_.id -ceq $Id } | Select-Object -First 1
-    if (!$row) { throw 'Reference is unavailable at the selected revision.' }
+    if (!$row) { throw "Reference '$path' is unavailable at local revision '$Revision'." }
     $row.path
 }
 
@@ -533,8 +533,10 @@ try {
         throw 'Only actual Overview or Evidence queries can reuse a working plan observation.'
     }
     $worktree = Get-ContinuityRepository (Read-LocalPath $Repository)
-    $commit = (Invoke-ContinuityGit -Root $Repository -GitArgs @('rev-parse','--verify',"$Revision^{commit}")).Text.Trim()
-    if ($commit -cne $Revision) { throw 'Select the exact commit object for the Rules snapshot.' }
+    $commit = Invoke-ContinuityGit $Repository @('rev-parse','--verify','--quiet',"$Revision^{commit}") @(0,1)
+    if ($commit.Code -ne 0 -or $commit.Text.Trim() -cne $Revision) {
+        throw "Exact commit '$Revision' is unavailable in the selected local checkout."
+    }
     if ($Profile) {
         $options = ConvertFrom-ContinuityJson (Read-ContinuityBytes (Read-LocalPath $Profile) 32KB) -UniqueProperties
         if ($options['schemaVersion'] -ne 1) { throw 'Unsupported Dashboard profile schema.' }

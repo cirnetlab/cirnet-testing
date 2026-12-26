@@ -160,7 +160,10 @@ fn link_target(source: &Path, name: &str) -> Result<PathBuf, String> {
     };
     for part in Path::new(name).components() {
         match part {
-            Component::Normal(name) => target.push(name),
+            Component::Normal(name) if portable_component(&name.to_string_lossy()) => {
+                target.push(name)
+            }
+            Component::Normal(_) => return Err("invalid or reserved path component".into()),
             Component::CurDir => {}
             Component::ParentDir if target.pop() => {}
             _ => return Err("target leaves selected root".into()),
@@ -694,22 +697,37 @@ impl Checker {
         skill_root: Option<&Path>,
     ) -> Result<Option<PathBuf>, String> {
         let destination = destination.trim_matches(['<', '>']);
-        if skill_root.map_or_else(|| external(destination), |_| skill_citation(destination)) {
-            architecture::check_github_link(destination)?;
-            return Ok(None);
-        }
         let (url, fragment) = destination.split_once('#').unwrap_or((destination, ""));
         let path = url.split_once('?').map_or(url, |(path, _)| path);
         let name = percent_decode(path);
+        let prefer_local = !self.product && !architecture::is_snapshot(source);
+        if skill_root.is_none() {
+            let file_path = name.split_once(':').is_some_and(|(scheme, _)| {
+                scheme.eq_ignore_ascii_case("file")
+                    || (scheme.len() == 1 && scheme.as_bytes()[0].is_ascii_alphabetic())
+            });
+            if file_path
+                || name.starts_with("//")
+                || name.contains('\\')
+                || (prefer_local && name.starts_with('/'))
+            {
+                return Err(
+                    "use a relative path with forward slashes or an explicit external URL".into(),
+                );
+            }
+        }
+        if skill_root.map_or_else(|| external(destination), |_| skill_citation(destination)) {
+            architecture::check_github_link(destination, prefer_local)?;
+            return Ok(None);
+        }
         let target = if let Some(root) = skill_root {
             skill_target(source, root, &name)?
         } else {
-            link_target(source, &name.replace('\\', "/"))?
+            link_target(source, &name)?
         };
         architecture::check_link(&target)?;
         let snapshot = architecture::is_snapshot(&target);
-        let metadata =
-            self.path_metadata(&target, self.product || skill_root.is_some() || snapshot)?;
+        let metadata = self.path_metadata(&target, true)?;
         if skill_root.is_some() && !metadata.is_file() {
             return Err("expected a regular resource file".into());
         }

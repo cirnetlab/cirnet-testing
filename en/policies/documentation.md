@@ -91,11 +91,24 @@ substitute for required documentation updates.
 
 ## Links and changelogs
 
-Link to current documents in the same repository with relative Markdown
-paths. Use canonical GitHub HTTPS links for current cross-repository guidance
-and commit-pinned permalinks for exact historical evidence or snapshots.
-Verify the target path, case, revision and fragment. Read required offline
-context from an approved checkout or a verified artifact.
+- **Local-First.** Read source and guidance from the approved local checkout.
+  Report a missing checkout, file, Git object or incompatible revision.
+- **Relative-Path-First.** Use relative Markdown links within a repository.
+  Use repository-relative paths for source selectors and guidance outside a
+  packaged Skill. Check spelling, case and heading fragments.
+- **Registry-Based Resolution.** Identify another repository by its canonical
+  identity and the file's repository-relative path. Select and verify its
+  checkout in the [Repository Registry](../docs/development-management.md#resolve-local-references).
+  Resolve checkpoints, logs, reports, evidence and build outputs with
+  [CIRNET Storage](../docs/distribution.md#reuse-a-tasks-artifact-session).
+- **Revision-Pinned Evidence.** Preserve the exact commit SHA, original path,
+  provenance and any recorded digest. Read the object locally with Git
+  transports disabled. A missing pin remains unavailable until the authorized
+  checkout or verified artifact can supply it.
+- **GitHub-Minimal.** Keep public documentation and release links, upstream
+  identities, license citations, dependency pins, CI/CD references and
+  historical permalinks where they serve those purposes. For development,
+  resolve a historical permalink using its recorded owner, commit and path.
 
 Maintain one English changelog per major version under `docs/changelogs/`.
 Use the root `CHANGELOG.md` and the directory index for navigation. Keep

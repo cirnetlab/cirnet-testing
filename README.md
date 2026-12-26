@@ -38,5 +38,7 @@ kiểm chứng các ca đã chọn trong một phiên. Các phép so sánh lịc
 được tái lập từ revision đã pin.
 
 [Historical Governance branch](https://github.com/cirnetlab/cirnet-testing/tree/646afa38516bbfd276b0aecb7a138ab427df5fa9)
+· [Read pinned sources locally](en/docs/development-management.md#resolve-local-references)
+· [Đọc nguồn đã ghim tại máy](vi/docs/development-management.md#phân-giải-tham-chiếu-cục-bộ)
 
 [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

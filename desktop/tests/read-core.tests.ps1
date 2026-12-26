@@ -205,9 +205,16 @@ try {
         ($after.data | Where-Object id -CEQ $readmeId)) {
         throw 'Addition, removal or bilingual pairing did not follow the pinned revision.'
     }
-    if ((Read-FixtureReference $new Document $readmeId).status -cne 'BLOCKED' -or
+    $missing = Read-FixtureReference $new Document $readmeId
+    if ($missing.status -cne 'BLOCKED' -or $missing.reason -cnotlike "*$new*" -or
+        $missing.reason -cnotlike '*en/skills/cirnet-example/references/README.md*' -or
         (Read-FixtureReference $old Document $readmeId).status -cne 'PASS') {
-        throw 'Reference lookups leaked between pinned revisions.'
+        throw 'A missing path did not identify its revision or reference lookups leaked between pins.'
+    }
+    $absentRevision = '0' * 40
+    $unavailable = Read-FixtureReference $absentRevision Document $readmeId
+    if ($unavailable.status -cne 'BLOCKED' -or $unavailable.reason -cnotlike "*$absentRevision*local checkout*") {
+        throw 'An unavailable commit did not produce an explicit local revision diagnostic.'
     }
 } finally {
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())

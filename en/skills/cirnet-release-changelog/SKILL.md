@@ -8,7 +8,7 @@ description: Use when proposing a version or preparing changelog, upgrade and ro
 Use for release preparation. Use implementation when the task only changes
 code. Publication requires its own authorization.
 
-Under [internal prerelease retirement](https://github.com/cirnetlab/cirnet-testing/blob/master/en/docs/compatibility.md), record the owner decision, canonical selections, retired runtime behavior and separately authorized data recovery. Apply the existing compatibility policy to published external releases.
+For internal prerelease retirement, use `en/docs/compatibility.md` from the approved `cirnet-testing` checkout and record the owner decision, canonical selections, retired runtime behavior and separately authorized data recovery. Apply the existing compatibility policy to published external releases.
 
 Minimum inputs: Last published version, owner policy, user-visible changes, tested artifacts and open limitations.
 

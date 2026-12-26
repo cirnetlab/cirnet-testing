@@ -28,8 +28,9 @@ Dùng chính sách tài liệu của repository cho phạm vi bị ảnh hưởn
    đích, phần trùng, liên kết và độ mới của bản dịch. Rà soát đề xuất trùng
    lặp rồi báo các cặp đã đổi, quyết định và giới hạn kiểm chứng.
 
-Dùng liên kết Markdown tương đối trong cùng repo. Dùng URL GitHub HTTPS chính
-thức giữa các repo và ghim commit cho bằng chứng lịch sử. Duy trì changelog và
+Áp dụng chính sách ưu tiên tham chiếu cục bộ tại `vi/policies/documentation.md`
+trong checkout `cirnet-testing` đã duyệt. Kiểm tra đích cục bộ và liên kết giữa
+các kho. Giữ pin commit, đường dẫn và mã băm lịch sử. Duy trì changelog và
 chỉ mục dùng chung bằng tiếng Anh. Soát bản dịch hiện có và đưa các dữ kiện
 phát hành riêng vào nội dung tiếng Anh.
 
@@ -39,4 +40,4 @@ trong `docs/architecture-sources.tsv`. Rà soát các bản có nội dung khác
 và giữ lịch sử khi đề xuất thay liên kết.
 
 <!-- source: en/skills/cirnet-documentation-sync/SKILL.md -->
-<!-- source-sha256: 3fe88d18258be7e1660852636fd92944e0e442586fd9842a994fd526830c4b4f -->
+<!-- source-sha256: 51dde811cc326e1053a8cdffbcf3d5b35475946c362e13e8c493e6cb2a4a627e -->

@@ -58,8 +58,11 @@ Create categories when work requires them. Use names that describe behavior or
 responsibility and follow local language and framework conventions. Keep one
 canonical document per purpose. Use Task Continuity for temporary task records
 and preserve plans and specifications with durable value in the owning repository.
-Follow the [documentation lifecycle](../policies/documentation.md#documentation-lifecycle)
-and regenerate derived outputs through their authoritative producer.
+Follow the [documentation lifecycle](../policies/documentation.md#documentation-lifecycle).
+Use [portable source references](../policies/documentation.md#links-and-changelogs)
+in shared documentation, scripts and configuration. Resolve runtime output
+through the owning storage mechanism. Regenerate derived outputs through their
+authoritative producer.
 
 ## Search before creating
 

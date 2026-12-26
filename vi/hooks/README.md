@@ -33,7 +33,8 @@ Cargo ghi đầu ra build vào `target/` đã được ignore. Các bài kiểm 
 fixture dưới `.superpowers/bilingual-tests/` đã được ignore của repo này.
 
 Kiểm tra bao gồm cặp đường dẫn, nguồn/hash bản dịch còn khớp, UTF-8/LF,
-whitespace, link/fragment Markdown local, bản baseline root, adapter Claude,
+whitespace, đường dẫn Markdown portable, đích và fragment cục bộ chính xác,
+bản baseline root, adapter Claude,
 sự thống nhất phiên bản toolkit và skill tiếng Anh được khám phá tự động.
 Checker còn đối chiếu sáu bản chụp kiến trúc với
 [manifest nguồn](../../docs/architecture-sources.tsv) và kiểm tra
@@ -69,9 +70,11 @@ bản và kiến trúc.
 Chế độ toolkit và sản phẩm kiểm tra chỉ mục changelog tiếng Anh dùng chung và
 các tệp major khi có. Toolkit còn đối chiếu mục mới nhất với `VERSION`.
 Checker ngoại tuyến phát hiện liên kết theo nhánh tới kiến trúc đã xóa khỏi
-Remote và chấp nhận tham chiếu lịch sử ghim commit đầy đủ. Kiểm tra riêng sự
-tồn tại của đường dẫn và revision GitHub. Soát ngôn ngữ changelog và ý nghĩa
-tương đương của bản dịch khi review.
+Remote và từ chối liên kết GitHub trỏ tới nguồn toolkit có thể thay đổi trong
+tài liệu hiện hành. Checker chấp nhận đích GitHub công khai và liên kết lịch
+sử ghim commit đầy đủ. Xác minh đối tượng lịch sử, fragment và đường dẫn
+liên repo từ [nguồn cục bộ](../docs/development-management.md#phân-giải-tham-chiếu-cục-bộ).
+Soát ngôn ngữ changelog và ý nghĩa tương đương của bản dịch khi review.
 
 ## Rà soát Markdown mới
 
@@ -140,4 +143,4 @@ entrypoint của common-rules. Kiểm tra sản phẩm và bộ cấp phát outp
 Xem [chính sách tài liệu](../policies/documentation.md) về nghĩa vụ cập nhật.
 
 <!-- source: en/hooks/README.md -->
-<!-- source-sha256: 35128f96881e41e58c09b4b8fec1edc12216eabc7d42458bdf2bcf71569de62b -->
+<!-- source-sha256: a2f1c8774b14868f12ea7e31911200eeeeb596da01654794d1e88e0119d3ee76 -->

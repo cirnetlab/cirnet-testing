@@ -255,6 +255,39 @@ table header. **Alt+C** opens the same menu when the table has focus.
 Column order, width and visibility are saved locally. Task and document
 filters are restored when reopening their views.
 
+## Resolve local references
+
+For another CIRNET repository, select its canonical identity in
+**Repositories** and confirm **Binding ready**. Use the listed **Local
+checkout** and append the repository-relative path from the reference.
+Check the spelling and case. If the reference specifies a commit, match it
+against the binding or check that exact Git object in the verified checkout.
+A missing binding, path or commit is a blocker. A different revision cannot
+supply the cited evidence.
+
+A historical GitHub permalink records the owner, full SHA, original path
+and any fragment. Retrieve its source from the verified local checkout.
+In PowerShell, run this from the approved `cirnet-testing` checkout after
+setting `$checkout` from the Registry, `$revision` to the full commit SHA,
+and `$relativePath` to the original Git path without the fragment.
+
+```powershell
+Import-Module ./scripts/continuity/Repository.psm1
+$repository = Get-ContinuityRepository $checkout
+$pin = Invoke-ContinuityGit $repository.root @('rev-parse', '--verify', '--quiet', "${revision}^{commit}") @(0,1)
+if ($pin.Code -ne 0 -or $pin.Text.Trim() -cne $revision) {
+    throw "Exact commit '$revision' is unavailable in the local checkout."
+}
+$blob = Invoke-ContinuityGit $repository.root @('cat-file', 'blob', "${revision}:$relativePath") -RawOutput
+```
+
+This reads committed bytes with network transports and lazy fetching disabled.
+Check any recorded artifact digest against `$blob.Bytes` and locate the cited
+heading in the retrieved Markdown. For a tree permalink, inspect the same
+commit with `ls-tree`. Record a missing path or object before proceeding.
+For generated records, find the session through
+[CIRNET Storage](distribution.md#reuse-a-tasks-artifact-session).
+
 ## Independent testing and benchmark
 
 Open **Repositories** to inspect the local registry. Startup and **Refresh**

@@ -254,6 +254,39 @@ nhấp phải vào tiêu đề bảng. **Alt+C** mở cùng menu khi bảng
 có tiêu điểm. Thứ tự, độ rộng và trạng thái hiển thị của cột được lưu cục bộ.
 Bộ lọc nhiệm vụ và tài liệu được khôi phục khi mở lại màn hình.
 
+## Phân giải tham chiếu cục bộ
+
+Với một kho CIRNET khác, chọn danh tính chuẩn của kho trong **Kho mã** và
+xác nhận trạng thái **Liên kết sẵn sàng**. Dùng **Checkout cục bộ** được
+hiển thị rồi nối đường dẫn tương đối từ gốc kho trong tham chiếu. Kiểm tra
+tên và chữ hoa thường. Nếu tham chiếu ghim commit, đối chiếu với liên kết
+hoặc kiểm tra đúng đối tượng Git đó trong checkout đã xác minh. Liên kết,
+đường dẫn hoặc commit bị thiếu là điều kiện chặn. Revision khác không thể
+cung cấp bằng chứng đã dẫn.
+
+Permalink GitHub lịch sử ghi chủ sở hữu, SHA đầy đủ, đường dẫn gốc và fragment
+nếu có. Đọc nội dung từ checkout cục bộ đã xác minh. Chạy PowerShell sau đây
+từ checkout `cirnet-testing` đã duyệt. Đặt `$checkout` theo Danh mục kho mã,
+`$revision` bằng SHA commit đầy đủ và `$relativePath` bằng đường dẫn Git gốc
+bỏ phần fragment.
+
+```powershell
+Import-Module ./scripts/continuity/Repository.psm1
+$repository = Get-ContinuityRepository $checkout
+$pin = Invoke-ContinuityGit $repository.root @('rev-parse', '--verify', '--quiet', "${revision}^{commit}") @(0,1)
+if ($pin.Code -ne 0 -or $pin.Text.Trim() -cne $revision) {
+    throw "Exact commit '$revision' is unavailable in the local checkout."
+}
+$blob = Invoke-ContinuityGit $repository.root @('cat-file', 'blob', "${revision}:$relativePath") -RawOutput
+```
+
+Lệnh đọc byte đã commit với Git transport và lazy fetch bị tắt. Đối chiếu
+mã băm artifact đã ghi với `$blob.Bytes` và tìm tiêu đề đã dẫn trong Markdown
+đọc được. Với permalink tới cây thư mục, dùng `ls-tree` trên cùng commit.
+Ghi nhận đường dẫn hoặc đối tượng bị thiếu trước khi tiếp tục. Với hồ sơ
+sinh ra khi chạy, tìm phiên chứa chúng qua
+[CIRNET Storage](distribution.md#dùng-lại-phiên-artifact-của-task).
+
 ## Kiểm thử và benchmark độc lập
 
 Mở **Kho mã** để xem danh sách đăng ký cục bộ. Khi khởi động hoặc chọn **Làm
@@ -722,4 +755,4 @@ chọn hiển thị và tham số kết nối cục bộ.
 Các bản gốc [DEC-001](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-001.md), [DEC-003](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-003.md) và [DEC-008](https://github.com/cirnetlab/cirnet-testing/blob/69c60bd5a80a26fbce793f57924dac48ee642396/management/recovery/context/decisions/dec-008.md) được lưu ở revision lịch sử. Tính liên tục công việc xác minh ba tham chiếu checkpoint chỉ đọc này trực tiếp từ đối tượng Git cục bộ đã niêm phong, kể cả digest dùng kiểu xuống dòng Windows đã ghi. Nếu thiếu các đối tượng đó, hãy cung cấp checkout nguồn được phép tại đúng revision đã ghi.
 
 <!-- source: en/docs/development-management.md -->
-<!-- source-sha256: d718922b9482574044282c45b1cc873a350df8009747030c704556a1b34ab85a -->
+<!-- source-sha256: ebdaa52359e344b3fb778f294a959f2f306ee01cfbb383e59b55d489c6dde312 -->
