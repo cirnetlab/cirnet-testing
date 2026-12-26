@@ -229,7 +229,9 @@ function Get-EvidenceRows($Plan, $Claim, $ClaimCheckpoint) {
 function Invoke-QualityAction {
     switch -CaseSensitive ($Action) {
         'Tools' {
-            $known = (Read-QualityNative @('quality','tools')).result
+            # Older installed engines may still advertise the retired catalog entries.
+            $known = @((Read-QualityNative @('quality','tools')).result |
+                Where-Object { $_.id -cnotin @('graphify','solidcraft') })
             $available = @(Get-CirnetQualityTools -Repository $workspace)
             foreach ($descriptor in $known) {
                 $matches = @($available | Where-Object id -CEQ $descriptor.id)

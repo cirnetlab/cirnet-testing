@@ -6,7 +6,7 @@ description: Dùng khi thiết kế, triển khai hoặc rà soát editor tươn
 # Xây dựng giao diện không gian làm việc kỹ thuật
 
 Với tác vụ phù hợp, đọc Rule chuẩn `en/rules/engineering-workspace-ui.md` từ
-checkout `cirnet-rules` đã duyệt. Khi dùng Skill đã cài, lấy đường dẫn checkout
+checkout `cirnet-testing` đã duyệt. Khi dùng Skill đã cài, lấy đường dẫn checkout
 và quyền đọc từ người vận hành. Rule nằm trong checkout đó. Nếu không đọc
 được Rule tại đó, báo quy trình này là `BLOCKED` và nêu checkout hoặc quyền
 đọc đang thiếu. Áp dụng chỉ dẫn, mã nguồn và contract của repo sở hữu trong
@@ -53,4 +53,4 @@ luồng đặt, sửa, lỗi và lưu bị ảnh hưởng. Lưu ảnh vào Build
 mô tả kết quả quan sát để người vận hành xem xét.
 
 <!-- source: en/skills/cirnet-engineering-workspace-ui/SKILL.md -->
-<!-- source-sha256: 9d404e7dcd2f364fb4eec18f80677061b614d2fc451e2d2714c3eca53a31f37d -->
+<!-- source-sha256: fb1728fdd05e1b69884f4e2bf8522b2d08b738e9ff1c8fc869fddbe676c91943 -->

@@ -6,7 +6,7 @@ description: Use when designing, implementing, or reviewing an interactive edito
 # Build an engineering workspace UI
 
 For an applicable task, read `en/rules/engineering-workspace-ui.md` from the
-approved `cirnet-rules` checkout. If using the installed Skill, obtain the
+approved `cirnet-testing` checkout. If using the installed Skill, obtain the
 checkout path and read access from the operator. The Rule lives in that
 checkout. If it cannot be read there, report this workflow as `BLOCKED` and
 identify the missing checkout or read access. Apply the owning repository's

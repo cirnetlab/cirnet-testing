@@ -2,11 +2,9 @@
 
 ## 1. Mục tiêu
 
-Phát triển **công cụ Task Continuity** tập trung trong repo `cirnet-rules` và
-áp dụng nhất quán cho các repo thuộc tổ chức CIRNETLAB. Công cụ giúp việc phát
-triển phần mềm tiếp tục khi Agent bị gián đoạn do hết hạn mức,
-mất phiên hoặc chuyển sang tài khoản khác thuộc cùng loại agent.
-
+CIRNET Testing sở hữu **công cụ Task Continuity** dùng chung. Công cụ phục hồi
+ngữ cảnh sau khi phiên làm việc gián đoạn và hỗ trợ bàn giao giữa các Agent
+cùng loại trong các repository CIRNETLAB.
 Agent mới phải khôi phục chính xác yêu cầu gốc, tiến độ triển khai, quyết định
 kỹ thuật, trạng thái Git, kết quả kiểm chứng và bước tiếp theo mà không phụ
 thuộc vào lịch sử hội thoại của agent trước.
@@ -40,8 +38,8 @@ tham chiếu, rà soát và đối chiếu tiến độ. Có thể sao chép đ�
 
 ### 2.1. Công cụ Task Continuity
 
-- Phát triển tập trung mã nguồn, schema checkpoint, quy tắc và công cụ quản lý
-  Task Continuity trong `cirnet-rules`.
+- CIRNET Testing duy trì engine, schema checkpoint và công cụ quản lý
+  Task Continuity trong `cirnet-testing`.
 - Dùng PowerShell 7, ưu tiên tái sử dụng công cụ, quy tắc và hệ thống phân phối
   hiện có.
 - Hỗ trợ lưu, đọc, xác minh và khôi phục trạng thái công việc.
@@ -52,7 +50,7 @@ tham chiếu, rà soát và đối chiếu tiến độ. Có thể sao chép đ�
 
 - Mỗi repo lưu checkpoint cho các công việc thuộc phạm vi sở hữu của mình.
 - Mặc định lưu checkpoint cục bộ.
-- Không lưu trạng thái công việc của tất cả repo vào `cirnet-rules`.
+- Lưu dữ liệu checkpoint trong vùng lưu trữ đã cấu hình theo namespace của repo sở hữu.
 - Công cụ phải cho phép cấu hình nơi lưu checkpoint theo quy tắc hiện có
   của từng repo.
 - Với công việc trải trên nhiều repo, mỗi repo giữ quyền sở hữu mã nguồn
@@ -334,7 +332,7 @@ các tài khoản Claude Code vẫn là `NOT_RUN`.
 
 ## Nguyên tắc cuối
 
-**Công cụ Task Continuity được phát triển tập trung trong `cirnet-rules`.
+**Công cụ Task Continuity được duy trì trong `cirnet-testing`.
 Mỗi repo sở hữu công việc tự quản lý checkpoint tương ứng. Giữ yêu cầu kỹ thuật dài hạn và bằng chứng lịch sử.**
 
 Agent mới không được phụ thuộc vào bộ nhớ của agent trước. Agent phải khôi
@@ -342,4 +340,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: c854ca89d99db136da99eda6178d45cdc3e066b0748637d29dffe883b7f6e13a -->
+<!-- source-sha256: 3be3546e89a1a401907281086942461a0919c93d01587d4130b7b20dc5277e72 -->

@@ -16,7 +16,7 @@ Minimum inputs: Diff or proposal, intended behavior, affected callers and verifi
    speculative abstractions, unrelated edits and missing evidence that affect
    the task. Check whether test assertions would catch the reported failure.
    Apply the commenting convention in `en/rules/coding.md` from the
-   approved local `cirnet-rules` checkout. Flag misleading, stale or redundant
+   approved local `cirnet-testing` checkout. Flag misleading, stale or redundant
    comments, missing critical rationale or contracts, unsupported safety or
    security assurances, and sensitive information. Give actionable locations
    and impact without echoing sensitive values.

@@ -1,4 +1,4 @@
-use cirnet_task_engine_poc::{assess, AssessError, Input, Readiness};
+use cirnet_task_engine::{assess, AssessError, Input, Readiness};
 
 const PENDING: &str = include_str!("../fixtures/prerequisite-in-review.md");
 const ACCEPTED: &str = include_str!("../fixtures/prerequisite-accepted.md");

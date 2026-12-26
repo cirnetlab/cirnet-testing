@@ -34,7 +34,7 @@ $script:toolDefinitions = [ordered]@{
     }
     'playwright' = @{
         capabilities = @('test', 'e2e'); format = 'playwright-json'; program = 'node'
-        arguments = @('<cli.js>', 'test', '--reporter=json'); entry = 'cli.js'
+        arguments = @('<cli.js>', 'test', '--reporter=json'); entry = 'cli.js'; package = '@playwright/test'
         prerequisites = @('Node and locally installed Playwright Test', 'Installed browsers and owner test configuration')
     }
     'eslint' = @{
@@ -52,18 +52,20 @@ $script:toolDefinitions = [ordered]@{
         arguments = @('--experimental-sarif-export=<output>', '-p=<compilation-database-dir>', '<owner-source>'); probe = 'clang-tidy'
         prerequisites = @('Installed clang-tidy with experimental SARIF export', 'Owner compilation database and translation units')
     }
-    'graphify' = @{
-        capabilities = @('supplementary-impact'); format = 'graphify-node-link-json'; program = $null; arguments = @()
-        prerequisites = @('Existing owner-generated graph.json and recorded extraction scope')
-    }
-    'solidcraft' = @{
-        capabilities = @('verification-workflow-reference'); format = $null; program = $null; arguments = @()
-        prerequisites = @('Reviewed SolidCraft testing and acceptance documentation')
-    }
     'node-test' = @{
         capabilities = @('test'); format = 'node-test-tap'; program = 'node'
         arguments = @('--test', '--test-reporter=tap', '<owner-test-path>'); probe = 'node'
         prerequisites = @('Installed Node with node:test', 'Owner-selected test paths')
+    }
+}
+
+function Get-CirnetQualityAdapterRuntime([string]$Id, [switch]$UseProbe) {
+    $definition = $script:toolDefinitions[$Id]
+    if (!$definition) { throw "Unknown quality adapter '$Id'." }
+    $package = $definition['package'] ?? $Id
+    @{
+        executable = if ($UseProbe) { $definition['probe'] } else { $definition['program'] }
+        entry = if ($definition['entry']) { "node_modules/$package/$($definition['entry'])" }
     }
 }
 
@@ -117,15 +119,11 @@ function Get-CirnetQualityTools {
         if ($CatalogOnly) {
             $availability = 'NOT_RUN'
             $reason = 'Existing adapter supports fixture integration or normalization of separately produced results.'
-            if ($id -ceq 'solidcraft') {
-                $integration = 'reference-only'
-                $reason = 'Verification selection and acceptance workflow reference.'
-            }
         }
-        elseif ($definition['program']) {
+        else {
             $program = Find-QualityExecutable $definition['program']
             if ($program -and $definition['entry']) {
-                $package = if ($id -ceq 'playwright') { '@playwright/test' } else { $id }
+                $package = $definition['package'] ?? $id
                 $packageRoot = Join-Path $root "node_modules/$package"
                 $manifestPath = Join-Path $packageRoot 'package.json'
                 $entryPoint = Join-Path $packageRoot $definition['entry']
@@ -166,15 +164,6 @@ function Get-CirnetQualityTools {
                 $availability = 'AVAILABLE'
                 $reason = 'Tool identity resolved; check-specific prerequisites are pending.'
             }
-        }
-        elseif ($id -ceq 'graphify') {
-            $availability = 'NOT_RUN'
-            $reason = 'Only existing graphs are consumed as supplementary evidence.'
-        }
-        else {
-            $integration = 'reference-only'
-            $availability = 'NOT_RUN'
-            $reason = 'Verification selection and acceptance workflow reference.'
         }
         [pscustomobject][ordered]@{
             id = $id
@@ -736,14 +725,16 @@ function ConvertFrom-CirnetQualityResult {
     )
 
     $definition = if ($Tool -ceq 'interface-owner-test') { $script:toolDefinitions['node-test'] } else { $script:toolDefinitions[$Tool] }
-    if (!$definition -or -not $definition['format']) {
+    # Existing graphs remain readable as supplementary artifacts.
+    $format = if ($Tool -ceq 'graphify') { 'graphify-node-link-json' } elseif ($definition) { $definition['format'] }
+    if (!$format) {
         throw "Tool '$Tool' has no supported result format."
     }
     if (-not $Bytes.Length -or $Bytes.Length -gt 16MB) { throw 'Quality result must contain between 1 byte and 16 MiB.' }
     $text = $script:strictUtf8.GetString($Bytes)
     $result = [pscustomobject][ordered]@{
         toolId = $Tool
-        format = $definition['format']
+        format = $format
         formatVersion = $null
         technicalVerdict = 'NOT_RUN'
         artifactSha256 = Get-CirnetPayloadHash -Bytes $Bytes
@@ -770,4 +761,4 @@ function ConvertFrom-CirnetQualityResult {
     return $result
 }
 
-Export-ModuleMember -Function Get-CirnetQualityTools, ConvertFrom-CirnetQualityResult
+Export-ModuleMember -Function Get-CirnetQualityTools, ConvertFrom-CirnetQualityResult, Get-CirnetQualityAdapterRuntime

@@ -10,16 +10,16 @@ Import-Module (Join-Path $PSScriptRoot 'Toolchains.psm1')
 Import-Module (Join-Path $PSScriptRoot '../continuity/Artifacts.psm1')
 
 $script:adapters = [ordered]@{
-    'cargo-test' = @{ label = 'Cargo tests'; kind = 'test'; executable = 'cargo'; manifest = 'Cargo.toml' }
+    'cargo-test' = @{ label = 'Cargo tests'; kind = 'test'; manifest = 'Cargo.toml' }
     'cargo-check' = @{ label = 'Cargo compile check'; kind = 'analysis'; executable = 'cargo'; manifest = 'Cargo.toml' }
     'cargo-check-benchmark' = @{ label = 'Cargo warm compile check timing'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
     'cargo-suite-benchmark' = @{ label = 'Cargo test workload'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
     'cli-startup' = @{ label = 'CLI help startup'; kind = 'software-benchmark'; executable = 'cargo'; manifest = 'Cargo.toml' }
-    'clippy' = @{ label = 'Clippy'; kind = 'analysis'; executable = 'cargo-clippy'; manifest = 'Cargo.toml' }
+    'clippy' = @{ label = 'Clippy'; kind = 'analysis'; manifest = 'Cargo.toml' }
     'npm-node' = @{ label = 'Node package script'; kind = 'test'; executable = 'node'; manifest = 'package.json' }
-    'vitest' = @{ label = 'Vitest'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/vitest/vitest.mjs' }
-    'playwright' = @{ label = 'Playwright'; kind = 'test'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/@playwright/test/cli.js' }
-    'eslint' = @{ label = 'ESLint'; kind = 'analysis'; executable = 'node'; manifest = 'package.json'; entry = 'node_modules/eslint/bin/eslint.js' }
+    'vitest' = @{ label = 'Vitest'; kind = 'test'; manifest = 'package.json' }
+    'playwright' = @{ label = 'Playwright'; kind = 'test'; manifest = 'package.json' }
+    'eslint' = @{ label = 'ESLint'; kind = 'analysis'; manifest = 'package.json' }
     'interface-unit' = @{ label = 'Interface unit tests'; kind = 'test'; executable = 'node'; manifest = 'package.json' }
     'interface-unit-benchmark' = @{ label = 'Interface unit test timing'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
     'interface-typecheck' = @{ label = 'Interface TypeScript check'; kind = 'analysis'; executable = 'node'; manifest = 'package.json' }
@@ -28,6 +28,12 @@ $script:adapters = [ordered]@{
     'interface-build-benchmark' = @{ label = 'Interface production build timing'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
     'interface-palette' = @{ label = 'Interface component-palette benchmark'; kind = 'software-benchmark'; executable = 'node'; manifest = 'package.json' }
 }
+foreach ($id in @('cargo-test', 'clippy', 'vitest', 'playwright', 'eslint')) {
+    $runtime = Get-CirnetQualityAdapterRuntime $id -UseProbe:($id -ceq 'clippy')
+    $script:adapters[$id].executable = $runtime.executable
+    if ($runtime.entry) { $script:adapters[$id].entry = $runtime.entry }
+}
+
 $script:identifier = '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\z'
 $script:relativePath = '^[A-Za-z0-9_@][A-Za-z0-9_@.-]*(?:/[A-Za-z0-9_@][A-Za-z0-9_@.-]*)*\z'
 $script:prerequisites = @(

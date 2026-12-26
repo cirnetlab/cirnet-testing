@@ -120,8 +120,12 @@ function Read-OperationalComponents([string]$Root, [string]$ExpectedHash) {
 function Get-CirnetOperationalBuildIdentity {
     param([Parameter(Mandatory)][string]$Source)
     $root = Resolve-CirnetRoot -Path $Source
-    $coreRoot = Resolve-CirnetPath -Root $root -Relative 'management/task-engine-poc/src'
-    $corePaths = @('management/task-engine-poc/Cargo.toml', 'management/task-engine-poc/Cargo.lock') +
+    $coreDirectory = 'management/task-engine'
+    if (![IO.File]::Exists((Resolve-CirnetPath $root "$coreDirectory/Cargo.toml"))) {
+        $coreDirectory = 'management/task-engine-poc'
+    }
+    $coreRoot = Resolve-CirnetPath -Root $root -Relative "$coreDirectory/src"
+    $corePaths = @("$coreDirectory/Cargo.toml", "$coreDirectory/Cargo.lock") +
         @(Get-ChildItem -LiteralPath $coreRoot -Recurse -File -Filter '*.rs' | ForEach-Object {
             [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
         })
@@ -172,7 +176,13 @@ function Get-CirnetOperationalPayload {
     $files['bin/qt.conf'] = $script:Utf8.GetBytes("[Paths]`nPrefix=.`nPlugins=.`n")
     $files['Start-Dashboard.ps1'] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative 'scripts/distribution/Start-Dashboard.ps1'))
     foreach ($path in $SourcePaths) {
-        $files[$path] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative $path))
+        $source = $path
+        # Format 1 packages retain their notice paths across the source move.
+        if ($path.StartsWith('management/task-engine-poc/', [StringComparison]::Ordinal)) {
+            $current = $path.Replace('management/task-engine-poc/', 'management/task-engine/')
+            if ([IO.File]::Exists((Resolve-CirnetPath $Root $current))) { $source = $current }
+        }
+        $files[$path] = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $Root -Relative $source))
     }
     foreach ($path in $script:Components) {
         $bytes = [IO.File]::ReadAllBytes((Resolve-CirnetPath -Root $componentRoot -Relative $path))

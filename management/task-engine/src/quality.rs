@@ -7,7 +7,6 @@ struct Adapter {
     id: &'static str,
     capability: &'static str,
     format: &'static str,
-    report_only: bool,
 }
 
 const ADAPTERS: &[Adapter] = &[
@@ -15,73 +14,51 @@ const ADAPTERS: &[Adapter] = &[
         id: "cargo-llvm-cov",
         capability: "coverage",
         format: "llvm-coverage-json",
-        report_only: false,
     },
     Adapter {
         id: "cargo-test",
         capability: "testing",
         format: "libtest-summary",
-        report_only: false,
     },
     Adapter {
         id: "clang-tidy",
         capability: "analysis",
         format: "clang-tidy-sarif",
-        report_only: false,
     },
     Adapter {
         id: "clippy",
         capability: "analysis",
         format: "cargo-diagnostic-jsonl",
-        report_only: false,
     },
     Adapter {
         id: "eslint",
         capability: "analysis",
         format: "eslint-json",
-        report_only: false,
-    },
-    Adapter {
-        id: "graphify",
-        capability: "impact",
-        format: "graphify-node-link-json",
-        report_only: true,
     },
     Adapter {
         id: "llvm-cov",
         capability: "coverage",
         format: "llvm-coverage-json",
-        report_only: false,
     },
     Adapter {
         id: "node-test",
         capability: "testing",
         format: "node-test-tap",
-        report_only: false,
     },
     Adapter {
         id: "playwright",
         capability: "testing",
         format: "playwright-json",
-        report_only: false,
     },
     Adapter {
         id: "rustsec",
         capability: "dependency-security",
         format: "cargo-audit-json",
-        report_only: false,
-    },
-    Adapter {
-        id: "solidcraft",
-        capability: "verification-selection",
-        format: "",
-        report_only: true,
     },
     Adapter {
         id: "vitest",
         capability: "testing",
         format: "vitest-json",
-        report_only: false,
     },
 ];
 
@@ -195,18 +172,8 @@ pub fn query(args: &[&str]) -> Result<Value, String> {
             Value::object([
                 ("id", Value::text(adapter.id)),
                 ("capability", Value::text(adapter.capability)),
-                (
-                    "format",
-                    Value::optional((!adapter.format.is_empty()).then_some(adapter.format)),
-                ),
-                (
-                    "integration",
-                    Value::text(if adapter.report_only {
-                        "reference-only"
-                    } else {
-                        "adapter"
-                    }),
-                ),
+                ("format", Value::text(adapter.format)),
+                ("integration", Value::text("adapter")),
             ])
         })),
         ["aggregate", rows @ ..] => aggregate(rows)?,

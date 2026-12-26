@@ -1,4 +1,4 @@
-# Licensing — cirnet-toolchains
+# Licensing — cirnet-testing
 
 The [CIRNETLAB organization licensing policy](https://github.com/cirnetlab/.github/blob/main/LICENSING.md) applies to this repository's eligible material.
 

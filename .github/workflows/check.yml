@@ -125,7 +125,7 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: testing-${{ matrix.target }}-${{ steps.host.outputs.identity }}-${{ hashFiles('Cargo.lock', 'management/task-engine-poc/Cargo.lock', 'target/kit/Cargo.lock', 'target/kit/target/consumers/cli/Cargo.lock') }}
+          key: testing-${{ matrix.target }}-${{ steps.host.outputs.identity }}-${{ hashFiles('Cargo.lock', 'management/task-engine/Cargo.lock', 'target/kit/Cargo.lock', 'target/kit/target/consumers/cli/Cargo.lock') }}
       - name: Allocate isolated CI build paths
         shell: pwsh
         run: |
@@ -189,11 +189,11 @@ jobs:
       - name: Check native Task Engine
         shell: pwsh
         run: |
-          cargo fmt --manifest-path management/task-engine-poc/Cargo.toml -- --check
+          cargo fmt --manifest-path management/task-engine/Cargo.toml -- --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --offline --locked --manifest-path management/task-engine-poc/Cargo.toml
+          cargo test --offline --locked --manifest-path management/task-engine/Cargo.toml
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo clippy --offline --locked --manifest-path management/task-engine-poc/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --offline --locked --manifest-path management/task-engine/Cargo.toml --all-targets -- -D warnings
       - name: Test Agent capability discovery
         shell: pwsh
         run: ./tests/execution/providers.tests.ps1
@@ -300,7 +300,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --offline --locked --release
-          cargo build --offline --locked --release --manifest-path management/task-engine-poc/Cargo.toml
+          cargo build --offline --locked --release --manifest-path management/task-engine/Cargo.toml
       - name: Verify the pinned consumers and Protocol V1
         id: integration
         shell: pwsh

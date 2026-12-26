@@ -19,10 +19,10 @@ Import-Module (Join-Path $PSScriptRoot 'scripts/continuity/Artifacts.psm1') -For
 
 function Get-DashboardSourceFingerprint($Repository) {
     $paths = Get-GitRecords (Invoke-ContinuityGit $Repository.root @('ls-files', '--cached', '--others',
-        '--exclude-standard', '-z', '--', 'desktop', 'management/task-engine-poc'))
+        '--exclude-standard', '-z', '--', 'desktop', 'management/task-engine'))
     $inputs = [ordered]@{}
     foreach ($path in ($paths | Sort-Object -CaseSensitive -Unique)) {
-        if ($path -cmatch '^(desktop/tests|management/task-engine-poc/tests)/') { continue }
+        if ($path -cmatch '^(desktop/tests|management/task-engine/tests)/') { continue }
         $file = Resolve-CirnetPath $Repository.root $path
         # Staging a deletion must not change the identity of an already absent source file.
         if ([IO.File]::Exists($file)) { $inputs[$path] = Get-CirnetHash $file }
@@ -147,7 +147,7 @@ function Invoke-DashboardBuild($Repository, $Workspace, [string]$Receipt, [strin
         }
         & $cmake --build $qtBuild --config Release --target cirnet-dashboard 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw "Dashboard build failed (exit $LASTEXITCODE). See '$log'." }
-        & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine-poc/Cargo.toml') 2>&1 |
+        & $cargo build --release --offline --locked --manifest-path (Join-Path $Repository.root 'management/task-engine/Cargo.toml') 2>&1 |
             Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE) { throw "Management Core build failed (exit $LASTEXITCODE). See '$log'." }
 

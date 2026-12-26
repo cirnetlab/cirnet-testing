@@ -13,7 +13,7 @@ Choose MODIFY when the requested change is explicitly authorized.
 Use the owner's current instructions and applicable architecture. Apply the
 approved standard at `en/rules/repository-organization.md` and, when useful, the optional
 map at `en/templates/repository-map.md`. Read these resources from an approved
-`cirnet-rules` checkout. Report unavailable references and continue with the
+`cirnet-testing` checkout. Report unavailable references and continue with the
 owner evidence in scope.
 
 ## AUDIT

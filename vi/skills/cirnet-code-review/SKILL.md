@@ -17,7 +17,7 @@ Tối thiểu cần: Diff hoặc đề xuất, hành vi đích, caller bị ản
    các lớp trừu tượng chưa có nhu cầu, thay đổi không liên quan và bằng chứng
    còn thiếu có ảnh hưởng đến nhiệm vụ. Xem assertion có bắt được lỗi đã báo.
    Áp dụng quy ước chú thích trong `en/rules/coding.md` từ checkout
-   `cirnet-rules` cục bộ đã duyệt. Nêu chú thích gây hiểu sai, lỗi thời hoặc
+   `cirnet-testing` cục bộ đã duyệt. Nêu chú thích gây hiểu sai, lỗi thời hoặc
    dư thừa, lý do hoặc hợp đồng quan trọng bị thiếu, bảo đảm an toàn hay bảo
    mật thiếu căn cứ và thông tin nhạy cảm. Chỉ rõ vị trí và tác động để có
    thể xử lý, đồng thời tránh chép lại giá trị nhạy cảm.
@@ -32,4 +32,4 @@ Interceptor thử lại cả thao tác ghi không idempotent. Nêu tình huống
 dụng lặp và nơi gọi bị ảnh hưởng.
 
 <!-- source: en/skills/cirnet-code-review/SKILL.md -->
-<!-- source-sha256: 6d491b144f2210809ec616981cb8944ce2563842469bd44ce4d2c4287da1712e -->
+<!-- source-sha256: 8293a729c64be48061a0888c94fc53eb681c62e7d730653b129eb709851016ff -->

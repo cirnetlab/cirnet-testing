@@ -65,7 +65,7 @@ fn committed_repository_binding_checks_local_origin_head_and_root() {
     };
     let revision = git(&["rev-parse", "HEAD"]);
     let origin = git(&["config", "--local", "--get", "remote.origin.url"]);
-    let verify = cirnet_task_engine_poc::snapshot::verify_binding;
+    let verify = cirnet_task_engine::snapshot::verify_binding;
     assert!(Path::new(&verify(&repo, &origin, &revision).unwrap()).is_absolute());
     assert!(verify(&repo, &origin, &"0".repeat(40)).is_err());
     assert!(verify(&repo, "https://example.invalid/unrelated", &revision).is_err());
@@ -77,7 +77,9 @@ fn quality_native_contract_keeps_applicability_separate_from_original_verdict() 
     let tools = successful(cli().args(["quality", "tools"]).output().unwrap());
     assert!(tools.contains("\"schemaVersion\":1"));
     assert!(tools.contains("\"id\":\"rustsec\""));
-    assert!(tools.contains("\"integration\":\"reference-only\""));
+    assert!(tools.contains("\"integration\":\"adapter\""));
+    assert!(!tools.contains("\"id\":\"graphify\""));
+    assert!(!tools.contains("\"id\":\"solidcraft\""));
     let observed = successful(
         cli()
             .args([

@@ -2,7 +2,9 @@
 
 ## 1. Objective
 
-Develop a centralized **Task Continuity Engine** within the `cirnet-rules` repository, consistently applicable to all repositories belonging to the CIRNETLAB organization, to ensure the continuity of software development tasks when an Agent is interrupted due to quota exhaustion, session loss, or switching to another account of the same Agent family.
+CIRNET Testing owns the shared **Task Continuity Engine**. It recovers task
+context after an interrupted session and supports handoff within the same
+Agent family across CIRNETLAB repositories.
 
 The system must allow a new Agent to accurately recover the original requirements, implementation progress, technical decisions, Git state, verification results, and next action without depending on the previous Agent's conversation history.
 
@@ -34,7 +36,7 @@ Adopt the **Centralized Engine — Decentralized Checkpoints** model.
 
 ### 2.1. Task Continuity Engine
 
-- All source code, checkpoint schemas, rules, and Task Continuity management tools must be developed centrally within `cirnet-rules`.
+- CIRNET Testing maintains the engine, checkpoint schemas and management tools in `cirnet-testing`.
 - Use PowerShell 7, prioritizing reuse of existing tools, rules, and distribution systems.
 - Provide capabilities to save, read, verify, and restore task states.
 - Do not require a separate Task Continuity Engine for each repository.
@@ -44,7 +46,7 @@ Adopt the **Centralized Engine — Decentralized Checkpoints** model.
 
 - Each repository stores checkpoints for tasks within its ownership scope.
 - Checkpoints are stored locally by default.
-- Do not store the task states of all repositories within `cirnet-rules`.
+- Keep checkpoint data in configured storage under the owning repository namespace.
 - The Engine must support configurable checkpoint storage locations according to the existing rules of each repository.
 - For cross-repository tasks, each repository retains ownership of its source code and documentation. The primary checkpoint must explicitly reference related repositories, revisions, and access permissions; unnecessary duplicate checkpoints must not be created.
 
@@ -296,6 +298,6 @@ handoff remains `NOT_RUN`.
 
 ## Final Principle
 
-**The Task Continuity Engine is developed centrally within `cirnet-rules`; Task Checkpoints are managed separately by the repositories that own the tasks; preserve durable technical requirements and historical evidence.**
+**The Task Continuity Engine is maintained in `cirnet-testing`; Task Checkpoints are managed separately by the repositories that own the tasks; preserve durable technical requirements and historical evidence.**
 
 The new Agent must not depend on the previous Agent's memory. Instead, it must recover context from a trustworthy checkpoint, verify the actual state, and continue only actions that have been authorized.

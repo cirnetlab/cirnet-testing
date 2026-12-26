@@ -1611,8 +1611,6 @@ constexpr ToolDefinition definitions[] = {
      "Luồng RTL chỉ chạy phần mềm đã rà soát và trình mô phỏng tương ứng", ""},
     {"palette", "Interface Component Palette", "node", "interface-palette", "Committed owner benchmark and reviewed node_modules",
      "Benchmark của chủ sở hữu đã commit và node_modules đã rà soát", ""},
-    {"graphify", "Graphify", "graphify", "", "Existing owner-generated graph and reviewed extraction scope",
-     "Đồ thị do chủ sở hữu tạo và phạm vi trích xuất đã rà soát", "framework/graphify"},
 };
 
 QStringList directRustTools(const QString &program)

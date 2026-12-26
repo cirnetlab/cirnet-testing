@@ -7,7 +7,7 @@ description: Use when checking a producer revision or artifact against what a se
 
 Use to compare a producer and direct consumers. Use contract change when editing owned canonical formats.
 
-For an [internal prerelease retirement](https://github.com/cirnetlab/cirnet-rules/blob/master/en/docs/compatibility.md), record the exact replacement selections, remaining historical references, dependency closure and actual consumer rejection of retired inputs.
+For an [internal prerelease retirement](https://github.com/cirnetlab/cirnet-testing/blob/master/en/docs/compatibility.md), record the exact replacement selections, remaining historical references, dependency closure and actual consumer rejection of retired inputs.
 
 Minimum inputs: Owner and consumer, selected revisions/artifact hashes, affected boundary and permitted repositories.
 

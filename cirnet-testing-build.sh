@@ -59,7 +59,7 @@ printf 'Repository: %s\nRevision: %s\nStorage: %s\nLocal build: %s\n' \
 export TMPDIR="$scratch/tmp" TEMP="$scratch/tmp" TMP="$scratch/tmp"
 export CARGO_TARGET_DIR="$scratch/cargo-target" CARGO_BUILD_BUILD_DIR="$scratch/cargo-target"
 cargo build --offline --locked --release \
-    --manifest-path "$repo/management/task-engine-poc/Cargo.toml" 2>&1 | tee -a "$log"
+    --manifest-path "$repo/management/task-engine/Cargo.toml" 2>&1 | tee -a "$log"
 cmake -S "$repo/desktop" -B "$scratch/cmake-build" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF 2>&1 | tee -a "$log"
 cmake --build "$scratch/cmake-build" --parallel "$jobs" 2>&1 | tee -a "$log"

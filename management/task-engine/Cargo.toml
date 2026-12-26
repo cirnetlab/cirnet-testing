@@ -1,5 +1,5 @@
 [package]
-name = "cirnet-task-engine-poc"
+name = "cirnet-task-engine"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.88"

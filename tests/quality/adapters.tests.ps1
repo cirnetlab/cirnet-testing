@@ -137,8 +137,8 @@ Assert-Malformed 'vitest' '{"success":false,"success":true}'
 Assert-Malformed 'eslint' '[{"filePath":"fixture.js","errorCount":0,"warningCount":0,"fatalErrorCount":0,"messages":[]},]'
 
 $catalog = @(Get-CirnetQualityTools -Repository $repo)
-Assert-Result ($catalog.Count -eq 12 -and @($catalog.id | Sort-Object -Unique).Count -eq 12) 'Quality tool IDs are incomplete or collide.'
-Assert-Result (($catalog | Where-Object id -CEQ 'solidcraft').integration -ceq 'reference-only') 'SolidCraft must remain reference-only.'
+Assert-Result ($catalog.Count -eq 10 -and @($catalog.id | Sort-Object -Unique).Count -eq 10) 'Quality tool IDs are incomplete or collide.'
+Assert-Result (-not ($catalog | Where-Object { $_.id -cin @('graphify','solidcraft') })) 'Reference-only entries leaked into tool discovery.'
 Assert-Result (($catalog | Where-Object id -CEQ 'rustsec').preview.arguments -ccontains '--no-fetch') 'RustSec preview may fetch the advisory database.'
 Assert-Result ((@($catalog | Where-Object { $_.prerequisites.Count -eq 0 })).Count -eq 0) 'A tool has no prerequisite contract.'
 

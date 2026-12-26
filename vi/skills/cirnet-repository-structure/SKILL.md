@@ -13,7 +13,7 @@ Chọn MODIFY khi thay đổi được yêu cầu đã có quyền rõ ràng.
 Dùng chỉ dẫn hiện hành của chủ sở hữu và kiến trúc áp dụng. Áp dụng tiêu chuẩn
 đã duyệt tại `en/rules/repository-organization.md` và mẫu bản đồ tùy chọn tại
 `en/templates/repository-map.md` khi hữu ích. Đọc các tài liệu này từ checkout
-`cirnet-rules` đã duyệt. Báo tài liệu nào không truy cập được và tiếp tục với
+`cirnet-testing` đã duyệt. Báo tài liệu nào không truy cập được và tiếp tục với
 bằng chứng của chủ sở hữu trong phạm vi.
 
 ## AUDIT
@@ -54,4 +54,4 @@ sửa, artifact được bảo vệ, bước migration, kết quả kiểm chứ
 Ví dụ: Chỉ di chuyển nguồn của binding sinh tự động sau khi tìm generator và mọi consumer. Sinh lại output bằng lệnh của owner.
 
 <!-- source: en/skills/cirnet-repository-structure/SKILL.md -->
-<!-- source-sha256: fd5973a752c22efd8925a5e865b02c8e6d9bdcb898b8e701da0637b0fe3e0342 -->
+<!-- source-sha256: 8560499c6bd6dd2e7981d13bc05615b8db08787a39d66b0d2e2a0062c370c063 -->
