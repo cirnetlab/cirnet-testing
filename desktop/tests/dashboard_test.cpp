@@ -5652,6 +5652,12 @@ void DashboardTest::toolsWorkspaceLayout()
             QVERIFY(window.grab().save(QDir(folder).filePath("testing-" + locale + ".png")));
             tools->showProfiles();
             QVERIFY(tools->productEditor()->isVisible() && testing->isAncestorOf(tools->productEditor()));
+            auto *review = tools->productEditor()->findChild<QLabel *>("profileReview");
+            QTRY_VERIFY(review && review->isVisible());
+            const auto background = review->grab().toImage().pixelColor(5, 5);
+            const auto ink = review->palette().color(QPalette::WindowText);
+            QVERIFY(qAbs(background.lightness() - ink.lightness()) > 90);
+            QCOMPARE(background.lightness() < 128, vi);
             QVERIFY(window.grab().save(QDir(folder).filePath("profiles-" + locale + ".png")));
             nav->setCurrentRow(8);
             auto *reports = window.findChild<DashboardTabWidget *>("reportTabs");

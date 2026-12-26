@@ -4278,13 +4278,13 @@ void Dashboard::applyAppearance()
         QLabel#overviewStatusBadge[severity="positive"] { color: @good@; }
         QLabel#overviewStatusBadge[severity="warning"] { color: @warn@; }
         QLabel#overviewStatusBadge[severity="critical"] { color: @bad@; }
-        QWidget#toolsWorkspace QLabel[toolsHeading="true"] {
+        QLabel[toolsHeading="true"] {
             color: @accent@; font-weight: 650; padding: 6px 0;
         }
         QWidget#toolsWorkspace QLabel#toolName { color: @ink@; font-size: @panelTitleSize@; }
-        QWidget#toolsWorkspace QLabel#profileReview { padding: 10px; }
+        QLabel#profileReview { background: @panel@; color: @ink@; padding: 10px; }
         QWidget#toolsWorkspace QLabel#environmentSummary { background: @soft@; border-radius: 8px; }
-        QWidget#toolsWorkspace QLabel#toolState, QWidget#toolsWorkspace QLabel#productProfileStatus {
+        QWidget#toolsWorkspace QLabel#toolState, QLabel#productProfileStatus {
             background: @soft@; border-radius: 7px; padding: 10px;
         }
         QWidget#toolsWorkspace QLabel#toolScanStatus {
