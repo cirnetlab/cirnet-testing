@@ -165,13 +165,13 @@ Read [Checklist][check].
 
     $buildFixture = Join-Path $session 'source provenance'
     foreach ($relative in @('Cargo.toml','Cargo.lock','core/lib.rs','desktop/CMakeLists.txt',
-        'desktop/dashboard_registry.cpp','desktop/dashboard_environment.cpp','desktop/icons/check.svg','desktop/tests/fixture.cpp')) {
+        'desktop/features/repositories/dashboard_registry.cpp','desktop/features/environments/dashboard_environment.cpp','desktop/resources/icons/check.svg','desktop/tests/fixture.cpp')) {
         $path = Join-Path $buildFixture $relative
         [void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
         [IO.File]::WriteAllText($path,$relative)
     }
     $beforeIdentity = Get-CirnetOperationalBuildIdentity -Source $buildFixture
-    foreach ($relative in @('desktop/dashboard_registry.cpp','desktop/dashboard_environment.cpp','desktop/icons/check.svg')) {
+    foreach ($relative in @('desktop/features/repositories/dashboard_registry.cpp','desktop/features/environments/dashboard_environment.cpp','desktop/resources/icons/check.svg')) {
         $path = Join-Path $buildFixture $relative
         [IO.File]::AppendAllText($path,'changed')
         $afterIdentity = Get-CirnetOperationalBuildIdentity -Source $buildFixture
@@ -217,6 +217,8 @@ Read [Checklist][check].
     Assert-BundleTest (-not (Test-Path -LiteralPath $output)) 'Preview or WhatIf created package output.'
 
     $report = & $package -Output $output @selection -Apply
+    $other = & $package -Output $output @selection -KnowledgeProfile cirnetlab
+    Assert-BundleTest ($report.Archive -cne $other.Archive -and $other.Archive -clike '*-cirnetlab-*') 'Profile archives collide.'
     Assert-BundleTest (Test-Path -LiteralPath $report.Archive -PathType Leaf) 'ZIP was not created.'
     Assert-BundleTest ([IO.Path]::GetFileName($report.Archive).StartsWith('cirnet-devkit-', [StringComparison]::Ordinal)) 'Archive did not use the current repository name.'
     $extracted = Join-Path $session 'extracted Việt Nam'
@@ -230,10 +232,10 @@ Read [Checklist][check].
     Assert-BundleTest ($extractedBundle.Manifest.revision -ceq $revision -and $extractedBundle.Manifest.dirty -eq [bool]$status) 'Invalid bundle provenance.'
     $examples = 'skills/cirnet-implementation/references/engineering-examples.md'
     Assert-BundleTest ($paths -ccontains $examples) 'Implementation examples are missing from the extracted bundle.'
-    $sourceExample = Join-Path $repo ('en/' + $examples)
+    $sourceExample = Join-Path $repo ('knowledge/en/' + $examples)
     Assert-BundleTest ((Get-CirnetHash (Join-Path $extracted $examples)) -ceq (Get-CirnetHash $sourceExample)) 'Packaged examples differ from the reviewed source.'
     Assert-BundleTest (-not ($paths | Where-Object { $_ -match '^vi/|^tests/|^scripts/|(?i)cases\.json|\.jsonl$' })) 'Evaluator or translation material escaped the bundle boundary.'
-    $uiRule = 'en/rules/engineering-workspace-ui.md'
+    $uiRule = 'knowledge/en/rules/engineering-workspace-ui.md'
     $uiSkill = 'skills/cirnet-engineering-workspace-ui/SKILL.md'
     Assert-BundleTest (Test-Path -LiteralPath (Resolve-CirnetPath -Root $repo -Relative $uiRule) -PathType Leaf) 'The canonical UI Rule is missing from the toolkit checkout.'
     Assert-BundleTest (-not ($paths | Where-Object { $_ -clike '*/engineering-workspace-ui.md' })) 'The checkout-only UI Rule entered the bundle.'
@@ -271,14 +273,25 @@ Read [Checklist][check].
     $newManifest = [Text.Encoding]::UTF8.GetString($operational['operational.json']) | ConvertFrom-Json -AsHashtable
     $newDirectory = Join-Path $session 'current operational'
     $newHash = Write-OperationalFixture $newDirectory $operational $newManifest
-    Assert-BundleTest ((Read-CirnetOperationalPackage $newDirectory $newHash).Manifest.format -eq 2) 'Current operational package did not validate.'
+    Assert-BundleTest ((Read-CirnetOperationalPackage $newDirectory $newHash).Manifest.format -eq 3) 'Current operational package did not validate.'
     $oldDirectory = Join-Path $session 'historical operational'
+    $newManifest.Remove('profile')
+    $newManifest.Remove('profileSha256')
+    foreach ($entry in $newManifest.files) {
+        if ($entry.path -cnotlike 'knowledge/en/*' -or $entry.path -ceq 'knowledge/en/README.md') { continue }
+        $oldPath = $entry.path.Substring('knowledge/'.Length)
+        $operational[$oldPath] = $operational[$entry.path]
+        $operational.Remove($entry.path)
+        $entry.path = $oldPath
+    }
     $newManifest.format = 1
     $modernPaths = @('scripts/shared/KnowledgeProfile.psm1', 'profiles/default/knowledge.tsv', 'profiles/default/environment-tools.json')
     foreach ($path in $modernPaths) { $operational.Remove($path) }
     $newManifest.files = @($newManifest.files | Where-Object path -CNotIn $modernPaths)
     $oldToolkit = [Text.Encoding]::UTF8.GetString($operational['toolkit/bundle.json']) | ConvertFrom-Json -AsHashtable
     $oldToolkit.format = 1
+    $oldToolkit.Remove('profile')
+    $oldToolkit.Remove('profileSha256')
     $oldToolkit.Remove('defaultSkills')
     $operational['toolkit/bundle.json'] = [Text.Encoding]::UTF8.GetBytes(($oldToolkit | ConvertTo-Json -Depth 6))
     ($newManifest.files | Where-Object path -CEQ 'toolkit/bundle.json').sha256 = Get-CirnetPayloadHash -Bytes $operational['toolkit/bundle.json']
@@ -323,8 +336,18 @@ Read [Checklist][check].
     # Fresh default clients can follow checkout-relative guidance without installing either optional Skill.
     $engineeringSkills = @('cirnet-repository-structure', 'cirnet-documentation-sync')
     $installedBaseline = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $defaultHome '.codex/AGENTS.md')
-    $checkoutReferences = @('en/rules/repository-organization.md', 'en/policies/documentation.md')
-    $checkoutReferences += @($engineeringSkills | ForEach-Object { "en/skills/$_/SKILL.md" })
+    $checkoutReferences = @('knowledge/en/rules/repository-organization.md', 'knowledge/en/policies/documentation.md')
+    Import-Module (Join-Path $repo 'scripts/shared/KnowledgeProfile.psm1')
+    $profileText = Get-Content -Raw (Join-Path $repo 'profiles/default/knowledge.tsv')
+    $profile = ConvertFrom-CirnetKnowledgeProfile $profileText
+    $template = "$($profile.languages.en)/$($profile.kinds.skills)/<name>/SKILL.md"
+    Assert-BundleTest ($installedBaseline.Contains($template)) 'Missing checkout Skill template.'
+    foreach ($skill in $engineeringSkills) {
+        Assert-BundleTest ($installedBaseline.Contains($skill)) "Bootstrap omitted $skill."
+        $relative = $template.Replace('<name>', $skill)
+        $source = Resolve-CirnetPath $repo $relative
+        Assert-BundleTest ((Get-CirnetHash $source) -ceq (Get-CirnetHash (Join-Path $extracted "skills/$skill/SKILL.md"))) "Fallback differs for $skill."
+    }
     foreach ($relative in $checkoutReferences) {
         Assert-BundleTest ($installedBaseline.Contains($relative, [StringComparison]::Ordinal)) "The installed baseline lost the fallback reference '$relative'."
         Assert-BundleTest (Test-Path -LiteralPath (Resolve-CirnetPath -Root $repo -Relative $relative) -PathType Leaf) "The approved checkout cannot resolve '$relative'."
@@ -343,15 +366,15 @@ Read [Checklist][check].
     Assert-BundleTest (($installedSkills -join ',') -ceq (($engineeringSelection | Sort-Object) -join ',')) 'Explicit engineering Skill selection changed unrelated Skill destinations.'
     foreach ($skill in $engineeringSkills) {
         $relative = "skills/$skill/SKILL.md"
-        $sourceHash = Get-CirnetHash (Join-Path $repo "en/$relative")
+        $sourceHash = Get-CirnetHash (Join-Path $repo "knowledge/en/$relative")
         Assert-BundleTest ((Get-CirnetHash (Join-Path $defaultHome ".agents/$relative")) -ceq $sourceHash) "Installed engineering Skill '$skill' differs from the approved source."
     }
     Write-Host 'PASS: default checkout fallback and explicit engineering Skill selection'
 
-    $cadRule = 'en/rules/cad-engineering.md'
+    $cadRule = 'knowledge/en/rules/cad-engineering.md'
     Assert-BundleTest (Test-Path -LiteralPath (Resolve-CirnetPath -Root $repo -Relative $cadRule) -PathType Leaf) 'The canonical CAD Rule is missing from the toolkit checkout.'
     Assert-BundleTest (-not ($paths | Where-Object { $_ -clike '*/cad-engineering.md' -or $_ -clike '*/verify-cad-asset.mjs' })) 'Checkout-only CAD resources entered the bundle.'
-    $selectedSkills = @(Get-ChildItem -LiteralPath (Join-Path $repo 'en/skills') -Directory |
+    $selectedSkills = @(Get-ChildItem -LiteralPath (Join-Path $repo 'knowledge/en/skills') -Directory |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') -PathType Leaf } |
         Sort-Object Name | ForEach-Object Name)
     Assert-BundleTest ($selectedSkills.Count -eq 17) 'Expected all 17 retained Skill definitions.'
@@ -365,7 +388,7 @@ Read [Checklist][check].
     Assert-BundleTest ($installedCadSkill.Contains($cadRule, [StringComparison]::Ordinal)) 'The installed CAD Skill lost its canonical checkout Rule reference.'
     foreach ($skill in $selectedSkills) {
         $relative = "skills/$skill/SKILL.md"
-        $sourceHash = Get-CirnetHash (Join-Path $repo "en/$relative")
+        $sourceHash = Get-CirnetHash (Join-Path $repo "knowledge/en/$relative")
         $installedHash = Get-CirnetHash (Join-Path $fakeClientHome ".agents/$relative")
         Assert-BundleTest ($installedHash -ceq $sourceHash) "Installed opt-in Skill '$skill' differs from its canonical source."
     }

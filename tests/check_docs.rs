@@ -1,6 +1,6 @@
 //! Run the checker against isolated trees below the ignored fixture output directory.
 
-#[path = "../core/shared/sha256.rs"]
+#[path = "../core/shared/integrity/sha256.rs"]
 mod sha256;
 
 use std::collections::BTreeMap;

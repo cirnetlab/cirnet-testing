@@ -130,7 +130,9 @@ if ($search.status -cne 'PASS' -or !$search.data.referenceCatalogAvailable -or $
     throw 'Global search omitted available reference or Archive content.'
 }
 $navigation = @($references.data | Where-Object navigationIndex -eq $true)
-if ((($navigation.path | Sort-Object) -join ',') -cne 'en/skills/README.md,vi/skills/README.md') {
+if ((($navigation.path | Sort-Object) -join ',') -cne $(if (git -C $Repository ls-tree --name-only $revision -- knowledge/en/skills/README.md) {
+    'knowledge/en/skills/README.md,knowledge/vi/skills/README.md'
+} else { 'en/skills/README.md,vi/skills/README.md' })) {
     throw 'Only the Skills navigation indexes should be hidden in the library.'
 }
 $archive = Read-Dashboard Archive

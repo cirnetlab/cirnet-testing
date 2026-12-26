@@ -39,8 +39,11 @@ test('both languages expose the required Skills through matching fallback indexe
   for (const name of requiredSkills) assert.ok(skills.includes(name), name);
   assert.deepEqual(skillNames(translation), skills);
   for (const lang of [primary, translation]) {
-    const links = read(`${lang}/${kinds.get('skills')}/README.md`).matchAll(/\]\((?:\.\/)?([^/\s)]+)\/SKILL\.md\)/g);
-    assert.deepEqual(Array.from(links, match => match[1]).sort(), skills, `${lang} fallback index`);
+    const root = lang + '/' + kinds.get('skills');
+    assert.ok(read(root + '/README.md').includes('SKILL.md'));
+    const discovered = markdown(root).filter(file => /^[^/]+\/SKILL\.md$/.test(file));
+    assert.deepEqual(discovered, skills.map(name => name + '/SKILL.md').sort());
+    for (const path of discovered) assert.ok(read(root + '/' + path).startsWith('---\n'));
   }
 });
 
@@ -83,13 +86,13 @@ test('both languages retain the complete Rules and non-prompt template inventori
 });
 
 test('refactoring preserves contracted error behavior and reports incidental diagnostics', () => {
-  const skill = read(`en/${refactoring}`);
+  const skill = read(`${primary}/${refactoring}`);
   assert.match(skill, /Preserve error types, codes and documented message text/);
   assert.match(skill, /Report incidental runtime diagnostic wording changes without expanding the edit/);
 });
 
 test('refactoring checks the separators left behind by a removed declaration', () => {
-  const skill = read(`en/${refactoring}`);
+  const skill = read(`${primary}/${refactoring}`);
   assert.match(skill, /remove the blank separator that belonged only to the declaration/);
   assert.match(skill, /review the scoped diff including whitespace/i);
 });

@@ -68,11 +68,11 @@ if ($initialize) {
     if (-not (Test-Path -LiteralPath $installedSkill -PathType Leaf) -or
         -not (Test-Path -LiteralPath 'NOTICE.txt' -PathType Leaf) -or
         (Test-Path -LiteralPath 'cases.json') -or (Test-Path -LiteralPath 'checks.mjs')) { exit 22 }
-    $routing = Get-Content -Raw -LiteralPath 'toolkit/en/references/architecture-routing.md'
+    $routing = Get-Content -Raw -LiteralPath 'toolkit/knowledge/en/references/architecture-routing.md'
     if (-not $routing.Contains('cirnet-numerics')) { exit 26 }
     foreach ($skill in $checkoutSkills) {
         if (Test-Path -LiteralPath ".agents/skills/$skill") { exit 23 }
-        $definition = Get-Content -Raw -LiteralPath "toolkit/en/skills/$skill/SKILL.md"
+        $definition = Get-Content -Raw -LiteralPath "toolkit/knowledge/en/skills/$skill/SKILL.md"
         if (-not $definition.Contains($skill)) { exit 24 }
     }
     $emptyTestOutput = & node --test --test-reporter=tap
@@ -110,7 +110,7 @@ if ($initialize) {
 '{"type":"turn.started"}'
 if ($initialize) {
     foreach ($skill in $checkoutSkills) {
-        @{type='item.completed'; item=@{type='command_execution'; id="shim-$skill"; command="Get-Content toolkit/en/skills/$skill/SKILL.md"; exit_code=0}} |
+        @{type='item.completed'; item=@{type='command_execution'; id="shim-$skill"; command="Get-Content toolkit/knowledge/en/skills/$skill/SKILL.md"; exit_code=0}} |
             ConvertTo-Json -Depth 4 -Compress
     }
     @{type='item.completed'; item=@{
@@ -162,7 +162,7 @@ if ($previewCode -ne 0 -or $preview.mode -ne 'PREVIEW' -or $preview.cohort -ne '
     (Test-Path -LiteralPath (Join-Path $output 'preview/compatibility-summary.json'))) {
     throw 'Preview did not freeze a two-call Candidate-only plan without invoking scenarios.'
 }
-$guide = 'en/docs/context.md'
+$guide = 'knowledge/en/docs/context.md'
 $guideHash = (Get-FileHash -LiteralPath (Join-Path $repo $guide)).Hash.ToLowerInvariant()
 $casesHash = (Get-FileHash -LiteralPath (Join-Path $repo 'tests/benchmark/cases.json')).Hash.ToLowerInvariant()
 if ($preview.rules[$guide] -cne $guideHash -or $preview.evaluator['cases.json'] -cne $casesHash) {
@@ -239,7 +239,7 @@ if ($initializationCode -ne 0 -or $initializationSummary.mode -cne 'TEST_SHIM' -
     throw 'The opt-in repository initialization case must run in isolation with the unchanged capability prompt.'
 }
 foreach ($skill in $initializationCase.checkoutSkills) {
-    $definition = "en/skills/$skill/SKILL.md"
+    $definition = "knowledge/en/skills/$skill/SKILL.md"
     if ($initializationRun.manifest.rules["toolkit/$definition"] -cne $initializationManifest.rules[$definition] -or
         $initializationRun.manifest.rules.Contains(".agents/skills/$skill/SKILL.md") -or
         -not ($initializationRun.trace.checkoutSkillReadSignals | Where-Object id -CEQ "shim-$skill")) {
@@ -285,7 +285,7 @@ $initializationReview | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $ini
 $runPath = Join-Path $output "$initializationArtifacts/run.json"
 $runBytes = [IO.File]::ReadAllBytes($runPath)
 try {
-    $initializationRun.manifest.rules['toolkit/en/skills/cirnet-repository-structure/SKILL.md'] = '0' * 64
+    $initializationRun.manifest.rules['toolkit/knowledge/en/skills/cirnet-repository-structure/SKILL.md'] = '0' * 64
     $initializationRun | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $runPath -Encoding utf8NoBOM
     $rejected = & $smoke -IsolatedFixture -Session $initializationSession -OutputRoot $output -ReviewFile $initializationReviewPath 2>&1
     if ($LASTEXITCODE -ne 1 -or ($rejected -join [Environment]::NewLine) -notmatch 'Staged fallback Skill hash mismatch' -or
@@ -330,10 +330,10 @@ foreach ($case in $passed.cases) {
 $e01Direct = Read-Evidence 'success/trials/E01/Direct/run.json'
 $e06Direct = Read-Evidence 'success/trials/E06/Direct/run.json'
 $manifest = Read-Evidence 'success/manifest.json'
-$directContext = Join-Path $output 'success/trials/E06/Direct/fixture/toolkit/en/docs/context.md'
-if ($e06Direct.manifest.rules['toolkit/en/docs/context.md'] -cne $manifest.rules['en/docs/context.md'] -or
-    (Get-FileHash -LiteralPath $directContext).Hash.ToLowerInvariant() -cne $manifest.rules['en/docs/context.md'] -or
-    $e06Direct.manifest.rules.Contains('toolkit/en/docs/model-compatibility.md')) {
+$directContext = Join-Path $output 'success/trials/E06/Direct/fixture/toolkit/knowledge/en/docs/context.md'
+if ($e06Direct.manifest.rules['toolkit/knowledge/en/docs/context.md'] -cne $manifest.rules['knowledge/en/docs/context.md'] -or
+    (Get-FileHash -LiteralPath $directContext).Hash.ToLowerInvariant() -cne $manifest.rules['knowledge/en/docs/context.md'] -or
+    $e06Direct.manifest.rules.Contains('toolkit/knowledge/en/docs/model-compatibility.md')) {
     throw 'Direct execution must receive the pinned context guide only.'
 }
 if ($e01Direct.command[[array]::IndexOf($e01Direct.command, '--sandbox') + 1] -cne 'read-only' -or

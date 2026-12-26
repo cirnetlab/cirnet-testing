@@ -15,7 +15,7 @@ path = "core/knowledge/check_docs.rs"
 
 [[bin]]
 name = "cirnet-task"
-path = "core/management/main.rs"
+path = "core/bin/cirnet_task.rs"
 
 [[test]]
 name = "check_docs"

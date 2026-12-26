@@ -59,7 +59,7 @@ test('one catalog lists unique scenario identities across language fixtures', ()
     assert.ok(item.prompt.length && item.skills.length && item.rubric.length && item.fail.length);
     assert.ok(Array.isArray(item.writable) && Array.isArray(item.prerequisites));
     for (const skill of item.skills) {
-      assert.ok(readFileSync(join(base, '..', '..', 'en', 'skills', skill, 'SKILL.md')).length);
+      assert.ok(readFileSync(join(base, '..', '..', 'knowledge', 'en', 'skills', skill, 'SKILL.md')).length);
     }
     assert.ok(readFileSync(join(fixture(item.id), item.cwd ?? '', 'README.md')).length);
   }

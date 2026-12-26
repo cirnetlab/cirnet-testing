@@ -28,7 +28,43 @@ $script:WorkflowPaths = @(
     'scripts/development-plan.ps1', 'scripts/management/DevelopmentPlan.psm1',
     'scripts/run-verification.ps1', 'scripts/quality/Independent.psm1'
 )
+$script:RuntimePaths = @(
+    'runtime/continuity/Queries.ps1'
+    'runtime/continuity/Workflow.ps1'
+    'runtime/distribution/BuildIdentity.ps1'
+    'runtime/environments/Toolchains.ps1'
+    'runtime/execution/Queries.ps1'
+    'runtime/knowledge/References.ps1'
+    'runtime/knowledge/Search.ps1'
+    'runtime/planning/Commands.ps1'
+    'runtime/planning/Evidence.ps1'
+    'runtime/planning/Lifecycle.ps1'
+    'runtime/planning/Persistence.ps1'
+    'runtime/planning/Projection.ps1'
+    'runtime/planning/Publication.ps1'
+    'runtime/planning/Queries.ps1'
+    'runtime/planning/Validation.ps1'
+    'runtime/quality/Queries.ps1'
+    'runtime/quality/benchmark/Measurement.ps1'
+    'runtime/quality/evidence/Activity.ps1'
+    'runtime/quality/evidence/Publication.ps1'
+    'runtime/quality/evidence/Stores.ps1'
+    'runtime/quality/impact/Changes.ps1'
+    'runtime/quality/impact/Selection.ps1'
+    'runtime/quality/testing/Results.ps1'
+    'runtime/quality/verification/Execution.ps1'
+    'runtime/quality/verification/Request.ps1'
+    'runtime/quality/verification/Run.ps1'
+    'runtime/quality/verification/Snapshot.ps1'
+    'runtime/repositories/Queries.ps1'
+    'runtime/shared/DashboardQuery.ps1'
+    'runtime/shared/Reader.ps1'
+    'runtime/storage/Dashboard.ps1'
+    'runtime/storage/Inventory.ps1'
+    'runtime/storage/Transfer.ps1'
+)
 $script:SourceGroups = @(
+    'knowledge/(?:en|vi)/.+',
     'scripts/(?:benchmark|continuity|execution|quality|shared|verification)/.+',
     'tests/(?:benchmark|quality/fixtures)/.+',
     'en/(?:AGENTS\.md|docs/.+|policies/.+|references/.+|rules/.+|skills/.+)',
@@ -76,7 +112,7 @@ function Read-OperationalJson([string]$Path, [string]$ExpectedHash, [string]$Lab
 }
 
 function Test-CirnetOperationalPath([string]$Relative) {
-    return $Relative -cin ($script:EntryPoints + $script:WorkflowPaths + $script:Components + $script:BacklogPaths + $script:BacklogV1Paths + @(
+    return $Relative -cin ($script:EntryPoints + $script:RuntimePaths + $script:WorkflowPaths + $script:Components + $script:BacklogPaths + $script:BacklogV1Paths + @(
         'operational.json', 'components.json', 'bin/qt.conf', 'Start-Dashboard.ps1'
     )) -or $Relative -cmatch $script:SourcePattern -or $Relative -cmatch '^toolkit/.+\z'
 }
@@ -88,7 +124,7 @@ function Get-OperationalFiles($Rows, [string]$Root) {
         if ($row -isnot [Collections.IDictionary] -or $row['path'] -isnot [string] -or
             $row['sha256'] -isnot [string] -or $row['sha256'] -cnotmatch '^[0-9a-f]{64}\z' -or
             !(Test-CirnetOperationalPath $row['path']) -or $row['path'] -ceq 'operational.json' -or
-            !$files.TryAdd($row['path'], $row['sha256'])) { throw 'Invalid or duplicate operational file manifest entry.' }
+            !$files.TryAdd($row['path'], $row['sha256'])) { throw "Invalid or duplicate operational file manifest entry. Check '$($row.path)'." }
         $path = Resolve-CirnetPath -Root $Root -Relative $row['path']
         if (![IO.File]::Exists($path) -or (Get-CirnetHash -Path $path) -cne $row['sha256']) {
             throw "Operational file is missing or its SHA-256 changed: '$($row['path'])'."
@@ -120,41 +156,11 @@ function Read-OperationalComponents([string]$Root, [string]$ExpectedHash) {
     $manifest | Add-Member -NotePropertyName Files -NotePropertyValue $files -PassThru
 }
 
-function Get-CirnetOperationalBuildIdentity {
-    param([Parameter(Mandatory)][string]$Source)
-    $root = Resolve-CirnetRoot -Path $Source
-    $coreRoot = Resolve-CirnetPath -Root $root -Relative 'core'
-    $corePaths = @('Cargo.toml', 'Cargo.lock') +
-        @(Get-ChildItem -LiteralPath $coreRoot -Recurse -File -Filter '*.rs' | ForEach-Object {
-            [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
-        })
-    $desktop = Resolve-CirnetPath $root 'desktop'
-    # The production CMake targets use files under desktop. Test fixtures and
-    # the PowerShell runtime are packaged independently of the native build.
-    $dashboardPaths = @(Get-ChildItem -LiteralPath $desktop -Recurse -File | ForEach-Object {
-        $path = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
-        if ($path -cnotmatch '^desktop/tests/' -and
-            ($_.Name -ceq 'CMakeLists.txt' -or $_.Extension -cin @('.cmake','.cpp','.cc','.cxx','.h','.hpp','.ui','.qrc','.svg','.png','.ico','.rc'))) {
-            $path
-        }
-    })
-    $environmentProfile = 'profiles/default/environment-tools.json'
-    if ([IO.File]::Exists((Resolve-CirnetPath $root $environmentProfile))) { $dashboardPaths += $environmentProfile }
-    $groups = [ordered]@{ core = $corePaths; dashboard = $dashboardPaths }
-    foreach ($name in @('core', 'dashboard')) {
-        $paths = [string[]]$groups[$name]
-        [Array]::Sort($paths, [StringComparer]::Ordinal)
-        $rows = foreach ($path in $paths) {
-            "$path`t$(Get-CirnetHash -Path (Resolve-CirnetPath -Root $root -Relative $path))"
-        }
-        $groups[$name] = Get-CirnetPayloadHash -Bytes ($script:Utf8.GetBytes(($rows -join "`n") + "`n"))
-    }
-    [pscustomobject]$groups
-}
+. (Join-Path $PSScriptRoot '../../runtime/distribution/BuildIdentity.ps1')
 
 function Get-CirnetOperationalSourcePaths {
     param([string[]]$TrackedPaths)
-    $required = $script:EntryPoints + $script:BacklogPaths + $script:WorkflowPaths +
+    $required = $script:EntryPoints + $script:RuntimePaths + $script:BacklogPaths + $script:WorkflowPaths +
         @('scripts/quality/Product.psm1','scripts/shared/KnowledgeProfile.psm1','profiles/default/knowledge.tsv')
     return $required + @($TrackedPaths | Where-Object {
         $_ -cmatch $script:SourcePattern -and $_ -cnotin $required
@@ -192,7 +198,8 @@ function Get-CirnetOperationalPayload {
     [Array]::Sort($paths, [StringComparer]::Ordinal)
     $records = @(foreach ($path in $paths) { [ordered]@{ path = $path; sha256 = Get-CirnetPayloadHash -Bytes $files[$path] } })
     $manifest = [ordered]@{
-        format = 2; platform = $script:Platform; version = $ToolkitManifest.version; revision = $ToolkitManifest.revision
+        format = 3; profile = $ToolkitManifest.profile; profileSha256 = $ToolkitManifest.profileSha256
+        platform = $script:Platform; version = $ToolkitManifest.version; revision = $ToolkitManifest.revision
         dirty = $ToolkitManifest.dirty; componentsSha256 = $component.Sha256; distribution = 'local-qualification-only'
         files = $records
     }
@@ -203,7 +210,7 @@ function Get-CirnetOperationalPayload {
 function Read-CirnetOperationalPackage {
     param([string]$Source, [string]$ManifestSha256)
     $root = Resolve-CirnetRoot -Path $Source
-    $metadata = Read-OperationalJson (Resolve-CirnetPath -Root $root -Relative 'operational.json') $ManifestSha256 'Operational manifest' @(1,2)
+    $metadata = Read-OperationalJson (Resolve-CirnetPath -Root $root -Relative 'operational.json') $ManifestSha256 'Operational manifest' @(1,2,3)
     $data = $metadata.Data
     if ($data['platform'] -cne $script:Platform -or $data['distribution'] -cne 'local-qualification-only' -or
         $data['version'] -isnot [string] -or !(Test-CirnetVersion $data['version']) -or
@@ -216,7 +223,11 @@ function Read-CirnetOperationalPackage {
     foreach ($path in $components.Files.Keys) {
         if ($components.Files[$path] -cne $files[$path]) { throw "Operational component manifest mismatch: '$path'." }
     }
-    foreach ($path in ($script:EntryPoints + $script:RequiredReferences + @('components.json', 'bin/qt.conf', 'Start-Dashboard.ps1', 'toolkit/bundle.json'))) {
+    $references = if ($data.format -eq 3) {
+        @($script:RequiredReferences | ForEach-Object { $_ -creplace '^en/', 'knowledge/en/' })
+    } else { $script:RequiredReferences }
+    if ($data.format -eq 3) { $references += $script:RuntimePaths }
+    foreach ($path in ($script:EntryPoints + $references + @('components.json', 'bin/qt.conf', 'Start-Dashboard.ps1', 'toolkit/bundle.json'))) {
         if (!$files.ContainsKey($path)) { throw "Operational package is missing required file '$path'." }
     }
     $currentBacklog = @($script:BacklogPaths | Where-Object { $files.ContainsKey($_) }).Count
@@ -224,15 +235,22 @@ function Read-CirnetOperationalPackage {
     $currentLayout = $currentBacklog -eq $script:BacklogPaths.Count -and $oldBacklog -eq 0
     $oldLayout = $data.format -eq 1 -and $oldBacklog -eq $script:BacklogV1Paths.Count -and $currentBacklog -eq 0
     if (!$currentLayout -and !$oldLayout) { throw 'Operational package contains an incomplete or mixed Backlog notice layout.' }
-    if ($data.format -eq 2 -and (!$files.ContainsKey('scripts/shared/KnowledgeProfile.psm1') -or
+    if ($data.format -ge 2 -and (!$files.ContainsKey('scripts/shared/KnowledgeProfile.psm1') -or
         !$files.ContainsKey('profiles/default/knowledge.tsv'))) { throw 'Operational package is missing its knowledge profile.' }
     $workflowCount = @($script:WorkflowPaths | Where-Object { $files.ContainsKey($_) }).Count
-    if (($data.format -eq 2 -or $workflowCount -gt 0) -and $workflowCount -ne $script:WorkflowPaths.Count) {
+    if (($data.format -ge 2 -or $workflowCount -gt 0) -and $workflowCount -ne $script:WorkflowPaths.Count) {
         throw 'Operational package contains an incomplete planning or independent verification workflow.'
     }
     $toolkit = Read-CirnetBundle -Source (Resolve-CirnetPath -Root $root -Relative 'toolkit')
     if ($toolkit.Manifest.version -cne $data['version'] -or $toolkit.Manifest.revision -cne $data['revision'] -or
         $toolkit.Manifest.dirty -ne $data['dirty']) { throw 'Operational and Toolkit manifest provenance differ.' }
+    if ($data.format -eq 3 -or $toolkit.Manifest.format -eq 3) {
+        if ($data.format -ne 3 -or $toolkit.Manifest.format -ne 3 -or
+            $data['profile'] -cne $toolkit.Manifest.profile -or $data['profileSha256'] -cne $toolkit.Manifest.profileSha256 -or
+            $files["profiles/$($toolkit.Manifest.profile)/knowledge.tsv"] -cne $toolkit.Manifest.profileSha256) {
+            throw 'Operational profile identity or digest mismatch.'
+        }
+    }
     foreach ($row in $toolkit.Manifest.files) {
         if ($files["toolkit/$($row.path)"] -cne $row.sha256) {
             throw "Operational manifest does not cover Toolkit payload '$($row.path)'."

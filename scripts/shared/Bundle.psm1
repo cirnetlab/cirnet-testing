@@ -224,7 +224,7 @@ function Get-CirnetSkillEntries([string]$Root, [string]$SkillRoot) {
     }
 }
 
-function Get-CirnetPayloadSourcePath([string]$Path, [string]$SkillRoot = 'en/skills') {
+function Get-CirnetPayloadSourcePath([string]$Path, [string]$SkillRoot = 'knowledge/en/skills') {
     if ($Path.StartsWith('skills/', [StringComparison]::Ordinal)) { return "$SkillRoot/$($Path.Substring(7))" }
     $Path
 }
@@ -297,9 +297,12 @@ function Read-CirnetBundle {
     if ($manifest -isnot [Collections.IDictionary] -or
         -not ($manifest.Contains('format') -and $manifest.Contains('version') -and $manifest.Contains('revision') -and
             $manifest.Contains('dirty') -and $manifest.Contains('files')) -or
-        $manifest.format -isnot [long] -or $manifest.format -notin 1,2 -or
+        $manifest.format -isnot [long] -or $manifest.format -notin 1,2,3 -or
         ($manifest.format -eq 1 -and $manifest.Count -ne 5) -or
         ($manifest.format -eq 2 -and ($manifest.Count -ne 6 -or $manifest['defaultSkills'] -isnot [array])) -or
+        ($manifest.format -eq 3 -and ($manifest.Count -ne 8 -or $manifest['defaultSkills'] -isnot [array] -or
+            $manifest['profile'] -isnot [string] -or $manifest.profile -cnotmatch '^[a-z0-9][a-z0-9-]{0,63}\z' -or
+            $manifest['profileSha256'] -isnot [string] -or $manifest.profileSha256 -cnotmatch '^[a-f0-9]{64}\z')) -or
         $manifest.version -isnot [string] -or -not (Test-CirnetVersion -Version $manifest.version) -or
         $manifest.revision -isnot [string] -or $manifest.revision -cnotmatch '^[0-9a-f]{40}\z' -or
         $manifest.dirty -isnot [bool] -or $manifest.files -isnot [array]) {
@@ -339,7 +342,7 @@ function Read-CirnetBundle {
         $hash = Get-CirnetPayloadHash -Bytes $payload[$record.path]
         if ($hash -cne $record.sha256) { throw "SHA-256 hash mismatch for '$($record.path)'." }
     }
-    if ($manifest.format -eq 2) {
+    if ($manifest.format -ge 2) {
         $defaults = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($name in $manifest['defaultSkills']) {
             if ($name -isnot [string] -or $name -cnotmatch '^cirnet-[a-z0-9]+(?:-[a-z0-9]+)*\z' -or

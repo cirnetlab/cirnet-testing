@@ -131,3 +131,17 @@ impl KnowledgeProfile {
         })
     }
 }
+
+#[cfg(test)]
+#[test]
+fn profile_contract() {
+    let cases = include_str!("../../profiles/schema/conformance.tsv");
+    for case in cases.lines() {
+        let (expected, rows) = case.split_once('|').unwrap();
+        assert_eq!(
+            KnowledgeProfile::parse(&rows.replace('|', "\n")).is_ok(),
+            expected == "valid",
+            "{case}"
+        );
+    }
+}

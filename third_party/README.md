@@ -1,6 +1,6 @@
 # Development workflow source review
 
-DevKit's [verified development workflow](../en/workflows/development.md) is an
+DevKit's [verified development workflow](../knowledge/en/workflows/development.md) is an
 original workflow using existing DevKit commands. The following public sources
 informed its stage design. The license headings were verified at the stated
 revisions. No upstream source files are distributed by this integration.

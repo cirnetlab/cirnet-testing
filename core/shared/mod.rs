@@ -1,3 +1,5 @@
-//! Shared primitives used across core modules.
-
-pub mod sha256;
+pub mod git;
+pub mod integrity;
+mod process;
+pub mod protocol;
+pub use integrity::sha256;

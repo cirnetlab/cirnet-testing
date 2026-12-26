@@ -325,10 +325,15 @@ fn check_variants(checker: &mut Checker, source_hashes: &BTreeMap<&str, String>)
 }
 
 pub(super) fn check(checker: &mut Checker, is_toolkit: bool) {
+    let routes = if checker.metadata(Path::new("knowledge/en")).is_ok() {
+        ROUTES.map(|route| format!("knowledge/{route}"))
+    } else {
+        ROUTES.map(str::to_owned)
+    };
     let path = Path::new(MANIFEST);
     if !is_toolkit
         && checker.metadata(path).is_err()
-        && !ROUTES
+        && !routes
             .iter()
             .any(|route| checker.documents.contains_key(Path::new(route)))
     {
@@ -392,7 +397,7 @@ pub(super) fn check(checker: &mut Checker, is_toolkit: bool) {
             owners.insert("cirnet-embedded-hardware".into());
         }
     }
-    for route in ROUTES {
+    for route in &routes {
         let path = Path::new(route);
         if ecosystem.is_empty() || lab_first.is_empty() {
             checker.read(path);

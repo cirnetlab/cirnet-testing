@@ -12,7 +12,7 @@ const USAGE: &str =
     "Usage: check-docs [--root PATH] [--product] [--profile ID] [--new-file PATH ...]";
 const HELP: &str = "Read-only, offline bilingual documentation check.
 
-Checks root Markdown and the en/vi trees. Supports simple inline links,
+Checks root Markdown and configured knowledge trees. Supports simple inline links,
 images, reference definitions/uses and ATX/Setext heading fragments.
 External links, code spans, fenced code and HTML comments are ignored.
 Nested brackets/parentheses, multiline destinations, HTML links/anchors
@@ -434,7 +434,13 @@ impl Checker {
             }
         }
         if self.documents.get(baseline) != self.documents.get(english) {
-            self.fail(baseline, "must exactly mirror en/AGENTS.md");
+            self.fail(
+                baseline,
+                format!(
+                    "must exactly mirror {}",
+                    english.display().to_string().replace('\\', "/")
+                ),
+            );
         }
         if self.documents.get(adapter).map(String::as_str) != Some("@AGENTS.md\n") {
             self.fail(adapter, "must contain exactly @AGENTS.md and LF");
@@ -599,11 +605,20 @@ impl Checker {
         }
     }
 
-    fn context_checks(&mut self, root_files: &[PathBuf], skills: &BTreeSet<PathBuf>) {
+    fn context_checks(
+        &mut self,
+        root_files: &[PathBuf],
+        skills: &BTreeSet<PathBuf>,
+        skill_directory: &Path,
+    ) {
         self.startup_warnings(root_files, skills);
         for (name, max_words, max_bytes) in [
             ("AGENTS.md", 500, 4_000),
-            ("en/skills/README.md", 300, usize::MAX),
+            (
+                skill_directory.join("README.md").to_str().unwrap(),
+                300,
+                usize::MAX,
+            ),
         ] {
             let path = Path::new(name);
             if let Some(text) = self.documents.get(path) {
@@ -659,7 +674,7 @@ impl Checker {
                 self.warn(&path, warning);
             }
         }
-        self.info(Path::new("en/skills"), format!("metadata total: {metadata_bytes} bytes in parsed name and description values across {metadata_count} Skills"));
+        self.info(skill_directory, format!("metadata total: {metadata_bytes} bytes in parsed name and description values across {metadata_count} Skills"));
     }
 
     pub(crate) fn validate_link(
@@ -845,7 +860,7 @@ impl Checker {
                     .and_then(|text| cargo_package_field(text, "name")),
                 Some("cirnet-devkit" | "cirnet-testing" | "cirnet-rules")
             );
-            self.context_checks(&root_files, &skills);
+            self.context_checks(&root_files, &skills, &skill_directory);
             (is_toolkit, version)
         };
         let inventory: Vec<_> = self.documents.keys().cloned().collect();

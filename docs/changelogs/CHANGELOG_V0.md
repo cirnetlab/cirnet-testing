@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Separate planning, verification and presentation modules while retaining the command entry points and Protocol V1.
+- Discover local guidance under the configured knowledge roots. Bundle format 3 records the profile ID and SHA-256. Earlier formats remain readable.
+
 - Separate requirements, Toolchains inventory and checkout-specific overrides in Environments. Edit Product Profiles in Testing. Existing workspace paths remain the default.
 - Select a pinned workflow and discover inactive hook identities using the Workspace query. Product documentation supports one language. DevKit still checks EN/VI parity.
 - Share the documentation checker module graph between Cargo and direct Rust verification.
@@ -105,14 +108,14 @@
 
 - Resolve local continuity and verification storage from the canonical repository identity.
 - Retire internal Work Prompt authoring and run Candidate engineering scenarios directly. Work Prompt authoring now uses the ChatGPT Project’s `SKILL-en.md`.
-- Add [owner-check preview, pinned stage evidence and bounded correction](../../en/docs/distribution.md#verification-evidence)
+- Add [owner-check preview, pinned stage evidence and bounded correction](../../knowledge/en/docs/distribution.md#verification-evidence)
   for the existing verification workflow.
 
-- Add the [proposed repository and module organization standard](../../en/rules/repository-organization.md)
+- Add the [proposed repository and module organization standard](../../knowledge/en/rules/repository-organization.md)
   and reference it from the existing repository structure Skill.
 
-- Add an [engineering workspace UI Rule](../../en/rules/engineering-workspace-ui.md)
-  and [opt-in Skill](../../en/skills/cirnet-engineering-workspace-ui/SKILL.md) for
+- Add an [engineering workspace UI Rule](../../knowledge/en/rules/engineering-workspace-ui.md)
+  and [opt-in Skill](../../knowledge/en/skills/cirnet-engineering-workspace-ui/SKILL.md) for
   artifact-centered editors and workbenches.
 
 - Add three opt-in Skills for Task Continuity, Plan/Spec authoring and Single
@@ -160,7 +163,7 @@
   translation freshness and toolkit version agreement. Add toolkit CI.
 
 Existing installations need a reviewed migration because the default skill directory
-names have changed. See [distribution and upgrade](../../en/docs/distribution.md).
+names have changed. See [distribution and upgrade](../../knowledge/en/docs/distribution.md).
 
 ## v0.1.0 — Historical baseline
 

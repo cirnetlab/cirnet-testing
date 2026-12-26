@@ -308,7 +308,7 @@ function Get-CirnetInstallPlan {
 
     $bundle = Read-CirnetBundle -Source $Source
     if ($null -eq $Skills) {
-        $Skills = if ($bundle.Manifest.format -eq 2) { @($bundle.Manifest.defaultSkills) } else { $script:Format1DefaultSkills }
+        $Skills = if ($bundle.Manifest.format -ge 2) { @($bundle.Manifest.defaultSkills) } else { $script:Format1DefaultSkills }
     }
     $selected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $Skills) {

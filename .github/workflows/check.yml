@@ -127,6 +127,7 @@ jobs:
             ~/.cargo/registry/cache
           key: devkit-${{ matrix.target }}-${{ steps.host.outputs.identity }}-${{ hashFiles('Cargo.lock', 'target/kit/Cargo.lock', 'target/kit/target/consumers/cli/Cargo.lock') }}
       - name: Allocate isolated CI build paths
+        id: allocation
         shell: pwsh
         run: |
           $runnerTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
@@ -147,55 +148,77 @@ jobs:
           "CIRNET_CI_SCRATCH=$($workspace.result.paths.scratch)" >> $env:GITHUB_ENV
           "CIRNET_CI_LOGS=$($workspace.result.paths.logs)" >> $env:GITHUB_ENV
       - run: cargo fmt --all -- --check
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
+      - name: Test profile conformance and workflow checkpoints
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/continuity/workflow.tests.ps1
       - name: Test Task Continuity
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/continuity/task-continuity.tests.ps1
       - name: Test Task Continuity discovery and bootstrap
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/continuity/bootstrap.tests.ps1
       - name: Test centralized storage and lifecycle
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/continuity/storage.tests.ps1
       - name: Test artifact allocation and managed entrypoints
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/continuity/artifacts.tests.ps1 -Scratch ([IO.Path]::GetTempPath())
       - name: Test Git snapshot integrity and race detection
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/continuity/snapshot.tests.ps1
       - run: node --test ./tests/benchmark/source.test.mjs ./tests/benchmark/rtl.test.mjs
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
       - name: Test verification preview and retry decisions
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         run: node --test ./tests/verification/preview-owner-checks.test.mjs ./tests/verification/retry-policy.test.mjs
       - name: Test static CAD asset intake
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         run: node --test ./tests/verification/cad-asset.test.mjs
       - name: Test pinned claim evidence
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/verification/verify-claim.tests.ps1
       - name: Test reviewed execution evidence
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           ./tests/verification/strict-claim.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/verification/strict-claim.tests.ps1 -Related
       - name: Test claim and process status reporting
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/verification/report-claim.tests.ps1
       - name: Test bounded controlled process execution
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/verification/controlled-process.tests.ps1
       - name: Test RTL trace evidence collection
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/benchmark/rtl.tests.ps1
       - run: cargo test --offline --locked
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
       - name: Check native core formatting and lints
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo fmt --all -- --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo clippy --offline --locked --all-targets -- -D warnings
       - name: Test Agent capability discovery
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/execution/providers.tests.ps1
       - name: Test unified quality management
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           ./tests/quality/adapters.tests.ps1
@@ -211,6 +234,7 @@ jobs:
           ./tests/quality/workflow.tests.ps1 -Engine $engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test roadmap editing and independent verification
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           ./tests/management/development-plan.tests.ps1
@@ -222,6 +246,7 @@ jobs:
           ./tests/quality/activity.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test planning synchronization and product verification
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           ./tests/management/synchronization.tests.ps1
@@ -229,12 +254,14 @@ jobs:
           ./tests/quality/product.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test Dashboard read-only Management Core contract
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           $binary = if ($IsWindows) { 'cirnet-task.exe' } else { 'cirnet-task' }
           $engine = Join-Path $env:CARGO_TARGET_DIR "debug/$binary"
           ./desktop/tests/read-core.tests.ps1 -Engine $engine
       - name: Discover and test Qt Dashboard
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         env:
           CIRNET_DASHBOARD_QT_ROOT: ${{ vars.CIRNET_DASHBOARD_QT_ROOT }}
@@ -259,6 +286,7 @@ jobs:
             Tee-Object -FilePath (Join-Path $env:CIRNET_CI_LOGS 'dashboard.log') -Append
           exit $LASTEXITCODE
       - name: Check documentation and added Markdown files
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         env:
           CIRNET_DOC_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -266,31 +294,36 @@ jobs:
           $env:CIRNET_STORAGE = $env:CIRNET_CI_STORAGE
           ./scripts/check-changed-docs.ps1 -Base $env:CIRNET_DOC_BASE
       - name: Test changed Markdown selection
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: |
           $env:CIRNET_STORAGE = $env:CIRNET_CI_STORAGE
           ./tests/validation/check-changed-docs.tests.ps1
       - run: cargo clippy --offline --locked --all-targets -- -D warnings
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
       - name: Test bundle integrity and installed layouts
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/distribution/package.Tests.ps1
       - name: Test installation and restoration
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/distribution/install.tests.ps1
       - name: Test benchmark roles and follow-up on Windows
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' && runner.os == 'Windows' }}
         shell: pwsh
         run: |
           ./tests/benchmark/role.tests.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/benchmark/followup.tests.ps1
       - name: Test unified fixture checks on Unix
-        if: runner.os != 'Windows'
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' && runner.os != 'Windows' }}
         shell: pwsh
         run: |
           $env:CIRNET_TEST_OUTPUT = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) 'cirnet-fixture-tests')).FullName
           node --test ./tests/benchmark/checks.test.mjs ./tests/benchmark/privacy.test.mjs
       - name: Test single Candidate session with a local shim
+        if: ${{ !cancelled() && steps.allocation.outcome == 'success' }}
         shell: pwsh
         run: ./tests/benchmark/session.tests.ps1
       - name: Build locked release binaries

@@ -184,8 +184,8 @@ $checkpointArgs = @{Repository=$authority;CheckpointRoot=$checkpointStore;TaskId
 $refs = Join-Path $root 'package-refs.json'
 Import-Module (Join-Path $install 'app/scripts/continuity/Repository.psm1')
 $documents = @(
-    @{repository='primary';path='en/policies/architecture.md';kind='architecture'},
-    @{repository='primary';path='en/rules/coding.md';kind='rules'}
+    @{repository='primary';path='knowledge/en/policies/architecture.md';kind='architecture'},
+    @{repository='primary';path='knowledge/en/rules/coding.md';kind='rules'}
 )
 foreach ($document in $documents) {
     $local = Join-Path $authority $document.path

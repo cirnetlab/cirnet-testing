@@ -192,10 +192,10 @@ $sourceRoot = (Invoke-SourceGit @('rev-parse', '--show-toplevel')).Trim()
 if ([IO.Path]::GetRelativePath($repo, $sourceRoot) -ne '.') { throw 'Expected the CIRNET rules checkout.' }
 $revision = (Invoke-SourceGit @('rev-parse', 'HEAD')).Trim()
 # Freeze the current Skill inventory even when a removal is still unstaged.
-$deletedSkills = @(Invoke-SourceGit @('ls-files', '--deleted', '--', 'en/skills'))
-$rulesPaths = @(Invoke-SourceGit @('ls-files', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', 'AGENTS.md', 'en/skills',
-    'en/docs/context.md',
-    'en/policies', 'en/rules', 'en/references', 'docs') | Where-Object { $_ -cnotin $deletedSkills })
+$deletedSkills = @(Invoke-SourceGit @('ls-files', '--deleted', '--', 'knowledge/en/skills'))
+$rulesPaths = @(Invoke-SourceGit @('ls-files', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', 'AGENTS.md', 'knowledge/en/skills',
+    'knowledge/en/docs/context.md',
+    'knowledge/en/policies', 'knowledge/en/rules', 'knowledge/en/references', 'docs') | Where-Object { $_ -cnotin $deletedSkills })
 $suitePaths = @('cases.json', 'checks.mjs', 'fixtures/E01/accounts.mjs')
 foreach ($id in $cases) {
     $prefix = "$suiteSource/fixtures/$id/"

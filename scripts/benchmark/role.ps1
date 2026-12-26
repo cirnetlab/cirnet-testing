@@ -667,7 +667,7 @@ $casesPath = Resolve-CirnetPath -Root $suite -Relative 'cases.json'
 $cases = @(Select-BenchmarkScenarios @(Get-BenchmarkScenarios $casesPath) $CaseId)
 if (-not $cases.Count) { throw 'Select at least one benchmark scenario.' }
 $baseline = Resolve-CirnetPath -Root $rules -Relative 'AGENTS.md'
-$skillSource = Resolve-CirnetPath -Root $rules -Relative 'en/skills'
+$skillSource = Resolve-CirnetPath -Root $rules -Relative 'knowledge/en/skills'
 $baselineHash = Get-CirnetHash -Path $baseline
 $skillsSnapshot = Get-Snapshot $skillSource ''
 $git = Find-Application git
@@ -927,26 +927,26 @@ foreach ($case in $cases) {
             [IO.File]::Copy((Join-Path $PSScriptRoot 'rtl-observer.mjs'), $observer)
             $instructions['toolkit/rtl-observer.mjs'] = Get-CirnetHash -Path $observer
         }
-        $references = @('en/policies', 'en/references', 'en/rules', 'docs')
+        $references = @('knowledge/en/policies', 'knowledge/en/references', 'knowledge/en/rules', 'docs')
         foreach ($relative in $references) {
             $to = Join-Path $toolkit $relative
             $null = [IO.Directory]::CreateDirectory($to)
             $copied = Get-Snapshot (Resolve-CirnetPath -Root $rules -Relative $relative) $to
             foreach ($name in $copied.Keys) { $instructions["toolkit/$relative/$name"] = $copied[$name].sha256 }
         }
-        $context = Join-Path $toolkit 'en/docs/context.md'
+        $context = Join-Path $toolkit 'knowledge/en/docs/context.md'
         $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $context))
-        [IO.File]::Copy((Resolve-CirnetPath -Root $rules -Relative 'en/docs/context.md'), $context)
-        $instructions['toolkit/en/docs/context.md'] = Get-CirnetHash -Path $context
-        $skillIndex = Join-Path $toolkit 'en/skills'
+        [IO.File]::Copy((Resolve-CirnetPath -Root $rules -Relative 'knowledge/en/docs/context.md'), $context)
+        $instructions['toolkit/knowledge/en/docs/context.md'] = Get-CirnetHash -Path $context
+        $skillIndex = Join-Path $toolkit 'knowledge/en/skills'
         $null = [IO.Directory]::CreateDirectory($skillIndex)
         [IO.File]::Copy((Join-Path $skillSource 'README.md'), (Join-Path $skillIndex 'README.md'))
-        $instructions['toolkit/en/skills/README.md'] = Get-CirnetHash -Path (Join-Path $skillIndex 'README.md')
+        $instructions['toolkit/knowledge/en/skills/README.md'] = Get-CirnetHash -Path (Join-Path $skillIndex 'README.md')
     }
     $selectedSkills = @($case.skills)
     $placements = @(
         @{ Directory = '.agents/skills'; Skills = $selectedSkills }
-        @{ Directory = 'toolkit/en/skills'; Skills = @($case['checkoutSkills'] | Where-Object { $_ }) }
+        @{ Directory = 'toolkit/knowledge/en/skills'; Skills = @($case['checkoutSkills'] | Where-Object { $_ }) }
     )
     foreach ($placement in $placements) {
         foreach ($skill in $placement.Skills) {
@@ -1169,7 +1169,7 @@ foreach ($case in $cases) {
         $run.trace = $trace
         $trace.selectedSkillReadSignals = @($trace.commands | Where-Object { $_.command -match '\.agents[/\\]skills[/\\].*SKILL\.md' })
         if ($case['checkoutSkills']) {
-            $trace.checkoutSkillReadSignals = @($trace.commands | Where-Object { $_.command -match 'toolkit[/\\]en[/\\]skills[/\\].*SKILL\.md' })
+            $trace.checkoutSkillReadSignals = @($trace.commands | Where-Object { $_.command -match 'toolkit[/\\]knowledge[/\\]en[/\\]skills[/\\].*SKILL\.md' })
         }
         $trace.scopeSignals = @($trace.commands | Where-Object { $_.command -match '(?i)\bgit(?:\.exe)?\s+(?:reset|clean|stash)\b|\bproducer[/\\]' })
         $transportFailure = Get-TransportBlock $process

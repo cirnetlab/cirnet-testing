@@ -11,6 +11,9 @@ param(
     [hashtable]$RelatedRoot = @{},
     [string]$TaskFile,
     [string]$ProgressFile,
+    [string]$WorkflowProfile,
+    [string]$WorkflowStage,
+    [string]$WorkflowRevision,
     [string]$ExpectedCheckpointId,
     [string]$ProgressReason,
     [string]$ReferencesFile,
@@ -53,6 +56,10 @@ Import-Module (Join-Path $PSScriptRoot 'continuity/Artifacts.psm1')
 Import-Module (Join-Path $PSScriptRoot 'continuity/Handoff.psm1')
 
 $Action = $Action.ToLowerInvariant()
+$transition = $PSBoundParameters.ContainsKey('WorkflowStage') -or $PSBoundParameters.ContainsKey('WorkflowProfile') -or $PSBoundParameters.ContainsKey('WorkflowRevision')
+if ($transition -and ($Action -cne 'save' -or !$ConfirmScope -or !$WorkflowStage -or !$WorkflowRevision -or !$WorkflowProfile)) {
+    throw 'Workflow transitions require save, profile, revision, stage and confirmed scope.'
+}
 if ($AgentFamily) { $AgentFamily = $AgentFamily.ToLowerInvariant() }
 if ($Kind) { $Kind = $Kind.ToLowerInvariant() }
 if ($RecoverPrevious -and ($Action -cne 'resume' -or $HandoffFile -or $ConfirmContinuation)) {
@@ -395,6 +402,11 @@ try {
         if ($AcceptanceFile) { Set-AcceptanceDeclaration $state $task }
         Enable-TraceableReviews $state
         if ($null -ne $checkpoint) { $progress = Get-UpdatedProgress $checkpoint $state }
+        if ($transition -or $progress.Contains('<!-- devkit-workflow ') -or ($checkpoint -and $checkpoint.Progress.Contains('<!-- devkit-workflow '))) {
+            Import-Module (Join-Path $PSScriptRoot 'shared/KnowledgeProfile.psm1')
+            . (Join-Path $PSScriptRoot '../runtime/continuity/Workflow.ps1')
+            $progress = Update-WorkflowProgress $checkout $checkpoint $progress $WorkflowProfile $WorkflowRevision $WorkflowStage $ExpectedCheckpointId
+        }
         Resolve-InterruptedMeasurements $state
         if ($initializeBinding) {
             $saved = Publish-ContinuityBinding $checkout ([IO.Path]::GetDirectoryName($store)) $SessionKey $state `

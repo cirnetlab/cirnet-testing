@@ -55,11 +55,16 @@ function New-NativeFixture([switch]$Slow) {
     $fixtureName = if ($Slow) { 'slow-check' } else { 'failed-check' }
     $root = Join-Path $testRoot $fixtureName
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'core/knowledge'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $root 'core/shared'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'core/shared/integrity'))
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'tests'))
+    $currentLayout = git -C $repo ls-tree --name-only $revision -- core/shared/integrity
+    if ($LASTEXITCODE) { throw 'Unable to inspect the checker layout.' }
     foreach ($path in @('core/knowledge/architecture.rs', 'core/knowledge/changelog.rs', 'core/knowledge/check_docs.rs',
         'core/knowledge/checker.rs', 'core/knowledge/context.rs', 'core/knowledge/document_hygiene.rs',
-        'core/knowledge/markdown.rs', 'core/knowledge/mod.rs', 'core/knowledge/profile.rs', 'core/shared/mod.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs')) {
+        'core/knowledge/markdown.rs', 'core/knowledge/mod.rs', 'core/knowledge/profile.rs', 'core/shared/integrity/mod.rs', 'core/shared/integrity/sha256.rs', 'tests/check_docs.rs')) {
+        if ($path.StartsWith('core/shared/integrity/') -and !$currentLayout) {
+            $path = $path.Replace('/integrity/', '/')
+        }
         $source = Invoke-ContinuityGit $repo @('show', ('{0}:{1}' -f $revision, $path)) -RawOutput
         [IO.File]::WriteAllBytes((Join-Path $root $path), $source.Bytes)
     }

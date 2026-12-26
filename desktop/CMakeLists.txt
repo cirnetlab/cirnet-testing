@@ -18,31 +18,78 @@ endif()
 set(CIRNET_DASHBOARD_QT_AVAILABLE ON CACHE INTERNAL "Qt Dashboard dependencies discovered")
 
 add_library(cirnet_dashboard STATIC
-    dashboard_tools.cpp dashboard_environment.cpp dashboard_product_profiles.cpp
-    core_client.cpp dashboard_process.cpp dashboard.cpp dashboard_activity.cpp dashboard_pages.cpp dashboard_overview.cpp dashboard_registry.cpp
-    dashboard_settings.cpp dashboard_preferences.cpp dashboard_color_picker.cpp dashboard_status.cpp dashboard_workflow.cpp dashboard_search.cpp
-    dashboard_columns.cpp dashboard_typography.cpp dashboard_telemetry.cpp dashboard_revision_picker.cpp)
-target_sources(cirnet_dashboard PRIVATE dashboard_settings.h)
+    app/dashboard.cpp
+    app/dashboard_pages.cpp
+    shared/ipc/core_client.cpp
+    shared/ipc/dashboard_process.cpp
+    shared/widgets/dashboard_columns.cpp
+    shared/widgets/dashboard_revision_picker.cpp
+    shared/widgets/dashboard_status.cpp
+    shared/widgets/dashboard_charts.cpp
+    shared/theme/dashboard_typography.cpp
+    features/settings/dashboard_settings.cpp
+    features/settings/dashboard_preferences.cpp
+    features/settings/dashboard_color_picker.cpp
+    features/settings/dashboard_storage.cpp
+    features/settings/dashboard_appearance.cpp
+    features/repositories/dashboard_registry.cpp
+    features/environments/dashboard_inventory.cpp
+    features/environments/dashboard_tools.cpp
+    features/environments/dashboard_environment.cpp
+    features/testing/dashboard_product_profiles.cpp
+    features/testing/dashboard_product_form.cpp
+    features/testing/dashboard_workflow.cpp
+    features/planning/dashboard_planning.cpp
+    features/progress/dashboard_progress.cpp
+    features/continuity/dashboard_continuity.cpp
+    features/benchmark/dashboard_benchmark.cpp
+    features/benchmark/dashboard_telemetry.cpp
+    features/overview/dashboard_overview.cpp
+    features/overview/dashboard_overview_view.cpp
+    features/search/dashboard_search.cpp
+    features/evidence/dashboard_evidence.cpp
+    features/evidence/dashboard_activity.cpp
+    features/evidence/dashboard_report_viewer.cpp
+    features/evidence/dashboard_report_export.cpp
+    features/settings/dashboard_settings.h)
 qt_add_resources(cirnet_dashboard "dashboard_glyphs"
     PREFIX "/cirnet"
+    BASE resources
     FILES
-        icons/chevron-light.svg icons/chevron-dark.svg
-        icons/chevron-up-light.svg icons/chevron-up-dark.svg
-        icons/chevron-left-light.svg icons/chevron-left-dark.svg
-        icons/chevron-right-light.svg icons/chevron-right-dark.svg
-        icons/check-light.svg icons/check-dark.svg)
+        resources/icons/chevron-light.svg resources/icons/chevron-dark.svg
+        resources/icons/chevron-up-light.svg resources/icons/chevron-up-dark.svg
+        resources/icons/chevron-left-light.svg resources/icons/chevron-left-dark.svg
+        resources/icons/chevron-right-light.svg resources/icons/chevron-right-dark.svg
+        resources/icons/check-light.svg resources/icons/check-dark.svg)
 set(environment_profile "${CMAKE_CURRENT_SOURCE_DIR}/../profiles/default/environment-tools.json")
 set_source_files_properties("${environment_profile}" PROPERTIES QT_RESOURCE_ALIAS "environment-tools.json")
 qt_add_resources(cirnet_dashboard "environment_profile"
     PREFIX "/cirnet"
     FILES "${environment_profile}")
-target_include_directories(cirnet_dashboard PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(cirnet_dashboard PUBLIC
+    app
+    shared/ipc
+    shared/widgets
+    shared/theme
+    features/knowledge
+    features/settings
+    features/repositories
+    features/environments
+    features/testing
+    features/planning
+    features/progress
+    features/continuity
+    features/benchmark
+    features/overview
+    features/search
+    features/evidence
+    features)
 target_link_libraries(cirnet_dashboard PUBLIC Qt6::Widgets PRIVATE Qt6::Concurrent)
 if(MSVC)
     target_compile_options(cirnet_dashboard PUBLIC /utf-8)
 endif()
 
-add_executable(cirnet-dashboard WIN32 main.cpp)
+add_executable(cirnet-dashboard WIN32 app/main.cpp)
 target_link_libraries(cirnet-dashboard PRIVATE cirnet_dashboard)
 target_compile_definitions(cirnet-dashboard PRIVATE CIRNET_DASHBOARD_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
@@ -76,7 +123,7 @@ if(BUILD_TESTING)
     set_tests_properties(dashboard-telemetry dashboard-benchmark-layout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 40)
     add_test(NAME dashboard-testing-layout COMMAND dashboard_test testingListAndDetail)
     add_test(NAME dashboard-repository-registry COMMAND dashboard_test repositoryRegistry)
-    add_test(NAME dashboard-toolchains-revision COMMAND dashboard_test toolsWorkspaceLayout managedToolchainsRevision)
+    add_test(NAME dashboard-toolchains-revision COMMAND dashboard_test projectCatalog toolsWorkspaceLayout managedToolchainsRevision)
     set_tests_properties(dashboard-toolchains-revision PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     add_test(NAME dashboard-planning-tree COMMAND dashboard_test planningToolbar planningTree)
     add_test(NAME dashboard-revision-picker COMMAND dashboard_test revisionPickerHistory verificationConfigurationChoices)

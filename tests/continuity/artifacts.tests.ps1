@@ -14,6 +14,13 @@ $role = Join-Path $toolkit 'scripts/benchmark/role.ps1'
 $shell = (Get-Process -Id $PID).Path
 # GetTempPath supplies a trailing separator, while DirectoryInfo.Parent omits it.
 $scratchRoot = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath $Scratch).FullName)
+if ($IsMacOS) {
+    # macOS exposes /var via a symlink. Canonicalize the harness root before
+    # creating fixtures so production reparse-point checks stay enabled.
+    Push-Location -LiteralPath $scratchRoot
+    try { $scratchRoot = & /bin/pwd -P; if ($LASTEXITCODE) { throw 'Cannot resolve scratch directory.' } }
+    finally { Pop-Location }
+}
 $fixture = Join-Path $scratchRoot ('af-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $root = Join-Path $fixture 'storage'
 $profile = Join-Path $fixture 'profile'
@@ -60,7 +67,18 @@ function Invoke-Verification([string]$Action, $Request, [string]$OutputPath, [st
     $reply.result
 }
 
-$names = @('CIRNET_STORAGE','CIRNET_LOCAL_STORAGE_ROOT','LOCALAPPDATA','XDG_DATA_HOME','CIRNET_ARTIFACTS_TASK_KEY',
+function Set-FixtureProfile([string]$Directory) {
+    $env:LOCALAPPDATA = $env:XDG_DATA_HOME = $Directory
+    if ($IsMacOS) {
+        $env:HOME = $env:CFFIXED_USER_HOME = $Directory
+        $config = & $shell -NoProfile -Command '[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)'
+        if (!$config) { $config = Join-Path $Directory '.local/share' }
+        if (!$config.StartsWith("$Directory/", [StringComparison]::Ordinal)) { throw 'macOS fixture did not isolate application data.' }
+        [void][IO.Directory]::CreateDirectory($config)
+        $env:LOCALAPPDATA = $config
+    }
+}
+$names = @('HOME','CFFIXED_USER_HOME','CIRNET_STORAGE','CIRNET_LOCAL_STORAGE_ROOT','LOCALAPPDATA','XDG_DATA_HOME','CIRNET_ARTIFACTS_TASK_KEY',
     'CIRNET_ARTIFACTS_SESSION','CIRNET_ARTIFACTS_CONTEXT','CIRNET_ARTIFACTS_DIR')
 $original = @{}
 foreach ($name in $names) {
@@ -75,7 +93,7 @@ try {
         & git -C $path remote add origin "https://github.com/cirnetlab/cirnet-$(Split-Path -Leaf $path).git"
         Assert ($LASTEXITCODE -eq 0) 'Unable to set canonical artifact fixture identity.'
     }
-    $env:LOCALAPPDATA = $env:XDG_DATA_HOME = $profile
+    Set-FixtureProfile $profile
     Invoke-Storage @('-Action','AllocateArtifacts') 'Configure CIRNET_STORAGE'
     $env:CIRNET_STORAGE = $root
     $env:CIRNET_ARTIFACTS_TASK_KEY = 'a' * 32
@@ -87,7 +105,7 @@ try {
 
     $otherProfile = Join-Path $fixture 'other-profile'
     $null = [IO.Directory]::CreateDirectory($otherProfile)
-    $env:LOCALAPPDATA = $env:XDG_DATA_HOME = $otherProfile
+    Set-FixtureProfile $otherProfile
     Push-Location $peer
     try { $again = Invoke-Storage @('-Action','AllocateArtifacts') }
     finally { Pop-Location }
@@ -125,8 +143,8 @@ try {
     Assert ($legacy.directory -ceq $first.directory) 'Legacy root selection changed the canonical artifact namespace.'
     Assert ($legacy.environment['CIRNET_LOCAL_STORAGE_ROOT'] -ceq $root -and !$legacy.environment.Contains('CIRNET_STORAGE')) 'Exporting the environment changed Storage precedence.'
     $env:CIRNET_LOCAL_STORAGE_ROOT = $null
-    $env:LOCALAPPDATA = $env:XDG_DATA_HOME = $profile
-    $locator = Join-Path $profile 'CIRNET/storage.json'
+    Set-FixtureProfile $profile
+    $locator = Join-Path $env:LOCALAPPDATA 'CIRNET/storage.json'
     $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $locator))
     @{ schemaVersion = 1; root = $root } | ConvertTo-Json -Compress | Set-Content -LiteralPath $locator
     $saved = Invoke-Storage @('-Action','ResolveArtifacts')
@@ -151,7 +169,7 @@ try {
     $env:CIRNET_ARTIFACTS_SESSION = $otherWorkspace.directory
     Invoke-Verification Run $request $verificationRoot 'differs from the selected artifact session'
     $env:CIRNET_ARTIFACTS_SESSION = $env:CIRNET_STORAGE = $null
-    $env:LOCALAPPDATA = $env:XDG_DATA_HOME = $otherProfile
+    Set-FixtureProfile $otherProfile
     Invoke-Verification Preview $check $historical 'Configure CIRNET_STORAGE'
     Invoke-Verification Run $request $verificationRoot 'Configure CIRNET_STORAGE'
     $legacyRun = [guid]::NewGuid().ToString('N')

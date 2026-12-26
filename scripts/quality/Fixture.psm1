@@ -178,8 +178,8 @@ Read the existing measured checkpoint and compare exact basis.
     $refs = @{
         relatedRepositories=@(@{id='cirnet-rules';revision=$head;access='read'})
         documents=@(
-            @{repository='cirnet-rules';kind='architecture';path='en/policies/architecture.md'}
-            @{repository='cirnet-rules';kind='rules';path='en/rules/coding.md'}
+            @{repository='cirnet-rules';kind='architecture';path='knowledge/en/policies/architecture.md'}
+            @{repository='cirnet-rules';kind='rules';path='knowledge/en/rules/coding.md'}
         )
     }
     try {

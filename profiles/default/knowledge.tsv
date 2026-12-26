@@ -1,5 +1,5 @@
 version	1
-languages	en	vi
+languages	knowledge/en	knowledge/vi
 kind	policies	policies
 kind	rules	rules
 kind	skills	skills

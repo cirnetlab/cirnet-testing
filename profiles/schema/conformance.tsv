@@ -1,0 +1,9 @@
+valid|version	1|languages	manual|kind	skills	abilities|kind	notes	journal
+valid|version	1|languages	knowledge/en	knowledge/vi|kind	skills	skills|kind	workflows	stages|workspace	selected	toolchains	pinned	review|stage	read|stage	verify
+invalid|version	2|languages	en|kind	skills	skills
+invalid|version	1|languages	en	EN/vi|kind	skills	skills
+invalid|version	1|languages	../en|kind	skills	skills
+invalid|version	1|languages	en|kind	skills	skills|kind	other	Skills/more
+invalid|version	1|languages	en|kind	skills	con
+invalid|version	1|languages	en|kind	skills	skills|kind	workflows	stages|workspace	selected	toolchains	pinned	review|stage	read|stage	read
+invalid|version	1|languages	en|kind	skills	skills|kind	hooks	scripts|execute	hook

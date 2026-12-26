@@ -150,13 +150,14 @@ $records = @(
         [ordered]@{ path = $path; sha256 = Get-CirnetPayloadHash -Bytes $payload[$path] }
     }
 )
-$manifest = [ordered]@{ format = 2; version = $version; revision = $head; dirty = $dirty
+$profileHash = Get-CirnetPayloadHash -Bytes $profileBytes
+$manifest = [ordered]@{ format = 3; profile = $KnowledgeProfile; profileSha256 = $profileHash; version = $version; revision = $head; dirty = $dirty
     defaultSkills = @($profile.defaultSkills); files = $records }
 $suffixedRevision = $head.Substring(0, 12)
 if ($dirty) { $suffixedRevision += '-dirty' }
 $outputRoot = Resolve-CirnetRoot -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $manifestHash = $null
-$name = "cirnet-devkit-$version-$suffixedRevision"
+$name = "cirnet-devkit-$version-$suffixedRevision-$KnowledgeProfile-$($profileHash.Substring(0,16))"
 if ($Components) {
     $sourcePaths = @(Get-CirnetOperationalSourcePaths -TrackedPaths @(Invoke-SourceGit @('ls-tree', '-r', '--name-only', $head)))
     if ($profilePath -cnotin $sourcePaths) { $sourcePaths += $profilePath }

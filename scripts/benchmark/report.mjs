@@ -158,7 +158,8 @@ function reportSession(mode, root, suppliedReview) {
     }
     const selectedSkills = scenario.skills;
     const checkoutSkills = scenario.checkoutSkills ?? [];
-    const references = ['docs/', 'en/policies/', 'en/references/', 'en/rules/'];
+    const primary = Object.hasOwn(manifest.rules, 'knowledge/en/skills/README.md') ? 'knowledge/en/' : 'en/';
+    const references = ['docs/', primary + 'policies/', primary + 'references/', primary + 'rules/'];
     const staged = run.manifest.rules;
     if (privateNative && run.startUtc) {
       const boundary = run.manifest.privacyBoundary;
@@ -173,19 +174,20 @@ function reportSession(mode, root, suppliedReview) {
         throw new Error('Native E01 requires a verified preventive read boundary and safe staged projection.');
       }
     }
-    if (staged['toolkit/en/skills/README.md'] !== manifest.rules['en/skills/README.md'] ||
+    if (!manifest.rules[primary + 'skills/README.md'] ||
+        staged['toolkit/' + primary + 'skills/README.md'] !== manifest.rules[primary + 'skills/README.md'] ||
         staged['toolkit/inspect-source.mjs'] !== manifest.runner['scripts/benchmark/inspect-source.mjs'] ||
         (scenario.rtl && staged['toolkit/rtl-observer.mjs'] !== manifest.runner['scripts/benchmark/rtl-observer.mjs'])) {
       throw new Error('A staged benchmark instruction or helper changed.');
     }
     for (const [name, hash] of Object.entries(manifest.rules)) {
-      if (selectedSkills.some(skill => name.startsWith('en/skills/' + skill + '/'))) {
-        if (staged[name.replace(/^en\//, '.agents/')] !== hash) throw new Error('Staged Skill hash mismatch.');
-      } else if ((name === 'en/docs/context.md' || references.some(reference => name.startsWith(reference))) &&
+      if (selectedSkills.some(skill => name.startsWith(primary + 'skills/' + skill + '/'))) {
+        if (staged['.agents/' + name.slice(primary.length)] !== hash) throw new Error('Staged Skill hash mismatch.');
+      } else if ((name === primary + 'docs/context.md' || references.some(reference => name.startsWith(reference))) &&
           staged['toolkit/' + name] !== hash) {
         throw new Error('Staged reference hash mismatch.');
       }
-      if (checkoutSkills.some(skill => name.startsWith('en/skills/' + skill + '/')) &&
+      if (checkoutSkills.some(skill => name.startsWith(primary + 'skills/' + skill + '/')) &&
           staged['toolkit/' + name] !== hash) throw new Error('Staged fallback Skill hash mismatch.');
     }
     const fixture = 'fixtures/' + scenario.id + '/';
