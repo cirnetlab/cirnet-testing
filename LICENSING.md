@@ -1,7 +1,17 @@
-# Licensing — cirnet-testing
+# CIRNETLAB Licensing Policy
 
-The [CIRNETLAB organization licensing policy](https://github.com/cirnetlab/.github/blob/main/LICENSING.md) applies to this repository's eligible material.
+## Proprietary Materials
 
-Tran Nguyen Hien has approved the CIRNETLAB Proprietary License in the root `LICENSE` for repository materials he owns and expressly designates as proprietary.
+The CIRNETLAB Proprietary License provided in the root `LICENSE` applies to first-party materials expressly designated as proprietary by their lawful rightsholders.
 
-Pre-existing GPLv3 grants and third-party license terms continue to apply to the materials they cover. Preserve their license texts, copyright notices and applicable distribution obligations.
+Newly created first-party materials are proprietary by default, subject to existing licenses, approved exceptions, and applicable law.
+
+## Existing and Third-Party Licenses
+
+Previously granted licenses, including open-source licenses, and applicable third-party license terms remain in effect.
+
+All applicable license texts, copyright notices, attribution requirements, and distribution obligations must be preserved.
+
+## Licensing Exceptions
+
+Materials subject to separately identified license terms remain governed by those terms. Repository-specific licensing notices and material-specific license declarations define the applicable exceptions.
