@@ -335,6 +335,8 @@ jobs:
         id: integration
         shell: pwsh
         run: |
+          # The pinned Protocol V1 verifier still consumes the original revision variable.
+          $env:TESTING_REVISION = $env:DEVKIT_REVISION
           $env:CI_TESTING_ROOT = $PWD.Path
           $env:CARGO_TARGET_DIR = Join-Path $env:CIRNET_CI_SCRATCH 'integration'
           $env:CARGO_BUILD_BUILD_DIR = $env:CARGO_TARGET_DIR
