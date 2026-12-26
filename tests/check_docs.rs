@@ -1194,6 +1194,51 @@ fn duplicate_skill_metadata_name_is_rejected() {
 }
 
 #[test]
+fn workflow_bindings_are_local_ordered_and_non_executable() {
+    let fixture = Fixture::new();
+    let manifest = "version\t1\nlanguages\tmanual\nkind\tskills\tguides\nkind\tworkflows\tflows\nworkspace\tselected\ttoolchains\tpinned\treview\nstage\tinspect\nstage\tverify\n";
+    let args = ["--product", "--profile", "demo"];
+    fixture.write("profiles/demo/knowledge.tsv", manifest);
+    assert!(fixture.check_with(1, &args).contains("workflow"));
+    fixture.write("manual/flows/review.md", "# Review\n");
+    fixture.check_with(0, &args);
+    for row in [
+        "stage\tinspect",
+        "activate\ttools/check.ps1",
+        "workspace\tregistry\ttoolchains\tpinned\treview",
+    ] {
+        fixture.write("profiles/demo/knowledge.tsv", format!("{manifest}{row}\n"));
+        assert!(fixture
+            .check_with(1, &args)
+            .contains("invalid or duplicate"));
+    }
+}
+
+#[test]
+fn single_language_workspace_is_explicit_and_product_only() {
+    let fixture = Fixture::new();
+    let profile = "version\t1\nlanguages\tmanual\nkind\tskills\tguides\n";
+    fixture.write("profiles/solo/knowledge.tsv", profile);
+    fixture.write(
+        "manual/guides/review/SKILL.md",
+        "---\nname: review\ndescription: Inspect a change.\n---\n\n# Review\n",
+    );
+    fixture.check_with(0, &["--product", "--profile", "solo"]);
+    assert!(fixture
+        .check_with(1, &["--profile", "solo"])
+        .contains("requires a bilingual"));
+    for invalid in ["../escape", "manual//bad", "manual/con", "/root"] {
+        fixture.write(
+            "profiles/solo/knowledge.tsv",
+            profile.replace("manual", invalid),
+        );
+        assert!(fixture
+            .check_with(1, &["--product", "--profile", "solo"])
+            .contains("repository-relative"));
+    }
+}
+
+#[test]
 fn product_knowledge_profile_selects_portable_roots_and_new_skills() {
     let fixture = Fixture::new();
     let profile = concat!(

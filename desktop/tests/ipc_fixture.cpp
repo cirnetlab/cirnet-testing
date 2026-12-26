@@ -23,10 +23,21 @@ int main(int argc, char **argv)
         if (!input.open(stdin, QIODevice::ReadOnly)) return 2;
         const auto envelope = QJsonDocument::fromJson(input.readAll()).object();
         const auto request = envelope.value("request").toObject();
-        if (envelope.value("version").toInt() != 1 || request.value("action").toString() != "resolve") return 2;
+        if (envelope.value("version").toInt() != 1) return 2;
+        if (request.value("action").toString() == "inventory") {
+            if (request.size() != 1) return 2;
+            const auto output = QJsonDocument(QJsonObject{{"version", 1}, {"ok", true},
+                {"result", QJsonObject{{"fixture-tool", QJsonValue::Null}}}}).toJson(QJsonDocument::Compact);
+            return std::fwrite(output.constData(), 1, output.size(), stdout) == size_t(output.size()) ? 0 : 2;
+        }
+        if (request.value("action").toString() != "resolve") return 2;
         auto result = request;
+        result.insert("schema", 1);
+        result.insert("fingerprint", QString(64, 'a'));
+        if (request.value("revision").toString() == QString(40, 'e'))
+            result.insert("revision", QString(40, 'f'));
         result.insert("tools", QJsonArray{QJsonObject{{"tool", "rustc"}, {"version", "1.99.1"},
-            {"source", "fixture"}, {"executable", "bin/rustc"}}});
+            {"source", "fixture"}, {"executable", "bin/rustc"}, {"sha256", QString(64, 'b')}}});
         result.insert("missing", QJsonObject{{"cmake", QJsonObject{}}});
         const auto reply = QJsonDocument(QJsonObject{{"version", 1}, {"ok", true}, {"result", result}}).toJson(QJsonDocument::Compact);
         return std::fwrite(reply.constData(), 1, reply.size(), stdout) == size_t(reply.size()) ? 0 : 2;

@@ -4,8 +4,15 @@ kind	policies	policies
 kind	rules	rules
 kind	skills	skills
 kind	docs	docs
+kind	templates	templates
+kind	references	references
 kind	hooks	hooks
 kind	workflows	workflows
+workspace	selected	toolchains	pinned	development
+stage	specify
+stage	prepare
+stage	execute
+stage	verify
 default-skill	cirnet-implementation
 default-skill	cirnet-debugging
 default-skill	cirnet-verification

@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Separate requirements, Toolchains inventory and checkout-specific overrides in Environments. Edit Product Profiles in Testing. Existing workspace paths remain the default.
+- Select a pinned workflow and discover inactive hook identities using the Workspace query. Product documentation supports one language. DevKit still checks EN/VI parity.
+- Share the documentation checker module graph between Cargo and direct Rust verification.
+
 - Discover Dashboard knowledge categories from revision-pinned profiles. Package default Skills from the profile and retain format 1 readers.
 - Keep same-name storage archives distinct across repository namespaces, recover prior Dashboard settings and include production Dashboard inputs in build fingerprints.
 - Rename the repository identity from `cirnet-testing` to `cirnet-devkit`, reusing existing Storage namespaces and reading historical archives without creating parallel data.

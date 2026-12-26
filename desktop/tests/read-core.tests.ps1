@@ -93,8 +93,14 @@ $references = Read-Dashboard Rules
 if ($references.status -cne 'PASS' -or @($references.data | Where-Object { !$_.available }).Count -ne 0) {
     throw 'Pinned reference catalog is incomplete.'
 }
-$expected = @(git -C $Repository ls-tree -r --name-only $revision -- AGENTS.md vi/AGENTS.md `
-    en/policies vi/policies en/rules vi/rules en/skills vi/skills en/docs vi/docs | Where-Object { $_ -match '\.md$' })
+$workspace = Read-Dashboard Workspace
+if ($workspace.status -cne 'PASS' -or $workspace.data.revision -cne $revision) { throw 'Workspace revision mismatch.' }
+$roots = @('AGENTS.md'; foreach ($language in $workspace.data.languages.Keys) {
+    $prefix = $workspace.data.languages[$language]
+    if ($language -ceq 'vi') { "$prefix/AGENTS.md" }
+    foreach ($kind in $workspace.data.categories.Values) { "$prefix/$kind" }
+})
+$expected = @(git -C $Repository ls-tree -r --name-only $revision -- @roots | Where-Object { $_ -match '\.md$' })
 if (Compare-Object ($references.data.path | Sort-Object) ($expected | Sort-Object) -CaseSensitive) {
     throw 'Reference catalog does not match the pinned Markdown inventory.'
 }
@@ -156,10 +162,15 @@ try {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($absolute))
         [IO.File]::WriteAllText($absolute, $Contents)
     }
-    function Read-FixtureReference([string]$Commit, [string]$Query, [string]$Id = '') {
+    function Read-FixtureReference([string]$Commit, [string]$Query, [string]$Id = '', [string]$Pack = '') {
         $parameters = @('-NoProfile','-NonInteractive','-File',$bridge,'-Repository',$fixtureRoot,
             '-Revision',$Commit,'-Engine',$Engine,'-Query',$Query)
         if ($Id) { $parameters += @('-Record',$Id) }
+        if ($Pack) {
+            $settings = Join-Path $fixtureRoot 'selected.json'
+            [IO.File]::WriteAllText($settings, (@{schemaVersion=1; knowledgeProfile=$Pack} | ConvertTo-Json))
+            $parameters += @('-Profile',$settings)
+        }
         $value = & $pwsh @parameters | ConvertFrom-Json -AsHashtable -Depth 48
         $value.sections[0]
     }
@@ -194,6 +205,10 @@ try {
     }
 
     Write-FixtureDocument 'profiles/default/knowledge.tsv' "version`t1`nlanguages`ten`tvi`nkind`tskills`tskills`nkind`tdocs`tdocs`nkind`thooks`thooks`n"
+    Write-FixtureDocument 'profiles/review/knowledge.tsv' "version`t1`nlanguages`tmanual`nkind`tskills`tguides`nkind`tworkflows`tsteps`nworkspace`tselected`ttoolchains`tpinned`treview`nstage`tread`nstage`tcheck`n"
+    Write-FixtureDocument 'manual/steps/review.md' '# Review'
+    Write-FixtureDocument 'manual/guides/inspect/SKILL.md' "---`nname: inspect`ndescription: Read local inputs.`n---`n"
+    Invoke-FixtureGit @('add','--','profiles/review','manual') | Out-Null
     Write-FixtureDocument 'en/hooks/inspect.md' "# Inspect`n"
     Write-FixtureDocument 'en/hooks/never-execute.ps1' 'throw "A catalog must not dispatch this file."'
     Write-FixtureDocument 'vi/skills/cirnet-example/SKILL.md' '# Ví dụ'
@@ -202,6 +217,23 @@ try {
     Invoke-FixtureGit @('add','--','vi/skills','en/docs/New Guide.md','profiles/default/knowledge.tsv','en/hooks') | Out-Null
     Invoke-FixtureGit @('commit','-qm','Reference fixture after change') | Out-Null
     $new = Invoke-FixtureGit @('rev-parse','HEAD')
+    $alternate = Read-FixtureReference $new Workspace read review
+    if ($alternate.status -cne 'PASS' -or $alternate.data.binding.next -cne 'check' -or
+        $alternate.data.binding.oid -cne (Invoke-FixtureGit @('rev-parse', "${new}:manual/steps/review.md")) -or
+        (Read-FixtureReference $new Workspace unknown review).status -cne 'BLOCKED' -or
+        (Read-FixtureReference $old Workspace read review).status -cne 'BLOCKED') {
+        throw "Pinned workflow selection failed: $($alternate | ConvertTo-Json -Depth 5)"
+    }
+    $guides = (Read-FixtureReference $new Rules '' review).data
+    if (@($guides | Where-Object path -Like 'manual/*').Count -ne 2 -or
+        @($guides | Where-Object path -Match '^(en|vi)/').Count) { throw 'Workspace knowledge leaked across profiles.' }
+    $manifest = Read-FixtureReference $new Workspace
+    $hooks = @($manifest.data.hooks)
+    if ($hooks.Count -ne 1 -or $hooks[0].path -cne 'en/hooks/never-execute.ps1' -or
+        $hooks[0].activated -ne $false -or $hooks[0].permissions.Count -or
+        $hooks[0].oid -cne (Invoke-FixtureGit @('rev-parse', "${new}:en/hooks/never-execute.ps1"))) {
+        throw 'Hook discovery must be pinned and grant no permissions.'
+    }
     $after = Read-FixtureReference $new Rules
     $hook = @($after.data | Where-Object category -CEQ 'hooks')
     if ($hook.Count -ne 1 -or $hook[0].path -cne 'en/hooks/inspect.md' -or

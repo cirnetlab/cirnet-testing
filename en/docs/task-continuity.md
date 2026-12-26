@@ -2,7 +2,7 @@
 
 ## 1. Objective
 
-CIRNET Testing owns the shared **Task Continuity Engine**. It recovers task
+CIRNET DevKit owns the shared **Task Continuity Engine**. It recovers task
 context after an interrupted session and supports handoff within the same
 Agent family across CIRNETLAB repositories.
 
@@ -36,7 +36,7 @@ Adopt the **Centralized Engine — Decentralized Checkpoints** model.
 
 ### 2.1. Task Continuity Engine
 
-- CIRNET Testing maintains the engine, checkpoint schemas and management tools in `cirnet-testing`.
+- CIRNET DevKit maintains the engine, checkpoint schemas and management tools in `cirnet-devkit`.
 - Use PowerShell 7, prioritizing reuse of existing tools, rules, and distribution systems.
 - Provide capabilities to save, read, verify, and restore task states.
 - Do not require a separate Task Continuity Engine for each repository.
@@ -298,6 +298,6 @@ handoff remains `NOT_RUN`.
 
 ## Final Principle
 
-**The Task Continuity Engine is maintained in `cirnet-testing`; Task Checkpoints are managed separately by the repositories that own the tasks; preserve durable technical requirements and historical evidence.**
+**The Task Continuity Engine is maintained in `cirnet-devkit`; Task Checkpoints are managed separately by the repositories that own the tasks; preserve durable technical requirements and historical evidence.**
 
 The new Agent must not depend on the previous Agent's memory. Instead, it must recover context from a trustworthy checkpoint, verify the actual state, and continue only actions that have been authorized.

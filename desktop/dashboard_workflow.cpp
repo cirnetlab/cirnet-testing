@@ -3603,7 +3603,7 @@ public:
         revision_ = revisionChoices_->editor();
         revision_->setText(source_.revision);
         const auto savedCompiler = preferences_.value("verificationRustc").toString();
-        const auto registryBinding = preferences_.value("workspace/tools/rustc").toString();
+        const auto registryBinding = preferences_.value(dashboardToolSettingsKey(preferences_, source_.repository, "rustc")).toString();
         engineChoices_ = editableChoices("verificationEngine", registryBinding.isEmpty() ? savedCompiler : registryBinding);
         engine_ = engineChoices_->lineEdit();
         engine_->setPlaceholderText(copy_("Absolute path to rustc", "Đường dẫn tuyệt đối đến rustc"));
@@ -3901,6 +3901,8 @@ public:
         copy_.vietnamese = vietnamese;
         revisionChoices_->retranslate(vietnamese);
         translateControls(this, translations_, vietnamese);
+        if (auto *host = tabs_->findChild<QWidget *>("testingProductProfiles"))
+            tabs_->setTabText(tabs_->indexOf(host), copy_("Product Profiles", "Hồ sơ sản phẩm"));
         if (explorer_) {
             updateTestingContext();
             updateTestingFilters();
@@ -5060,7 +5062,7 @@ private:
         DashboardCommand command;
         command.loading = DashboardLoad::Background;
         command.timeoutMs = 8000;
-        command.preflight = [compiler, configured = preferences_.value("workspace/tools/rustc").toString()] {
+        command.preflight = [compiler, configured = preferences_.value(dashboardToolSettingsKey(preferences_, target().repository, "rustc")).toString()] {
             *compiler = dashboardRegistryExecutable("rustc", configured);
             return QString{};
         };
@@ -5216,7 +5218,7 @@ private:
         loadCheckoutChoices();
         const auto generation = ++configurationChoicesGeneration_;
         const auto compilerPaths = recentChoices("compilers") + QStringList{
-            preferences_.value("workspace/tools/rustc").toString(), preferences_.value("verificationRustc").toString(), engine_->text().trimmed()};
+            preferences_.value(dashboardToolSettingsKey(preferences_, target().repository, "rustc")).toString(), preferences_.value("verificationRustc").toString(), engine_->text().trimmed()};
         const auto compilers = std::make_shared<QStringList>();
         DashboardCommand command;
         command.loading = DashboardLoad::Background;

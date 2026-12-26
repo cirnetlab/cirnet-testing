@@ -59,7 +59,7 @@ function New-NativeFixture([switch]$Slow) {
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'tests'))
     foreach ($path in @('core/knowledge/architecture.rs', 'core/knowledge/changelog.rs', 'core/knowledge/check_docs.rs',
         'core/knowledge/checker.rs', 'core/knowledge/context.rs', 'core/knowledge/document_hygiene.rs',
-        'core/knowledge/markdown.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs')) {
+        'core/knowledge/markdown.rs', 'core/knowledge/mod.rs', 'core/knowledge/profile.rs', 'core/shared/mod.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs')) {
         $source = Invoke-ContinuityGit $repo @('show', ('{0}:{1}' -f $revision, $path)) -RawOutput
         [IO.File]::WriteAllBytes((Join-Path $root $path), $source.Bytes)
     }

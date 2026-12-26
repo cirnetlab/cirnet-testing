@@ -58,89 +58,7 @@ fn is_markdown(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
-fn valid_skill_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        && !name.starts_with('-')
-        && !name.ends_with('-')
-        && !name.contains("--")
-}
-
-struct KnowledgeProfile {
-    roots: [PathBuf; 2],
-    skills: PathBuf,
-    defaults: BTreeSet<String>,
-}
-
-impl KnowledgeProfile {
-    fn parse(text: &str) -> Result<Self, &'static str> {
-        if text.len() > 16384 {
-            return Err("knowledge profile exceeds its size limit");
-        }
-        let mut rows = text
-            .lines()
-            .filter(|line| !line.is_empty() && !line.starts_with('#'));
-        if rows.next() != Some("version\t1") {
-            return Err("unsupported knowledge profile version");
-        }
-        let relative = |path: &str| {
-            path.split('/').all(|part| {
-                !part.is_empty()
-                    && portable_component(part)
-                    && part
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            })
-        };
-        let overlaps = |left: &str, right: &str| {
-            let left = left.to_ascii_lowercase();
-            let right = right.to_ascii_lowercase();
-            left == right
-                || left.starts_with(&format!("{right}/"))
-                || right.starts_with(&format!("{left}/"))
-        };
-        let values: Vec<_> = rows.next().unwrap_or_default().split('\t').collect();
-        let ["languages", en, vi] = values.as_slice() else {
-            return Err("expected two repository-relative language roots");
-        };
-        if !relative(en) || !relative(vi) || overlaps(en, vi) {
-            return Err("expected two distinct non-overlapping repository-relative language roots");
-        }
-        let mut kinds = BTreeMap::new();
-        let mut defaults = BTreeSet::new();
-        for row in rows {
-            let fields: Vec<_> = row.split('\t').collect();
-            match fields.as_slice() {
-                ["kind", name, path]
-                    if valid_skill_name(name)
-                        && *name != "instructions"
-                        && relative(path)
-                        && !kinds.contains_key(name)
-                        && !kinds
-                            .values()
-                            .any(|existing: &&str| overlaps(existing, path)) =>
-                {
-                    kinds.insert(*name, *path);
-                }
-                ["default-skill", name]
-                    if valid_skill_name(name)
-                        && name.starts_with("cirnet-")
-                        && defaults.insert((*name).to_owned()) => {}
-                _ => return Err("invalid or duplicate knowledge profile row"),
-            }
-        }
-        let skills = kinds
-            .remove("skills")
-            .ok_or("knowledge profile must declare a skills directory")?;
-        Ok(Self {
-            roots: [PathBuf::from(en), PathBuf::from(vi)],
-            skills: PathBuf::from(skills),
-            defaults,
-        })
-    }
-}
+use super::profile::{portable_component, valid_skill_name, KnowledgeProfile};
 
 fn valid_version(version: &str) -> bool {
     let mut parts = version.split('.');
@@ -242,30 +160,6 @@ pub(crate) fn link_target(source: &Path, name: &str) -> Result<PathBuf, String> 
         }
     }
     Ok(target)
-}
-
-fn portable_component(name: &str) -> bool {
-    let device = name
-        .split('.')
-        .next()
-        .unwrap()
-        .trim_end_matches(' ')
-        .to_ascii_lowercase();
-    let reserved = matches!(
-        device.as_str(),
-        "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
-    ) || device
-        .strip_prefix("com")
-        .or_else(|| device.strip_prefix("lpt"))
-        .is_some_and(|number| {
-            matches!(
-                number,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        });
-    !reserved
-        && !name.ends_with([' ', '.'])
-        && !name.contains(|ch: char| ch.is_control() || "<>:\"\\|?*".contains(ch))
 }
 
 fn skill_target(source: &Path, root: &Path, name: &str) -> Result<PathBuf, &'static str> {
@@ -859,24 +753,37 @@ impl Checker {
             }
         } else {
             KnowledgeProfile {
-                roots: [language_root.join("en"), language_root.join("vi")],
+                primary: language_root.join("en"),
+                translation: Some(language_root.join("vi")),
                 skills: PathBuf::from("skills"),
                 defaults: BTreeSet::new(),
+                workflow: None,
             }
         };
-        let [en, vi] = &profile.roots;
+        let en = profile.primary.as_path();
+        let vi = profile.translation.as_deref();
+        if !self.product && vi.is_none() {
+            self.fail(
+                &profile_path,
+                "the toolkit requires a bilingual knowledge profile",
+            );
+        }
         let changelogs = Path::new("docs/changelogs");
         let directory_present = |path: &Path| {
             !fs::symlink_metadata(self.root.join(path))
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         };
-        let has_languages =
-            profile_exists || !self.product || directory_present(en) || directory_present(vi);
+        let has_languages = profile_exists
+            || !self.product
+            || directory_present(en)
+            || vi.is_some_and(directory_present);
         let has_changelogs = !self.product || directory_present(changelogs);
         let mut changelog_files = BTreeSet::new();
         if has_languages {
             self.collect(en, &mut english);
-            self.collect(vi, &mut vietnamese);
+            if let Some(vi) = vi {
+                self.collect(vi, &mut vietnamese);
+            }
         }
         if has_changelogs {
             self.collect(changelogs, &mut changelog_files);
@@ -896,7 +803,18 @@ impl Checker {
         {
             return Err(RunError::InvalidNewFile(path.clone()));
         }
-        self.translations(&english, &vietnamese, en, vi);
+        if let Some(vi) = vi {
+            self.translations(&english, &vietnamese, en, vi);
+        }
+        if let Some(workflow) = profile.workflow {
+            let path = en.join(workflow);
+            if !english.contains(&path) {
+                self.fail(
+                    &profile_path,
+                    format!("workflow {} is missing", path.display()),
+                );
+            }
+        }
         let skill_directory = en.join(profile.skills);
         let skills = if !self.product
             || self.metadata(&skill_directory).is_ok()

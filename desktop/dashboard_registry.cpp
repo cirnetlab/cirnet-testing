@@ -1703,6 +1703,24 @@ QString dashboardRegistryExecutable(const QString &toolId, const QString &config
 
 QString dashboardLocalGit() { return installed("git"); }
 
+static QString environmentKey(const QString &checkout)
+{
+    auto path = QDir::cleanPath(QDir::fromNativeSeparators(checkout));
+#ifdef Q_OS_WIN
+    path = path.toCaseFolded();
+#endif
+    return "workspace/environments/" + QString::fromLatin1(
+        QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex()) + "/";
+}
+
+QString dashboardToolSettingsKey(const QSettings &settings, const QString &checkout, const QString &toolId)
+{
+    const auto key = environmentKey(checkout);
+    if (!checkout.isEmpty() && settings.value(key + "isolated", false).toBool())
+        return key + "tools/" + toolId;
+    return "workspace/tools/" + toolId;
+}
+
 struct ToolsWorkspace::State : QObject {
     State(ToolsWorkspace *parent, const DashboardConnection &workbench, QSettings &preferences, bool vi)
         : page(parent), connection(workbench), settings(preferences), vietnamese(vi)
@@ -1733,6 +1751,9 @@ struct ToolsWorkspace::State : QObject {
         auto *toolsLayout = new QVBoxLayout(tools);
         toolsLayout->setContentsMargins(0, 11, 0, 0);
         auto *controls = new DashboardControlRow;
+        scope = new DashboardComboBox;
+        scope->setObjectName("environmentScope");
+        controls->addWidget(scope);
         toolSearch = new QLineEdit;
         toolSearch->setObjectName("toolSearch");
         controls->addWidget(toolSearch, 1);
@@ -1806,7 +1827,7 @@ struct ToolsWorkspace::State : QObject {
             const auto row = toolRow();
             if (row < 0 || DashboardTools::catalog().at(row).adapter.isEmpty()) return;
             const auto adapterId = DashboardTools::catalog().at(row).adapter;
-            tabs->setCurrentIndex(2);
+            page->showProfiles();
             for (int index = 0; index < suggestions->count(); ++index) {
                 const auto workload = suggestions->itemData(index).toStringList();
                 if (!workload.isEmpty() && workload.first() == adapterId) {
@@ -1818,7 +1839,6 @@ struct ToolsWorkspace::State : QObject {
             profileStatus->setText(txt("No suggested workload for this tool. Select a reviewed owner workload in the editor.",
                                        "Chưa có tác vụ gợi ý cho công cụ này. Chọn tác vụ đã được chủ kho rà soát trong trình chỉnh sửa."));
         });
-        tabs->addNavigationTab(tools, {}, DashboardGlyph::Tools);
         auto *environmentPage = new QWidget;
         auto *environmentLayout = new QVBoxLayout(environmentPage);
         environmentLayout->setContentsMargins(0, 11, 0, 0);
@@ -1830,6 +1850,10 @@ struct ToolsWorkspace::State : QObject {
         environmentRead->setProperty("primary", true);
         envBar->addWidget(environmentRead);
         environmentLayout->addLayout(envBar);
+        environmentSearch = new QLineEdit;
+        environmentSearch->setObjectName("environmentSearch");
+        environmentSearch->setClearButtonEnabled(true);
+        environmentLayout->addWidget(environmentSearch);
         environmentSummary = note("environmentSummary");
         environmentSummary->setAlignment(Qt::AlignTop | Qt::AlignLeft);
         environmentSummary->setMargin(16);
@@ -1850,6 +1874,9 @@ struct ToolsWorkspace::State : QObject {
         environmentModel = new RegistryModel(this, 0);
         auto *proxy = new QSortFilterProxyModel(this);
         proxy->setSourceModel(environmentModel);
+        proxy->setFilterKeyColumn(-1);
+        proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        connect(environmentSearch, &QLineEdit::textChanged, proxy, &QSortFilterProxyModel::setFilterFixedString);
         environmentTable = catalog(proxy, "environmentTools");
         environmentTable->sortByColumn(0, Qt::AscendingOrder);
         new DashboardColumns(environmentTable, settings, "workspace/environmentWidths", {165, 150, 145, 175, 310});
@@ -1874,7 +1901,8 @@ struct ToolsWorkspace::State : QObject {
         });
         connect(environmentRead, &QPushButton::clicked, this, [this] { readManagedEnvironment(); });
 
-        auto *editor = new QWidget;
+        editor = new QWidget(page);
+        editor->hide();
         auto *editorLayout = new QVBoxLayout(editor);
         editorLayout->setContentsMargins(0, 11, 0, 0);
         profileStatus = note("productProfileStatus");
@@ -1970,8 +1998,22 @@ struct ToolsWorkspace::State : QObject {
         split->setSizes({565, 435});
         editorLayout->addWidget(split, 1);
         editorLayout->addLayout(loadbar);
-        tabs->addNavigationTab(environmentPage, {}, DashboardGlyph::Layers);
-        tabs->addNavigationTab(editor, {}, DashboardGlyph::Edit);
+        for (const auto glyph : {DashboardGlyph::Layers, DashboardGlyph::Tools}) {
+            auto *host = new QWidget;
+            auto *box = new QVBoxLayout(host);
+            box->setContentsMargins(0, 0, 0, 0);
+            tabs->addNavigationTab(host, {}, glyph);
+        }
+        tabs->widget(0)->layout()->addWidget(environmentPage);
+        tabs->addNavigationTab(tools, {}, DashboardGlyph::Edit);
+        connect(tabs, &QTabWidget::currentChanged, this, [this, environmentPage](int index) {
+            if (index == 2) return;
+            tabs->widget(index)->layout()->addWidget(environmentPage);
+            environmentPage->show();
+            inventoryMode = index == 1;
+            environmentSearch->clear();
+            clearEnvironment();
+        });
 
         auto filter = [this] {
             toolProxy->setCriteria(statusFilter->currentData().toInt(), toolSearch->text());
@@ -1980,6 +2022,18 @@ struct ToolsWorkspace::State : QObject {
         };
         refresh->setIcon(dashboardOutlineIcon(DashboardGlyph::Refresh, Qt::white));
         environmentRead->setIcon(dashboardOutlineIcon(DashboardGlyph::Layers, Qt::white));
+        connect(scope, &QComboBox::activated, this, [this](int choice) {
+            if (selected.path.isEmpty()) return;
+            settings.setValue(environmentKey(selected.path) + "isolated", choice == 1);
+            settings.sync();
+            if (settings.status() != QSettings::NoError)
+                scanStatus->setText(txt("Cannot save profile scope.", "Không lưu được phạm vi hồ sơ."));
+            invalidate();
+            clearEnvironment();
+            versions.clear();
+            toolErrors.clear();
+            refreshTools(true);
+        });
         connect(toolSearch, &QLineEdit::textChanged, this, filter);
         connect(statusFilter, &QComboBox::currentIndexChanged, this, filter);
         connect(toolTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this] { showTool(); });
@@ -2050,18 +2104,8 @@ struct ToolsWorkspace::State : QObject {
         }
         const bool different = !samePath(selected.path, repository.path) || selected.revision != repository.revision;
         selected = repository;
-        if (environmentProcess) environmentProcess->cancel();
-        environmentProcess.clear();
-        environmentRead->setEnabled(true);
-        environmentInfo->clear();
-        environmentSummary->setText(environmentHint());
-        environmentTable->hide();
-        detectedCount->hide();
-        missingCount->hide();
-        environmentEmpty->show();
-        environmentRaw->setChecked(false);
-        environmentRaw->hide();
-        environmentModel->setRows({});
+        syncScope();
+        clearEnvironment();
         invalidate();
         history = {};
         if (different) {
@@ -2093,15 +2137,27 @@ struct ToolsWorkspace::State : QObject {
 
     QString environmentHint() const
     {
+        if (inventoryMode) return txt("Read installed tools and their executable identities from Toolchains.",
+                                      "Đọc các công cụ đã cài và định danh tệp thực thi từ Toolchains.");
         return selected.path.isEmpty()
-            ? txt("Read the installed inventory, or select a repository to resolve its requirements.",
+            ? txt("Open Inventory or select a repository to resolve its requirements.",
                   "Xem danh sách đã cài hoặc chọn kho mã để kiểm tra các yêu cầu.")
             : txt("Check this repository’s toolchain requirements against this machine.\n\nReview missing tools, versions and executable paths before configuring checks. No workload will run.",
                   "Đối chiếu yêu cầu toolchain của kho với máy này.\n\nXem công cụ còn thiếu, phiên bản và đường dẫn trước khi cấu hình phép kiểm. Thao tác này không chạy tác vụ.");
     }
 
-    void readManagedEnvironment()
+    void clearEnvironment()
     {
+        auto previous = environmentProcess;
+        environmentProcess.clear();
+        if (previous) previous->cancel();
+        environmentRead->setEnabled(inventoryMode || !selected.path.isEmpty());
+        environmentRead->setText(inventoryMode ? txt("Read inventory", "Đọc danh mục")
+                                               : txt("Resolve environment", "Phân giải môi trường"));
+        environmentObservation = {};
+        environmentInfo->clear();
+        environmentSummary->setText(environmentHint());
+        environmentSummary->show();
         environmentTable->hide();
         detectedCount->hide();
         missingCount->hide();
@@ -2109,6 +2165,12 @@ struct ToolsWorkspace::State : QObject {
         environmentRaw->setChecked(false);
         environmentRaw->hide();
         environmentModel->setRows({});
+    }
+
+    void readManagedEnvironment()
+    {
+        clearEnvironment();
+        if (!inventoryMode && selected.path.isEmpty()) return;
         const auto path = selected.path;
         const auto revision = selected.revision;
         const auto executable = toolchainsClient();
@@ -2117,9 +2179,8 @@ struct ToolsWorkspace::State : QObject {
                                                "Client Toolchains không khả dụng hoặc mã băm đã đổi. Chạy Setup.ps1 hoặc kiểm tra CIRNET_TOOLCHAINS_EXE."));
             return;
         }
-        if (environmentProcess) environmentProcess->cancel();
-        QJsonObject action{{"action", path.isEmpty() ? "inventory" : "resolve"}};
-        if (!path.isEmpty()) {
+        QJsonObject action{{"action", inventoryMode ? "inventory" : "resolve"}};
+        if (!inventoryMode) {
             action.insert("repository", path);
             if (exactRevision(revision)) {
                 action.insert("revision", revision);
@@ -2136,7 +2197,7 @@ struct ToolsWorkspace::State : QObject {
         environmentInfo->setPlainText(txt("Resolving local toolchains…", "Đang phân giải toolchain cục bộ…"));
         environmentProcess = new DashboardProcess(std::move(command), this);
         connect(environmentProcess, &DashboardProcess::completed, this,
-                [this, path, revision, process = environmentProcess](const auto &result) {
+                [this, path, revision, executable, process = environmentProcess](const auto &result) {
             process->deleteLater();
             if (environmentProcess != process) return;
             environmentProcess.clear();
@@ -2151,14 +2212,27 @@ struct ToolsWorkspace::State : QObject {
                     : error);
                 return;
             }
-            environmentInfo->setPlainText(QString::fromUtf8(QJsonDocument(reply.value("result").toObject()).toJson()));
-            displayEnvironment(reply.value("result").toObject());
+            const auto data = reply.value("result").toObject();
+            if (toolchainsClient() != executable || !reply.value("result").isObject()
+                || (!inventoryMode && (data.value("schema").toInt() != 1
+                    || !samePath(data.value("repository").toString(), path)
+                    || (exactRevision(revision) && (data.value("revision").toString() != revision
+                                                   || !data.value("verification").toBool()))
+                    || !data.value("tools").isArray() || !data.value("missing").isObject()
+                    || !QRegularExpression("^[a-f0-9]{64}$").match(data.value("fingerprint").toString()).hasMatch()))) {
+                environmentInfo->setPlainText(txt("Blocked: invalid or stale environment identity. Resolve again.",
+                                                  "Bị chặn: định danh môi trường sai hoặc cũ. Hãy phân giải lại."));
+                return;
+            }
+            environmentObservation = QJsonDocument(data);
+            environmentInfo->setPlainText(QString::fromUtf8(environmentObservation.toJson()));
+            displayEnvironment(data);
         });
     }
 
     void displayEnvironment(const QJsonObject &result)
     {
-        const auto rows = DashboardTools::environmentRows(result, selected.path.isEmpty(), vietnamese);
+        const auto rows = DashboardTools::environmentRows(result, inventoryMode, vietnamese);
         environmentModel->setRows(rows);
         environmentTable->setVisible(!rows.isEmpty());
         environmentEmpty->setVisible(rows.isEmpty());
@@ -2195,9 +2269,16 @@ struct ToolsWorkspace::State : QObject {
         }
     }
 
+    void syncScope()
+    {
+        scope->setEnabled(!selected.path.isEmpty());
+        scope->setCurrentIndex(!selected.path.isEmpty() && settings.value(environmentKey(selected.path) + "isolated", false).toBool() ? 1 : 0);
+        scope->setToolTip(QDir::toNativeSeparators(selected.path));
+    }
+
     QString configuredPath(const ToolDefinition &tool) const
     {
-        return settings.value("workspace/tools/" + tool.id).toString();
+        return settings.value(dashboardToolSettingsKey(settings, selected.path, tool.id)).toString();
     }
 
     QString effective(const ToolDefinition &tool) const
@@ -2483,9 +2564,9 @@ struct ToolsWorkspace::State : QObject {
             return;
         }
         if (path.isEmpty())
-            settings.remove("workspace/tools/" + toolId);
+            settings.remove(dashboardToolSettingsKey(settings, selected.path, toolId));
         else
-            settings.setValue("workspace/tools/" + toolId, path);
+            settings.setValue(dashboardToolSettingsKey(settings, selected.path, toolId), path);
         settings.sync();
         versions.remove(toolId);
         toolErrors.remove(toolId);
@@ -2895,9 +2976,16 @@ struct ToolsWorkspace::State : QObject {
     void applyLanguage(bool vi)
     {
         vietnamese = vi;
-        tabs->setTabText(0, txt("Toolchains & Dependencies", "Toolchain và phụ thuộc"));
-        tabs->setTabText(1, txt("Environment Overview", "Tổng quan môi trường"));
-        tabs->setTabText(2, txt("Product Profiles", "Hồ sơ sản phẩm"));
+        scope->clear();
+        scope->addItem(txt("Workspace defaults", "Mặc định workspace"));
+        scope->addItem(txt("This checkout", "Riêng kho này"));
+        scope->setAccessibleName(txt("Tool override scope", "Phạm vi đường dẫn tùy chỉnh"));
+        syncScope();
+        tabs->setTabText(0, txt("Requirements", "Yêu cầu"));
+        tabs->setTabText(1, txt("Inventory", "Danh mục"));
+        tabs->setTabText(2, txt("Profiles", "Hồ sơ"));
+        environmentSearch->setPlaceholderText(txt("Search tools, version, source or path", "Tìm công cụ, phiên bản, nguồn hoặc đường dẫn"));
+        environmentSearch->setAccessibleName(environmentSearch->placeholderText());
         suggestionTitle->setText(txt("Suggested workload", "Tác vụ gợi ý"));
         configureTitle->setText(txt("Configure checks", "Cấu hình phép kiểm"));
         reviewTitle->setText(txt("Validate and review", "Xác minh và rà soát"));
@@ -2905,10 +2993,9 @@ struct ToolsWorkspace::State : QObject {
         discard->setText(txt("Discard edits", "Bỏ chỉnh sửa"));
         environmentTitle->setText(txt("Local toolchains", "Toolchain cục bộ"));
         reportsLink->setText(txt("Reports & Evidence", "Báo cáo và bằng chứng"));
-        environmentModel->setHeaders({txt("Tool", "Công cụ"), txt("Status", "Trạng thái"), txt("Version", "Phiên bản"),
+        environmentModel->setHeaders({txt("Tool", "Công cụ"), txt("Status", "Trạng thái"), txt("Version / constraint", "Phiên bản / yêu cầu"),
                                       txt("Source", "Nguồn"), txt("Executable", "Tệp thực thi")});
-        const auto response = QJsonDocument::fromJson(environmentInfo->toPlainText().toUtf8());
-        if (response.isObject()) displayEnvironment(response.object());
+        if (environmentObservation.isObject()) displayEnvironment(environmentObservation.object());
         environmentRaw->setText(txt("Technical response", "Phản hồi kỹ thuật"));
         profileRaw->setText(environmentRaw->text());
         diagnostics->setText(txt("Execution evidence", "Bằng chứng thực thi"));
@@ -2927,7 +3014,9 @@ struct ToolsWorkspace::State : QObject {
             profileStatus->setText(formDirty ? txt("Unsaved check changes", "Phép kiểm có thay đổi chưa lưu")
                 : txt("Draft not verified", "Bản nháp chưa xác minh"));
         toolPath->setAccessibleName(txt("Executable path", "Đường dẫn tệp thực thi"));
-        environmentRead->setText(txt("Resolve environment", "Phân giải môi trường"));
+        environmentRead->setText(inventoryMode ? txt("Read inventory", "Đọc danh mục")
+                                               : txt("Resolve environment", "Phân giải môi trường"));
+        environmentRead->setEnabled(!environmentProcess && (inventoryMode || !selected.path.isEmpty()));
         toolSearch->setPlaceholderText(txt("Filter tool, path or readiness", "Lọc công cụ, đường dẫn hoặc khả năng chạy"));
         toolSearch->setAccessibleName(toolSearch->placeholderText());
         refresh->setText(txt("Rescan", "Quét lại"));
@@ -3006,6 +3095,11 @@ struct ToolsWorkspace::State : QObject {
         QString id, selector, program, guide, dependencies, browsers;
     };
     QHash<QString, Edit> edits;
+    QWidget *editor;
+    QJsonDocument environmentObservation;
+    bool inventoryMode = false;
+    QComboBox *scope;
+    QLineEdit *environmentSearch;
     RegistryModel *environmentModel;
     QTableView *environmentTable;
     QWidget *environmentEmpty;
@@ -3064,5 +3158,6 @@ ToolsWorkspace::ToolsWorkspace(const DashboardConnection &connection, QSettings 
 ToolsWorkspace::~ToolsWorkspace() = default;
 
 void ToolsWorkspace::setRepository(const WorkspaceRepository &repository) { state_->setRepository(repository); }
-void ToolsWorkspace::showProfiles() { state_->tabs->setCurrentIndex(2); }
+QWidget *ToolsWorkspace::productEditor() const { return state_->editor; }
+void ToolsWorkspace::showProfiles() { emit productEditorRequested(); }
 void ToolsWorkspace::retranslate(bool vietnamese) { state_->applyLanguage(vietnamese); }

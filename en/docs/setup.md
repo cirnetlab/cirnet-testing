@@ -67,13 +67,20 @@ discovery reads the selected commit. Commit new documentation to make it
 appear in that revision's reference library.
 
 The tab-separated profile starts with `version` and `1`, followed by a
-`languages` row with two repository-relative roots for English and Vietnamese.
+`languages` row with primary and optional translation roots. DevKit requires both.
+Products can use one root with `--product --profile <id>`.
 Each `kind` row declares a category ID and directory relative to those roots.
 A `default-skill` row selects one installed Skill by name. The install set is
 bound to the bundle manifest. Skills still need valid `SKILL.md` metadata.
-Hooks are read-only documentation in the registry. Registering a hook grants
-no execution permission. Use the existing reviewed command workflow to
-authorize executable checks.
+Use `default` for the selected checkout or `cirnetlab` for registry metadata
+and extra repository and documentation Skills. The optional `workspace` row
+declares repository selection, Toolchains, pinned resolution and a workflow
+in the configured workflows directory. Add at least two unique `stage` rows
+in order. With the usual repository, revision and engine arguments, run
+`desktop/read-core.ps1 -Query Workspace -Record prepare` to see the workflow
+blob ID and next stage. The query cannot change management state. It lists
+hook paths and Git object IDs without granting permissions. Run checks only
+via the authorized runner with reviewed inputs, scope and timeout.
 
 To use managed Storage in a non-CIRNET checkout, the repository owner can set
 `git config --local cirnet.storageIdentity origin-v1` in that checkout.

@@ -1,78 +1,54 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { relative, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const source = path => new URL(`../../${path}`, import.meta.url);
 const read = path => readFileSync(source(path), 'utf8');
 const refactoring = 'skills/cirnet-refactoring/SKILL.md';
-const focusedSkills = [
-  'cirnet-task-continuity',
-  'cirnet-plan-spec-authoring',
-  'cirnet-candidate-evaluation',
-  'cirnet-cad-engineering',
-  'cirnet-engineering-workspace-ui',
-  'cirnet-repository-structure',
-];
-const requiredSkills = [
-  'cirnet-api-compatibility',
-  'cirnet-code-review',
-  'cirnet-contract-change',
-  'cirnet-cross-repo-compatibility',
-  'cirnet-debugging',
-  'cirnet-documentation-sync',
-  'cirnet-implementation',
-  'cirnet-refactoring',
-  'cirnet-regression-testing',
-  'cirnet-release-changelog',
-  'cirnet-verification',
-  ...focusedSkills,
-];
-const pairs = [
-  refactoring,
-  ...focusedSkills.map(name => `skills/${name}/SKILL.md`),
-  'rules/cad-engineering.md',
-  'rules/engineering-workspace-ui.md',
-  'rules/repository-organization.md',
-  'skills/README.md',
-  'docs/context.md',
-  'docs/behavioral-evaluation.md',
-  'docs/model-compatibility.md',
-  'docs/setup.md',
-  'docs/distribution.md',
-  'docs/task-continuity.md',
-  'docs/development-management.md',
-  'skills/cirnet-plan-spec-authoring/SKILL.md',
-  'skills/cirnet-task-continuity/SKILL.md',
-];
+const profile = read('profiles/default/knowledge.tsv').split(/\r?\n/)
+  .filter(row => row && !row.startsWith('#')).map(row => row.split('\t'));
+const [, primary, translation] = profile.find(([key]) => key === 'languages');
+const kinds = new Map(profile.filter(([key]) => key === 'kind').map(([, id, root]) => [id, root]));
+const requiredSkills = profile.filter(([key]) => key === 'default-skill').map(([, id]) => id);
+const markdown = root => readdirSync(source(root), { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile() && /\.md$/i.test(entry.name))
+  .map(entry => relative(fileURLToPath(source(root)), join(entry.parentPath, entry.name)).split(sep).join('/')).sort();
+const skillNames = lang => readdirSync(source(`${lang}/${kinds.get('skills')}`), { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && existsSync(source(`${lang}/${kinds.get('skills')}/${entry.name}/SKILL.md`)))
+  .map(entry => entry.name).sort();
 
 test('Vietnamese footer identifies the exact English source bytes', () => {
+  const pairs = markdown(primary);
+  assert.ok(pairs.length);
+  assert.deepEqual(markdown(translation), pairs);
   for (const path of pairs) {
-    const digest = createHash('sha256').update(readFileSync(source(`en/${path}`))).digest('hex');
-    assert.ok(read(`vi/${path}`).endsWith(
-      `<!-- source: en/${path} -->\n<!-- source-sha256: ${digest} -->\n`,
+    const digest = createHash('sha256').update(readFileSync(source(`${primary}/${path}`))).digest('hex');
+    assert.ok(read(`${translation}/${path}`).endsWith(
+      `<!-- source: ${primary}/${path} -->\n<!-- source-sha256: ${digest} -->\n`,
     ), path);
   }
 });
 
 test('both languages expose the required Skills through matching fallback indexes', () => {
-  const skillNames = lang => readdirSync(source(`${lang}/skills`), { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && existsSync(source(`${lang}/skills/${entry.name}/SKILL.md`)))
-    .map(entry => entry.name).sort();
-  const skills = skillNames('en');
+  const skills = skillNames(primary);
+  assert.ok(skills.length && requiredSkills.length);
+  assert.equal(new Set(requiredSkills).size, requiredSkills.length);
   for (const name of requiredSkills) assert.ok(skills.includes(name), name);
-  assert.deepEqual(skillNames('vi'), skills);
-  for (const lang of ['en', 'vi']) {
-    const links = read(`${lang}/skills/README.md`).matchAll(/\]\((?:\.\/)?([^/\s)]+)\/SKILL\.md\)/g);
+  assert.deepEqual(skillNames(translation), skills);
+  for (const lang of [primary, translation]) {
+    const links = read(`${lang}/${kinds.get('skills')}/README.md`).matchAll(/\]\((?:\.\/)?([^/\s)]+)\/SKILL\.md\)/g);
     assert.deepEqual(Array.from(links, match => match[1]).sort(), skills, `${lang} fallback index`);
   }
 });
 
-test('the focused Skills have distinct selection metadata in both languages', () => {
-  for (const lang of ['en', 'vi']) {
+test('all discovered Skills have distinct selection metadata in both languages', () => {
+  for (const lang of [primary, translation]) {
     const descriptions = new Set();
-    for (const name of focusedSkills) {
-      const path = `${lang}/skills/${name}/SKILL.md`;
+    for (const name of skillNames(lang)) {
+      const path = `${lang}/${kinds.get('skills')}/${name}/SKILL.md`;
       const frontmatter = read(path).match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
       assert.ok(frontmatter, `${path}: missing frontmatter`);
       const field = key => {
@@ -90,12 +66,16 @@ test('the focused Skills have distinct selection metadata in both languages', ()
 });
 
 test('both languages retain the complete Rules and non-prompt template inventories', () => {
-  const rules = ['cad-engineering.md', 'coding.md', 'cross-repo.md', 'engineering-workspace-ui.md',
-    'repository-organization.md', 'security.md', 'testing.md'];
-  const templates = ['AGENTS.md', 'compatibility-matrix.md', 'plan.md', 'repository-map.md', 'spec.md'];
-  for (const lang of ['en', 'vi']) {
-    assert.deepEqual(readdirSync(source(`${lang}/rules`)).sort(), rules);
-    assert.deepEqual(readdirSync(source(`${lang}/templates`)).sort(), templates);
+  for (const id of ['rules', 'templates']) {
+    const folder = kinds.get(id);
+    assert.ok(folder, id);
+    const inventory = lang => readdirSync(source(`${lang}/${folder}`), { recursive: true }).sort();
+    const files = inventory(primary);
+    assert.ok(files.length, id);
+    assert.deepEqual(inventory(translation), files, id);
+    assert.ok(files.every(file => !/prompts?/i.test(file)), id);
+  }
+  for (const lang of [primary, translation]) {
     for (const guide of ['docs/context.md', 'docs/behavioral-evaluation.md']) {
       assert.match(read(`${lang}/${guide}`), /model-compatibility\.md/);
     }

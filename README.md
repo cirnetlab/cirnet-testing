@@ -1,5 +1,8 @@
 # CIRNET DevKit
 
+Modular, configuration-driven software development management toolkit.
+Bộ công cụ quản lý phát triển phần mềm theo mô-đun, tùy biến bằng cấu hình.
+
 [English](en/README.md) · [Tiếng Việt](vi/README.md) · [Changelog](CHANGELOG.md)
 
 Plan CIRNET development, review actual progress, and run independent engineering

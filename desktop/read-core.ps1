@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Overview','WorkingPlans','Repositories','Roadmap','Tasks','Task','TaskHandoff','TaskVerification','Agents',
-        'Continuity','Quality','Benchmark','Evidence','Rules','Archive','Document','SearchDocuments')][string]$Query,
+        'Continuity','Quality','Benchmark','Evidence','Rules','Workspace','Archive','Document','SearchDocuments')][string]$Query,
     [Parameter(Mandatory)][string]$Repository,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}\z')][string]$Revision,
     [Parameter(Mandatory)][string]$Engine,
@@ -381,7 +381,7 @@ function Read-TechnicalReferences([string[]]$Paths) {
     $profile = Get-KnowledgeProfile
     $languages = $profile.languages
     if (!$Paths) {
-        $Paths = @('AGENTS.md', "$($languages.vi)/AGENTS.md") + @(foreach ($root in $languages.Values) {
+        $Paths = @('AGENTS.md'; if ($languages.Contains('vi')) { "$($languages.vi)/AGENTS.md" }) + @(foreach ($root in $languages.Values) {
             foreach ($relative in $profile.kinds.Values) { "$root/$relative" }
         })
     }
@@ -391,7 +391,7 @@ function Read-TechnicalReferences([string[]]$Paths) {
         $oid, $size, $path = $Matches[1], [long]$Matches[2], $Matches[3]
         if ($path -cnotmatch '^(?:[^/\\:\p{C}]+/)*[^/\\:\p{C}]+\.[mM][dD]\z' -or
             $path -cmatch '(?:^|/)\.\.?(?:/|$)') { continue }
-        $language = if ($path.StartsWith("$($languages.vi)/", [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
+        $language = if ($languages.Contains('vi') -and $path.StartsWith("$($languages.vi)/", [StringComparison]::Ordinal)) { 'vi' } else { 'en' }
         $key = if ($path -ceq 'AGENTS.md') { $path }
             elseif ($path.StartsWith("$($languages[$language])/", [StringComparison]::Ordinal)) { $path.Substring($languages[$language].Length + 1) }
             else { continue }
@@ -422,6 +422,7 @@ function Read-TechnicalReferences([string[]]$Paths) {
 
 function Resolve-ReferenceDocument([string]$Id) {
     $languages = (Get-KnowledgeProfile).languages
+    if (!$languages.Contains('vi') -and $Id.StartsWith('vi-', [StringComparison]::Ordinal)) { throw 'No translation root in the selected profile.' }
     if ($Id.StartsWith('reference:', [StringComparison]::Ordinal)) {
         $path = $Id.Substring(10)
     } elseif ($Id -cin @('AGENTS.md', 'vi-AGENTS.md')) {
@@ -637,6 +638,36 @@ try {
                 @{ id='Evidence report'; status='NOT_RUN'; availability='not-configured' }
             } else {
                 Get-Section 'Evidence report' { Read-Quality Report }
+            }
+        }
+        'Workspace' {
+            Get-Section 'Workspace profile' {
+                $definition = Get-KnowledgeProfile
+                $hooks = @(if ($definition.kinds.Contains('hooks')) {
+                    $root = "$($definition.languages.en)/$($definition.kinds.hooks)"
+                    $tree = Invoke-ContinuityGit $Repository @('ls-tree','-r','-z',$Revision,'--',$root)
+                    foreach ($hookEntry in (Get-GitRecords $tree)) {
+                        if ($hookEntry -cmatch '^100(?:644|755) blob ([a-f0-9]{40,64})\t([^\p{C}\\:]+\.(?:ps1|sh|py|mjs|js))\z') {
+                            @{ path=$Matches[2]; oid=$Matches[1]; activated=$false; permissions=@() }
+                        }
+                    }
+                })
+                $binding = $definition['workspace']
+                if ($binding) {
+                    $workflow = @(Read-TechnicalReferences @($binding.path) | Where-Object path -CEQ $binding.path)
+                    if ($workflow.Count -ne 1) { throw "Missing workflow '$($binding.path)' at '$Revision'." }
+                    $binding.oid = $workflow[0].oid
+                    $binding.managementRoot = $Repository
+                    if ($Record) {
+                        $index = [Array]::IndexOf($binding.stages, $Record)
+                        if ($index -lt 0) { throw "Unknown workflow stage '$Record'." }
+                        $binding.current = $Record
+                        $binding.next = if ($index + 1 -lt $binding.stages.Length) { $binding.stages[$index + 1] }
+                    }
+                } elseif ($Record) { throw 'This profile has no configured workflow.' }
+                @{ schemaVersion=1; repository=$Repository; revision=$Revision; binding=$binding
+                   profile=if ($options.Contains('knowledgeProfile')) { $options.knowledgeProfile } else { 'default' }
+                   languages=$definition.languages; categories=$definition.kinds; hooks=$hooks }
             }
         }
         'Rules' {

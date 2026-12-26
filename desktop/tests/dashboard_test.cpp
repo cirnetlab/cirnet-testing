@@ -2882,16 +2882,19 @@ void DashboardTest::operationalControls()
     preferences.setValue("workspace/tools/node", connection_.shell);
     repair->click();
     auto *tools = window.findChild<ToolsWorkspace *>();
-    QVERIFY(tools && tools->isVisible());
+    QVERIFY(tools && testing->isVisible());
+    auto *profileTabs = testing->findChild<QTabWidget *>("testingWorkspaceTabs");
+    QCOMPARE(profileTabs->currentWidget()->objectName(), "testingProductProfiles");
     tools->setRepository({connection_.repository, QString(40, 'b'), {}});
-    tools->showProfiles();
-    auto *suggestions = tools->findChild<QComboBox *>("repositoryWorkloadSuggestions");
+    auto *editor = tools->productEditor();
+    QVERIFY(editor->isVisible() && testing->isAncestorOf(editor));
+    auto *suggestions = editor->findChild<QComboBox *>("repositoryWorkloadSuggestions");
     QTRY_VERIFY_WITH_TIMEOUT(suggestions->findText("Node.js · test:review") >= 0, 8000);
     const int suggested = suggestions->findText("Node.js · test:review");
     suggestions->setCurrentIndex(suggested);
-    tools->findChild<QPushButton *>("useRepositoryWorkload")->click();
-    QCOMPARE(tools->findChild<QComboBox *>("productProfileSelector")->currentText(), "test:review");
-    QCOMPARE(QDir::fromNativeSeparators(tools->findChild<QLineEdit *>("productProfileExecutable")->text()),
+    editor->findChild<QPushButton *>("useRepositoryWorkload")->click();
+    QCOMPARE(editor->findChild<QComboBox *>("productProfileSelector")->currentText(), "test:review");
+    QCOMPARE(QDir::fromNativeSeparators(editor->findChild<QLineEdit *>("productProfileExecutable")->text()),
              QDir::fromNativeSeparators(connection_.shell));
     nav->setCurrentRow(7);
     auto *benchmark = window.findChild<QWidget *>("benchmarkWorkspace");
@@ -5436,6 +5439,10 @@ void DashboardTest::toolsWorkspaceLayout()
                                                           {"missing", QJsonObject{{"clang", QJsonObject{}}}}}, false, true);
     QCOMPARE(inventory.size(), 2);
     QCOMPARE(resolved.size(), 2);
+    QCOMPARE(resolved.first().at(1), "Chưa đầy đủ");
+    const auto unresolved = DashboardTools::environmentRows(
+        {{"missing", QJsonObject{{"cargo", QJsonObject{{"minimum", "1.88"}}}}}}, false, false);
+    QVERIFY(unresolved.first().at(2).contains("1.88"));
     QCOMPARE(DashboardTools::environmentCounts(inventory).detected, 1);
     QCOMPARE(DashboardTools::environmentCounts(resolved).missing, 1);
     QCOMPARE(DashboardTools::environmentCounts({}).detected, 0);
@@ -5452,10 +5459,16 @@ void DashboardTest::toolsWorkspaceLayout()
     page.show();
     auto *tabs = page.findChild<QTabWidget *>();
     QVERIFY(qobject_cast<DashboardTabWidget *>(tabs));
-    QCOMPARE(tabs->tabText(0), "Toolchains & Dependencies");
-    QCOMPARE(tabs->tabText(1), "Environment Overview");
+    QCOMPARE(tabs->tabText(0), "Requirements");
+    QCOMPARE(tabs->tabText(1), "Inventory");
+    QCOMPARE(tabs->tabText(2), "Profiles");
+    QSignalSpy editorRequest(&page, &ToolsWorkspace::productEditorRequested);
     page.showProfiles();
-    QCOMPARE(tabs->currentIndex(), 2);
+    QCOMPARE(editorRequest.count(), 1);
+    auto *editor = page.productEditor();
+    editor->setGeometry(page.rect());
+    editor->show();
+    editor->raise();
     auto *advanced = page.findChild<QToolButton *>("profileAdvanced");
     auto *executable = page.findChild<QLineEdit *>("productProfileExecutable");
     QVERIFY(advanced && executable && !executable->isVisible());
@@ -5482,7 +5495,8 @@ void DashboardTest::toolsWorkspaceLayout()
     auto *table = page.findChild<QTableView *>("toolTable");
     auto *filter = page.findChild<QComboBox *>("toolStatusFilter");
     QVERIFY(filter);
-    tabs->setCurrentIndex(0);
+    editor->hide();
+    tabs->setCurrentIndex(2);
     QVERIFY(!page.findChild<QPushButton *>("toolScan"));
     QCOMPARE(table->model()->columnCount(), 4);
     QTRY_VERIFY_WITH_TIMEOUT(page.findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
@@ -5500,6 +5514,20 @@ void DashboardTest::toolsWorkspaceLayout()
     QCOMPARE(table->model()->rowCount(), 1);
     auto *reset = page.findChild<QPushButton *>("toolRepair");
     QVERIFY(reset && reset->isVisible());
+    auto *scope = page.findChild<QComboBox *>("environmentScope");
+    QVERIFY(scope && scope->isEnabled());
+    QCOMPARE(scope->currentIndex(), 0);
+    scope->setCurrentIndex(1);
+    emit scope->activated(1);
+    const auto scopedKey = dashboardToolSettingsKey(prefs, root_.path(), "vitest");
+    QVERIFY(scopedKey != overrideKey);
+    QCOMPARE(dashboardToolSettingsKey(prefs, root_.filePath("other"), "vitest"), overrideKey);
+    QTRY_VERIFY_WITH_TIMEOUT(page.findChild<QPushButton *>("toolRefresh")->isEnabled(), 20000);
+    QVERIFY(!reset->isVisible() && prefs.contains(overrideKey));
+    scope->setCurrentIndex(0);
+    emit scope->activated(0);
+    QTRY_VERIFY_WITH_TIMEOUT(reset->isVisible() && reset->isEnabled(), 20000);
+    QCOMPARE(dashboardToolSettingsKey(prefs, root_.path(), "vitest"), overrideKey);
     const auto answerReset = [&](QMessageBox::StandardButton answer) {
         QTimer::singleShot(0, &page, [answer] {
             auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
@@ -5588,12 +5616,12 @@ void DashboardTest::toolsWorkspaceLayout()
                 window.resize(requested);
                 for (int i = 0; i < views->count(); ++i) {
                     views->setCurrentIndex(i);
-                    if (i == 2) tools->findChild<QToolButton *>("profileAdvanced")->setChecked(compact);
+                    if (i == 2) QVERIFY(tools->findChild<QLineEdit *>("toolSearch")->isVisible());
                     QCoreApplication::processEvents();
                     QCOMPARE(window.size(), requested);
                     QVERIFY(window.grab().save(QDir(folder).filePath(
                         QString("tools-%1-%2-%3.png").arg(locale, width).arg(i))));
-                    if (i == 0) {
+                    if (i == 2) {
                         auto *toolsTable = tools->findChild<QTableView *>("toolTable");
                         QCOMPARE(toolsTable->horizontalHeader()->geometry().right(), toolsTable->contentsRect().right());
                         QCOMPARE(toolsTable->viewport()->geometry().right(), toolsTable->contentsRect().right());
@@ -5622,6 +5650,9 @@ void DashboardTest::toolsWorkspaceLayout()
             auto *testing = window.findChild<DashboardTabWidget *>("testingWorkspaceTabs");
             QVERIFY(testing && testing->isVisible());
             QVERIFY(window.grab().save(QDir(folder).filePath("testing-" + locale + ".png")));
+            tools->showProfiles();
+            QVERIFY(tools->productEditor()->isVisible() && testing->isAncestorOf(tools->productEditor()));
+            QVERIFY(window.grab().save(QDir(folder).filePath("profiles-" + locale + ".png")));
             nav->setCurrentRow(8);
             auto *reports = window.findChild<DashboardTabWidget *>("reportTabs");
             QVERIFY(reports && reports->isVisible());
@@ -5675,7 +5706,8 @@ void DashboardTest::managedToolchainsRevision()
     window.findChild<QListWidget *>("navigation")->setCurrentRow(12);
     auto *page = window.findChild<ToolsWorkspace *>();
     QVERIFY(page);
-    page->findChild<DashboardTabWidget *>()->setCurrentIndex(1);
+    auto *environmentTabs = page->findChild<DashboardTabWidget *>();
+    environmentTabs->setCurrentIndex(0);
     window.resize(1366, 768);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -5716,6 +5748,20 @@ void DashboardTest::managedToolchainsRevision()
     }
     QTest::mouseClick(disclosure, Qt::LeftButton);
     QVERIFY(!result->isVisible());
+    auto *filter = page->findChild<QLineEdit *>("environmentSearch");
+    auto *table = page->findChild<QTableView *>("environmentTools");
+    filter->setText("rustc");
+    QCOMPARE(table->model()->rowCount(), 1);
+    environmentTabs->setCurrentIndex(1);
+    QVERIFY(result->toPlainText().isEmpty() && !table->isVisible());
+    resolve->click();
+    QTRY_VERIFY_WITH_TIMEOUT(result->toPlainText().contains("fixture-tool"), 6000);
+    QCOMPARE(table->model()->rowCount(), 1);
+    environmentTabs->setCurrentIndex(0);
+    page->setRepository({path, QString(40, 'e'), {}});
+    resolve->click();
+    QTRY_VERIFY_WITH_TIMEOUT(result->toPlainText().contains("stale"), 6000);
+    QVERIFY(!table->isVisible());
     QVERIFY(qputenv("CIRNET_TOOLCHAINS_EXE", QFile::encodeName(executable)));
     QVERIFY(qputenv("CIRNET_TOOLCHAINS_SHA256", QByteArray(64, '0')));
     resolve->click();
@@ -6435,35 +6481,37 @@ void DashboardTest::nativeOperationalProduct()
             QVERIFY(!checks.isEmpty());
             const auto check = checks.first().toObject();
             tools->showProfiles();
-            tools->findChild<QComboBox *>("profileCheckList")->setCurrentIndex(0);
-            auto *adapter = tools->findChild<QComboBox *>("productProfileAdapter");
+            auto *editor = tools->productEditor();
+            QVERIFY(editor->isVisible());
+            editor->findChild<QComboBox *>("profileCheckList")->setCurrentIndex(0);
+            auto *adapter = editor->findChild<QComboBox *>("productProfileAdapter");
             const auto adapterId = adapter->findData(check.value("adapter").toString());
             QVERIFY(adapterId >= 0);
             adapter->setCurrentIndex(adapterId);
-            auto *selector = tools->findChild<QComboBox *>("productProfileSelector");
+            auto *selector = editor->findChild<QComboBox *>("productProfileSelector");
             selector->setEditText(check.value("selector").toString());
-            auto *program = tools->findChild<QLineEdit *>("productProfileExecutable");
+            auto *program = editor->findChild<QLineEdit *>("productProfileExecutable");
             program->setText(QDir(folder).filePath("missing-tool.exe"));
-            tools->findChild<QLineEdit *>("productProfileOwnerGuide")->setText(check.value("ownerGuide").toString());
-            tools->findChild<QLineEdit *>("productProfileDependencyRoot")->setText(check.value("dependencyRoot").toString());
-            auto *store = tools->findChild<QPushButton *>("productProfileStoreCheck");
-            auto *profileStatus = tools->findChild<QLabel *>("productProfileStatus");
+            editor->findChild<QLineEdit *>("productProfileOwnerGuide")->setText(check.value("ownerGuide").toString());
+            editor->findChild<QLineEdit *>("productProfileDependencyRoot")->setText(check.value("dependencyRoot").toString());
+            auto *store = editor->findChild<QPushButton *>("productProfileStoreCheck");
+            auto *profileStatus = editor->findChild<QLabel *>("productProfileStatus");
             store->click();
             QVERIFY(profileStatus->text().contains(QString::fromUtf8("tệp thực thi hiện có")));
             program->setText(check.value("executable").toString());
-            tools->findChild<QLineEdit *>("productProfileCheckId")->setText("desktop-reviewed-check");
+            editor->findChild<QLineEdit *>("productProfileCheckId")->setText("desktop-reviewed-check");
             store->click();
-            auto *validate = tools->findChild<QPushButton *>("productProfileValidate");
-            auto *save = tools->findChild<QPushButton *>("productProfileSave");
+            auto *validate = editor->findChild<QPushButton *>("productProfileValidate");
+            auto *save = editor->findChild<QPushButton *>("productProfileSave");
             QVERIFY(validate->isEnabled());
             validate->click();
             QTRY_VERIFY_WITH_TIMEOUT(validate->isEnabled(), 185000);
             QVERIFY2(save->isEnabled(), qPrintable(profileStatus->text()));
-            auto *preview = tools->findChild<QPushButton *>("productProfilePreview");
+            auto *preview = editor->findChild<QPushButton *>("productProfilePreview");
             QVERIFY(preview->isEnabled());
             preview->click();
             QTRY_VERIFY_WITH_TIMEOUT(preview->isEnabled(), 185000);
-            QVERIFY(tools->findChild<QPlainTextEdit *>("productProfileResult")->toPlainText().contains("fingerprint"));
+            QVERIFY(editor->findChild<QPlainTextEdit *>("productProfileResult")->toPlainText().contains("fingerprint"));
             QVERIFY(window.grab().save(QDir(folder).filePath("workspace-profile-editor.png")));
             chooseYes();
             save->click();

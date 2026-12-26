@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu
 
-CIRNET Testing sở hữu **công cụ Task Continuity** dùng chung. Công cụ phục hồi
+CIRNET DevKit sở hữu **công cụ Task Continuity** dùng chung. Công cụ phục hồi
 ngữ cảnh sau khi phiên làm việc gián đoạn và hỗ trợ bàn giao giữa các Agent
 cùng loại trong các repository CIRNETLAB.
 Agent mới phải khôi phục chính xác yêu cầu gốc, tiến độ triển khai, quyết định
@@ -38,8 +38,8 @@ tham chiếu, rà soát và đối chiếu tiến độ. Có thể sao chép đ�
 
 ### 2.1. Công cụ Task Continuity
 
-- CIRNET Testing duy trì engine, schema checkpoint và công cụ quản lý
-  Task Continuity trong `cirnet-testing`.
+- CIRNET DevKit duy trì engine, schema checkpoint và công cụ quản lý
+  Task Continuity trong `cirnet-devkit`.
 - Dùng PowerShell 7, ưu tiên tái sử dụng công cụ, quy tắc và hệ thống phân phối
   hiện có.
 - Hỗ trợ lưu, đọc, xác minh và khôi phục trạng thái công việc.
@@ -332,7 +332,7 @@ các tài khoản Claude Code vẫn là `NOT_RUN`.
 
 ## Nguyên tắc cuối
 
-**Công cụ Task Continuity được duy trì trong `cirnet-testing`.
+**Công cụ Task Continuity được duy trì trong `cirnet-devkit`.
 Mỗi repo sở hữu công việc tự quản lý checkpoint tương ứng. Giữ yêu cầu kỹ thuật dài hạn và bằng chứng lịch sử.**
 
 Agent mới không được phụ thuộc vào bộ nhớ của agent trước. Agent phải khôi
@@ -340,4 +340,4 @@ phục ngữ cảnh từ checkpoint đáng tin cậy, xác minh trạng thái th
 tiếp tục các hành động đã được phép.
 
 <!-- source: en/docs/task-continuity.md -->
-<!-- source-sha256: 3be3546e89a1a401907281086942461a0919c93d01587d4130b7b20dc5277e72 -->
+<!-- source-sha256: ca0a31806c658d6ac3139a024fa977a5ddf79800930d8ac0b190d3899f19113c -->

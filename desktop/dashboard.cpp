@@ -276,7 +276,7 @@ constexpr std::array pages{
     Page{"Rules","Rules & Skills","Quy tắc và kỹ năng"},
     Page{"Archive","Archive","Lưu trữ"},
     Page{"Settings","Settings","Cài đặt"},
-    Page{"Tools","Tools & Environments","Công cụ và môi trường"},
+    Page{"Tools","Environments","Môi trường"},
 };
 
 enum ArchiveTab { ArchivedRecords, Trash, HistoricalTasks, ImportedDocuments };
@@ -2738,6 +2738,11 @@ QWidget *Dashboard::workspaceFor(const QString &key)
         for (auto *widget : tools_->findChildren<QWidget *>())
             widget->setFont(font());
         connect(tools_, &ToolsWorkspace::destinationRequested, this, [this](const QString &key) { navigate(key); });
+        connect(tools_, &ToolsWorkspace::productEditorRequested, this, [this] {
+            navigate("Quality");
+            auto *testing = workspaceFor("Quality")->findChild<QTabWidget *>("testingWorkspaceTabs");
+            testing->setCurrentWidget(testing->findChild<QWidget *>("testingProductProfiles"));
+        });
         tools_->setRepository(target_);
         connect(tools_, &ToolsWorkspace::profileSaved, this, [this](const QString &repository, const QString &profile) {
             if (repositories_) {
@@ -2832,9 +2837,25 @@ QWidget *Dashboard::workspaceFor(const QString &key)
             if (key == "Quality") verification->discoveryCompilerResolved = [this] {
                 if (showsCurrentDevelopment()) refreshOverviewCapabilities(false);
             };
+            if (key == "Quality") {
+                auto *testing = verification->findChild<DashboardTabWidget *>("testingWorkspaceTabs");
+                auto *host = new QWidget;
+                host->setObjectName("testingProductProfiles");
+                auto *layout = new QVBoxLayout(host);
+                layout->setContentsMargins(0, 0, 0, 0);
+                testing->addNavigationTab(host, vietnamese_ ? "Hồ sơ sản phẩm" : "Product Profiles", DashboardGlyph::Edit);
+                connect(testing, &QTabWidget::currentChanged, this, [this, testing, host, layout] {
+                    if (testing->currentWidget() != host || layout->count()) return;
+                    workspaceFor("Tools");
+                    layout->addWidget(tools_->productEditor());
+                    tools_->productEditor()->show();
+                });
+            }
             verification->recoveryRequested = [this](const QString &route) {
-                navigate(route == "Repositories" ? "Repositories" : "Tools");
-                if (route == "Profile" && tools_) tools_->showProfiles();
+                if (route == "Profile") {
+                    workspaceFor("Tools");
+                    tools_->showProfiles();
+                } else navigate(route == "Repositories" ? "Repositories" : "Tools");
             };
             verification->runFinished = [this](const QString &status, const QString &workload, const QString &id) {
                 activeRuns_.remove(id);

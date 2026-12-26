@@ -64,12 +64,22 @@ hiện có của Dashboard. Dashboard đọc commit đã chọn. Commit tài li�
 thư viện tham chiếu của revision đó hiển thị chúng.
 
 Hồ sơ phân cách bằng tab bắt đầu bằng `version` và `1`, tiếp theo là dòng
-`languages` có hai thư mục tiếng Anh và tiếng Việt tương đối từ gốc kho.
+`languages` có thư mục nguồn và thư mục dịch tùy chọn. DevKit cần cả hai.
+Dự án có thể dùng một thư mục với `--product --profile <id>`.
 Mỗi dòng `kind` khai báo ID danh mục và đường dẫn tương đối từ các thư mục
 ngôn ngữ. Dòng `default-skill` chọn một Skill được cài theo tên. Manifest
 bundle ghi tập Skill cài mặc định. Skill vẫn phải có metadata `SKILL.md` hợp
-lệ. Hook trong registry là tài liệu chỉ đọc. Đăng ký hook không cấp quyền
-thực thi. Dùng quy trình rà soát lệnh hiện có để cấp quyền chạy phép kiểm.
+lệ.
+
+Chọn `default` cho checkout đang chọn hoặc `cirnetlab` để khai báo liên kết
+registry và thêm Skill cấu trúc kho, đồng bộ tài liệu. Dòng `workspace` tùy
+chọn khai báo cách chọn kho, Toolchains, phân giải theo revision ghim và workflow
+trong thư mục đã cấu hình. Khai báo ít nhất hai dòng `stage` khác nhau theo thứ
+tự. Với tham số kho, revision và engine như thường lệ, chạy
+`desktop/read-core.ps1 -Query Workspace -Record prepare` để xem ID blob workflow
+và bước tiếp theo. Truy vấn không thay đổi trạng thái quản lý. Nó liệt kê đường
+dẫn và ID đối tượng Git của hook, không cấp quyền. Chỉ chạy phép kiểm qua trình
+chạy đã được cấp quyền với đầu vào, phạm vi và thời hạn đã rà soát.
 
 Để dùng Storage được quản lý trong checkout ngoài CIRNET, chủ sở hữu có thể
 chạy `git config --local cirnet.storageIdentity origin-v1` trong checkout đó.
@@ -150,4 +160,4 @@ Dùng [plugin Superpowers chính thức](https://github.com/obra/superpowers) qu
 
 
 <!-- source: en/docs/setup.md -->
-<!-- source-sha256: 67764337b81ed7aa50b56e58cfdd2c67f186b5d45b84b7d50f9d1a5ce244bdcc -->
+<!-- source-sha256: 5c42c9b35941b787ce220af738ba71ce95c16218f11a62e84a51e7df8445bece -->

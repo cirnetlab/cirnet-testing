@@ -15,7 +15,7 @@ $script:encoding = [Text.UTF8Encoding]::new($false, $true)
 $script:sourcePaths = @(
     'core/knowledge/architecture.rs', 'core/knowledge/changelog.rs', 'core/knowledge/check_docs.rs',
     'core/knowledge/checker.rs', 'core/knowledge/context.rs', 'core/knowledge/document_hygiene.rs',
-    'core/knowledge/markdown.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs'
+    'core/knowledge/markdown.rs', 'core/knowledge/mod.rs', 'core/knowledge/profile.rs', 'core/shared/mod.rs', 'core/shared/sha256.rs', 'tests/check_docs.rs'
 )
 $script:checks = [ordered]@{
     'rust-test' = @{ label = 'Rust documentation checker regression suite'; kind = 'test' }
@@ -127,7 +127,13 @@ function Get-VerificationSnapshot($Repository, [string]$Revision) {
         if ($size -lt 1 -or $size -gt 1MB) { throw 'A verification source blob exceeds its allocated size.' }
         $entries.Add($match.Groups['path'].Value, [ordered]@{ gitObject = $match.Groups['object'].Value; size = [int]$size })
     }
-    if ($entries.Count -ne $script:sourcePaths.Count) { throw 'The selected revision is missing a required documentation-checker source.' }
+    # Only the previously reviewed standalone entry point embeds the pre-profile module graph.
+    if (!$entries.Contains('core/knowledge/profile.rs') -and $entries.Contains('core/knowledge/check_docs.rs') -and
+        $entries['core/knowledge/check_docs.rs'].gitObject -ceq 'd0a82c6cbba8d1400bf5c3b57180b338fea97b1e') {
+        if ($entries.Count -ne $script:sourcePaths.Count - 1) { throw 'The selected revision is missing a required documentation-checker source.' }
+    } elseif ($entries.Count -ne $script:sourcePaths.Count) {
+        throw 'The selected revision is missing a required documentation-checker source.'
+    }
     $batch = (@($entries.Values | ForEach-Object { $_.gitObject }) -join [char]10) + [char]10
     $payload = (Invoke-ContinuityGit $Repository.root @('cat-file', '--batch') -StandardInput $batch -RawOutput).Bytes
     $offset = 0
@@ -226,7 +232,7 @@ function New-VerificationPlan($Repository, [string]$Revision, $Compiler, $Source
         [ordered]@{ id = 'run-tests'; executable = $program; arguments = $testArguments; repetitions = ($benchmark ? ($script:sampleCount + 1) : 1); timeoutSeconds = ($benchmark ? 30 : 120) }
     )
     $sourceDigests = [ordered]@{}
-    foreach ($name in $script:sourcePaths) {
+    foreach ($name in $Sources.Keys) {
         $sourceDigests[$name] = [ordered]@{ gitObject = $Sources[$name].gitObject; sha256 = $Sources[$name].sha256 }
     }
     $runner = [ordered]@{
@@ -1348,7 +1354,7 @@ function Invoke-VerificationPlan($Plan, $Sources, $Environment, [string]$Storage
         Write-VerificationEvent $report.logPath 'staging-start' @{ executionDirectory = $executionDirectory; source = $Plan['source']; dependencies = $Plan['dependencies'] }
         if ($Product) { Initialize-CirnetProductRun $Product $executionDirectory $cancellation.Token }
         else {
-            foreach ($name in $script:sourcePaths) {
+            foreach ($name in $Sources.Keys) {
                 $target = Resolve-CirnetPath -Root $work -Relative $name
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
                 Write-ContinuityNewFile $target $Sources[$name].bytes

@@ -14,6 +14,7 @@ class QColor;
 QStringList dashboardRustCompilerChoices(const QStringList &preferred);
 QString dashboardRegistryExecutable(const QString &toolId, const QString &configuredPath);
 QString dashboardLocalGit();
+QString dashboardToolSettingsKey(const QSettings &settings, const QString &checkout, const QString &toolId);
 
 struct WorkspaceRepository {
     QString path;
@@ -69,11 +70,13 @@ public:
     ~ToolsWorkspace() override;
 
     void setRepository(const WorkspaceRepository &repository);
+    QWidget *productEditor() const;
     void showProfiles();
     void retranslate(bool vietnamese);
 
 signals:
     void destinationRequested(const QString &key);
+    void productEditorRequested();
     void profileSaved(const QString &repository, const QString &profile);
 
 private:

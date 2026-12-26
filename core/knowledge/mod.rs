@@ -7,3 +7,4 @@ pub mod checker;
 pub mod context;
 pub mod document_hygiene;
 pub mod markdown;
+mod profile;
